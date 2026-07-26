@@ -32,7 +32,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - 能力：`get_project_capabilities`、`get_bootstrap_instructions`、`resolve_investigation_intent`、`get_workflow`、`get_evidence_schema`。
 - MCP initialization `instructions` 也會傳送最小入口與禁止繞過規則；client 是否自動採用仍取決於 runtime。
 - 若 runtime 不會自動載入 workspace 指令，先匯入 `BOOTSTRAP.md`，或在 MCP 可用後先呼叫 `get_bootstrap_instructions`。
-- 每個新調查對話先呼叫 `resolve_investigation_intent`；resolver 已取得必要輸入時，依其 workflow ID 呼叫 `get_workflow` 並直接執行。需要完整能力清單時再呼叫 `get_project_capabilities`。
+- 每個新調查對話先呼叫 `resolve_investigation_intent`；使用者提供明確目標時一併傳入 `input_kind` 與對應的 presence-only path 欄位。`auto` 模式只依 manifest 關鍵字與路徑字串副檔名提示回傳已解析的 `input_kind`，不會開啟目標；仍無法唯一判定時才詢問。resolver 已取得必要輸入時，依其 workflow ID 呼叫 `get_workflow` 並直接執行。需要完整能力清單時再呼叫 `get_project_capabilities`。
 
 ### `local-forensic`
 
@@ -46,7 +46,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 
 - 目標：已採集的 artifact 資料夾、triage ZIP 或既有 IR_Collect JSON 報告。
 - 入口：`ir-collect-mcp/server.py`。
-- 性質：離線分析；輸入路徑必須位於 `IRCOLLECT_EVIDENCE_ROOTS`，每次 engine-backed 操作前重驗已設定的 IR_Collect SHA-256 pin。
+- 性質：離線分析；輸入路徑必須位於 `IRCOLLECT_EVIDENCE_ROOTS`。資料夾／ZIP 的 engine-backed 操作前都要求可信的 IR_Collect SHA-256 pin 並重驗；未設定或不相符一律拒絕執行。既有 JSON report 只用 `ingest_analysis_report`，不要求或執行 engine。
 - 能力：facts、ATT&CK Guided Hunt 線索、跨主機關聯及多跳調查圖；ZIP 會先做 bounded 安全串流解壓並記錄來源前後 SHA-256，缺少 source/entity count map 時明確標為 `coverage_reporting=UNAVAILABLE`，不代表 artifact 不存在。
 - 回應：預設 `evidence_v1` 共用 Evidence Envelope並保留 IR_Collect provenance；舊 client 可明確傳入 `response_format="legacy"`。
 - `collect_triage_package` 是唯一非唯讀工具，具有部署與呼叫雙重閘門，且不得進入任何預設自動工作流。
@@ -129,15 +129,18 @@ preflight
 
 ### `deep-analysis`
 
-適用：已有 KAPE／triage 輸出、解壓後的 IR_Collect case、collector CSV 資料夾或 triage ZIP。
+適用：已有 KAPE／triage 輸出、解壓後的 IR_Collect case、collector CSV 資料夾、triage ZIP 或既有 IR_Collect JSON report。
 
-1. `get_ircollect_info` 確認 exe、版本、SHA-256、schema 與 evidence roots。
-2. ZIP 有 `.sha256` sidecar 時，先用 `artifact-forensic/verify_sha256_manifest` 驗證並保留 MATCH／MISMATCH 狀態。
-3. 資料夾用 `analyze_artifact_folder`；ZIP 用 `analyze_triage_zip`；既有 JSON 用 `ingest_analysis_report`。
-4. ZIP 的 bounded 回應無法確認 raw artifact 覆蓋或需要定向驗證時，用 `inventory_archive_members` 取得各類 `PRESENT`／`NOT_OBSERVED`、可解析與阻擋數量，再找精確 member。結構化 artifact 用 `parse_archive_member_with_eztools`；EVTX 規則補證用 `analyze_evtx_archive_member_with_hayabusa`；程式檔依需要用 `inspect_archive_member_binary`、`analyze_archive_member_with_capa` 與 `scan_archive_member_with_yara`。不得把 ZIP member 送入 standalone 工具，也不得用 Shell 解壓替代。
-5. 兩台以上主機時用 `correlate_hosts`；有明確種子實體時用 `expand_investigation_graph`。
-6. 將 facts、Guided Hunt leads、共享實體及圖關係交給主 AI agent 做因果與反證覆核。
-7. 保留 `tool_version`、`evidence_digest`、ZIP／member digest、是否分析複本及所有降級資訊。
+1. 先依 resolver 的 input kind 分流：既有 JSON report 直接用 `ingest_analysis_report`，不得因 exe 缺失或 pin 問題阻擋純 report ingestion。
+2. 資料夾／ZIP 才呼叫 `get_ircollect_info`，確認 exe、版本、SHA-256、schema 與 evidence roots；pin 未設定或不相符時停止，不執行 engine-backed 分析。
+3. ZIP 在使用 artifact-forensic 前先呼叫 `get_artifact_forensic_info`，記錄 server／analyzer 版本、SHA-256 完整性、evidence roots、limits 與不可用工具；可選 analyzer 缺失不阻擋內建 sidecar 盤點與驗證。
+4. ZIP 再用 `artifact-forensic/inventory_evidence_path` 對父目錄做 `recursive=false` 的 MCP 盤點，只找精確相鄰 `<zip>.sha256`。盤點 truncated、degraded 到無法判定或目標不唯一時停止；不得用 Shell 查看目錄。
+5. 精確 sidecar 存在時，用 `verify_sha256_manifest` 驗證 ZIP 本身。只有一筆乾淨且完整的 MATCH 才可繼續；MISMATCH、MISSING、INVALID、SKIPPED、truncated 或無法確認 ZIP 目標時立即停止。
+6. 資料夾用 `analyze_artifact_folder`；ZIP 用 `analyze_triage_zip`。
+7. ZIP 的 bounded 回應無法確認 raw artifact 覆蓋或需要定向驗證時，用 `inventory_archive_members` 取得各類 `PRESENT`／`NOT_OBSERVED`、可解析與阻擋數量，再找精確 member。結構化 artifact 用 `parse_archive_member_with_eztools`；EVTX 規則補證用 `analyze_evtx_archive_member_with_hayabusa`；程式檔依需要用 `inspect_archive_member_binary`、`analyze_archive_member_with_capa` 與 `scan_archive_member_with_yara`。不得把 ZIP member 送入 standalone 工具，也不得用 Shell 解壓替代。
+8. 兩台以上主機時用 `correlate_hosts`；有明確種子實體時用 `expand_investigation_graph`。
+9. 將 facts、Guided Hunt leads、共享實體及圖關係交給主 AI agent 做因果與反證覆核。
+10. 保留 `tool_version`、`evidence_digest`、ZIP／member digest、是否分析複本及所有降級資訊。
 
 此工作流不得以 live collection 代替缺少的 artifact 路徑。
 

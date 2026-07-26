@@ -223,6 +223,21 @@ def main() -> None:
             m.Config(exe_path=dummy_exe, expected_sha256="0" * 64)
         )
         assert rejected_integrity["status"] == "FAILED"
+        unpinned_integrity = m.ircollect_integrity_status(
+            m.Config(exe_path=dummy_exe)
+        )
+        assert unpinned_integrity["status"] == "FAILED"
+        assert unpinned_integrity["verified"] is False
+        assert "required" in unpinned_integrity["error"]
+
+        unpinned_info = m.ircollect_info_impl(m.Config(exe_path=dummy_exe))
+        assert unpinned_info["status"] == "FAILED"
+        assert unpinned_info["integrity"]["verified"] is False
+        mismatched_info = m.ircollect_info_impl(
+            m.Config(exe_path=dummy_exe, expected_sha256="0" * 64)
+        )
+        assert mismatched_info["status"] == "FAILED"
+        assert mismatched_info["integrity"]["match"] is False
 
         assert m.safe_evidence_id("MyCase-01") == "MyCase-01"
         assert m.safe_evidence_id("").startswith("triage_")
@@ -240,8 +255,14 @@ def main() -> None:
         assert r.get("gated") is True and "error" in r
 
         # gate 2: enabled but caller did not acknowledge
-        on = m.Config(exe_path=dummy_exe, evidence_roots=(root,), work_dir=root / "w",
-                      allow_collection=True, collect_dir=root / "col")
+        on = m.Config(
+            exe_path=dummy_exe,
+            evidence_roots=(root,),
+            work_dir=root / "w",
+            expected_sha256=hashlib.sha256(b"x").hexdigest(),
+            allow_collection=True,
+            collect_dir=root / "col",
+        )
         r = m.collect_triage_package_impl(on, "C1", acknowledge_live_response=False)
         assert r.get("requires_acknowledgement") is True
 
@@ -329,6 +350,7 @@ def main() -> None:
             exe_path=dummy_exe,
             evidence_roots=(root,),
             work_dir=root / "analysis_work",
+            expected_sha256=hashlib.sha256(b"fake").hexdigest(),
             max_zip_bytes=1024 * 1024,
             max_zip_member_bytes=1024 * 1024,
             max_zip_total_bytes=1024 * 1024,

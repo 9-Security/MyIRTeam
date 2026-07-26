@@ -10,6 +10,9 @@ Run it yourself, consciously, from an elevated shell:
     set IRCOLLECT_EXE=External Tools/IR_Collect/IR_Collect.exe
     python ir-collect-mcp/tests/e2e_collect_manual.py --i-understand-live-response
 
+An IRCOLLECT_EXE override outside the default project path also requires a trusted
+IRCOLLECT_EXPECTED_SHA256 value or the server refuses to execute it.
+
 Override the output dir with IRCOLLECT_COLLECT_DIR (default: %TEMP%/ir-collect-mcp/collections).
 """
 from __future__ import annotations

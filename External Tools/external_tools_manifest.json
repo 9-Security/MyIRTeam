@@ -5,8 +5,9 @@
     "repository_includes_binaries": false,
     "missing_tools_are_supported": true,
     "redistribution_review_required": true,
-    "require_sha256": true,
-    "require_version": true,
+    "require_sha256_for_automatic_selection": true,
+    "require_version_for_automatic_selection": true,
+    "unpinned_entries_are_placeholders": true,
     "instructions": "Obtain tools separately from their official project sources, record version and SHA-256, then place at stable_relative_path. Executables, rule packs, maps, plugins, and runtime files are intentionally excluded from the source repository."
   },
   "tools": [
@@ -119,7 +120,7 @@
       "stable_relative_path": "External Tools/IR_Collect/IR_Collect.exe",
       "risk": "LOW",
       "sha256": "d8e846c82d39592a4cb53a78d021a9b194754025a35268d74fd0370b198fac0a",
-      "purpose": "Offline analysis of an already-collected artifact folder (facts + ATT&CK Guided Hunt leads + cross-host correlation + investigation graph). Read-only; never collects from a live host. Wrapped by the ir-collect MCP server.",
+      "purpose": "Offline analysis of an already-collected artifact folder or triage ZIP (facts + ATT&CK Guided Hunt leads + cross-host correlation + investigation graph). The six automatic analysis tools are read-only versus a live host. The same ir-collect MCP server also exposes a separate host-changing collection tool that is double-gated, disabled by default, and excluded from automatic workflows.",
       "version": "0.24.2"
     }
   ]

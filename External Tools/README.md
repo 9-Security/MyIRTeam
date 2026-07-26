@@ -46,8 +46,9 @@ not source code.
 
 ## Safety rules
 
-- An empty SHA-256 pin means integrity is not verified and the backend must not be
-  selected automatically.
+- An entry with an empty SHA-256 or version is a catalog placeholder. Integrity is not
+  verified and the backend must not be selected automatically. Machine-readable policy
+  fields scope the SHA-256 and version requirement to automatic selection.
 - KAPE, WinPmem, ProcDump, and live collection remain gated and are never part of the
   default anomaly investigation.
 - Parser, detection, and capability matches are investigation leads, not verdicts.

@@ -269,6 +269,40 @@ def main() -> None:
         assert verified["status"] == "SUCCESS"
         assert verified["status_counts"]["MATCH"] == 1
 
+        archive_sidecar = evidence / "triage.zip.sha256"
+        archive_sidecar.write_text(m.sha256_file(archive) + "\n", encoding="utf-8")
+        nested_sidecar_dir = evidence / "nested"
+        nested_sidecar_dir.mkdir()
+        (nested_sidecar_dir / "triage.zip.sha256").write_text(
+            "0" * 64 + "\n",
+            encoding="utf-8",
+        )
+        adjacent_inventory = m.inventory_evidence_path_impl(
+            cfg,
+            str(evidence),
+            False,
+            False,
+            100,
+        )
+        adjacent_paths = {row["relative_path"] for row in adjacent_inventory["files"]}
+        assert adjacent_inventory["status"] == "SUCCESS"
+        assert "triage.zip.sha256" in adjacent_paths
+        assert not any(
+            path.replace("\\", "/").startswith("nested/")
+            for path in adjacent_paths
+        )
+        verified_archive = m.verify_sha256_manifest_impl(
+            cfg,
+            str(archive_sidecar),
+            10,
+        )
+        assert verified_archive["status"] == "SUCCESS"
+        assert verified_archive["status_counts"]["MATCH"] == 1
+        assert all(
+            verified_archive["status_counts"][status] == 0
+            for status in ("MISMATCH", "MISSING", "INVALID", "SKIPPED")
+        )
+
         utf16_sidecar = evidence / "fixture.exe.utf16.sha256"
         utf16_sidecar.write_text(
             inspection["input"]["hashes"]["sha256"] + " *fixture.exe\n",

@@ -6,6 +6,10 @@ vendor, role system, or slash-command support.
 ## Start every investigation
 
 1. Call `myirteam-core/resolve_investigation_intent` with the complete user request.
+   When the user supplied an explicit target, also pass `input_kind` and the
+   corresponding presence-only path fields. In `auto` mode the resolver uses only
+   manifest keywords and path-string suffix hints, never opens the path, and returns
+   a resolved `input_kind`; ask only when that kind remains unresolved.
 2. If it returns a workflow and no missing inputs, call
    `myirteam-core/get_workflow` and execute that state machine without asking whether
    to start.
@@ -19,6 +23,17 @@ vendor, role system, or slash-command support.
 
 - Evidence access is allowed only through `local-forensic`, `ir-collect`, and
   `artifact-forensic` MCP tools.
+- Run IR_Collect engine operations only when a configured trusted SHA-256 pin
+  matches the executable. An absent or mismatched pin stops the affected workflow.
+- Ingest an existing IR_Collect JSON report without requiring or running IR_Collect.exe.
+- Before ZIP inventory or verification, call
+  `artifact-forensic/get_artifact_forensic_info` and retain server/analyzer versions,
+  integrity, evidence roots, limits, and unavailable-tool limitations.
+- Discover an adjacent ZIP sidecar only through a complete, non-recursive
+  `artifact-forensic/inventory_evidence_path` result for the ZIP parent directory.
+  Verify the ZIP itself before analysis when the exact `<zip>.sha256` is present.
+  Proceed only on one clean, complete MATCH; stop on incomplete discovery, mismatch,
+  or incomplete verification.
 - Never use Shell, PowerShell, Python, Node, a forensic CLI, or a temporary script to
   bypass MCP evidence controls.
 - During an investigation, never edit source code, adapters, workflows, MCP config,

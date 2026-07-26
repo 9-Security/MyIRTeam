@@ -9,7 +9,9 @@ At the start of every investigation chat:
 
 1. Call `myirteam-core/resolve_investigation_intent` with the complete user
    request. Pass `input_kind` and the presence-only path fields when the user has
-   supplied an explicit target.
+   supplied an explicit target. In `auto` mode, consume the resolver's returned
+   `input_kind`; it is derived only from manifest keywords and path-string suffix
+   hints, without opening the target.
 2. If the resolver returns a workflow without missing inputs, do not ask for
    confirmation. Call `myirteam-core/get_workflow`, then execute that workflow.
 3. A generic request such as "幫我分析電腦有沒有異常" targets the Windows host
@@ -21,6 +23,17 @@ Evidence and safety boundaries:
 
 - Evidence collection and analysis may use only `local-forensic`, `ir-collect`,
   and `artifact-forensic` MCP results from the current chat.
+- Run IR_Collect engine operations only after its configured SHA-256 pin matches.
+  If the pin is absent or mismatched, stop the affected workflow.
+- Ingest an existing IR_Collect JSON report without requiring or running the engine.
+- Before ZIP inventory or verification, call
+  `artifact-forensic/get_artifact_forensic_info` and retain its version, analyzer
+  integrity, evidence roots, limits, and unavailable-tool limitations.
+- Discover an adjacent ZIP sidecar only through a complete, non-recursive
+  `artifact-forensic/inventory_evidence_path` result for the ZIP parent directory.
+  If the exact `<zip>.sha256` is present, verify the ZIP itself and continue only on
+  one clean, complete MATCH. Stop on incomplete discovery, mismatch, or incomplete
+  verification.
 - Never use Shell, PowerShell, Python, Node, direct forensic CLIs, or ad-hoc
   scripts to obtain or analyze evidence.
 - Never modify project source, adapters, workflows, MCP configuration, server

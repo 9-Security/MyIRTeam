@@ -7,7 +7,7 @@
     "tool_protocol": "MCP stdio",
     "operating_guide": "AI_AGENT_GUIDE.md",
     "bootstrap_instructions": "BOOTSTRAP.md",
-    "core_version": "1.2.0",
+    "core_version": "1.2.2",
     "license": "MIT"
   },
   "policy": {
@@ -34,6 +34,10 @@
     "preferred_response_format": "evidence_v1",
     "legacy_response_default": false,
     "legacy_response_available": true,
+    "analysis_engine_requires_verified_sha256": true,
+    "sidecar_mismatch_stops_analysis": true,
+    "sidecar_discovery_requires_mcp_inventory": true,
+    "analysis_report_requires_engine_preflight": false,
     "html_report_requires_user_opt_in": true,
     "role_phases_require_subagents": false
   },
@@ -69,6 +73,37 @@
           "證據資料夾",
           "artifact folder",
           "analysis report"
+        ],
+        "auto_input_kind_rules": [
+          {
+            "input_kind": "triage_zip",
+            "path_suffixes": [
+              ".zip"
+            ],
+            "keywords": [
+              "triage zip",
+              "triage_zip",
+              "收集包"
+            ]
+          },
+          {
+            "input_kind": "analysis_report",
+            "path_suffixes": [
+              ".json"
+            ],
+            "keywords": [
+              "analysis report"
+            ]
+          },
+          {
+            "input_kind": "artifact_folder",
+            "keywords": [
+              "kape",
+              "已採集",
+              "證據資料夾",
+              "artifact folder"
+            ]
+          }
         ]
       },
       {
@@ -407,7 +442,7 @@
     },
     {
       "id": "deep-analysis",
-      "legacy_alias": "/deep-analysis <folder>",
+      "legacy_alias": "/deep-analysis <folder-or-zip-or-report>",
       "definition": "workflows/deep-analysis.json",
       "servers": [
         "ir-collect",

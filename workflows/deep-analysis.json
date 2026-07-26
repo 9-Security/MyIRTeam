@@ -15,15 +15,31 @@
     "artifact-forensic"
   ],
   "response_contract": "evidence-envelope-v1",
-  "initial_state": "engine-preflight",
+  "initial_state": "input-type-decision",
   "states": [
+    {
+      "id": "input-type-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Route only by the resolver-confirmed input kind. Existing IR_Collect JSON reports are pure read-only ingestion and must not depend on an installed analysis engine. Artifact folders and triage ZIPs require verified engine preflight.",
+      "outputs": [
+        "resolved_input_kind"
+      ],
+      "transitions": {
+        "analysis_report": "report-ingestion",
+        "artifact_folder": "engine-preflight",
+        "triage_zip": "engine-preflight"
+      }
+    },
     {
       "id": "engine-preflight",
       "kind": "mcp_call",
       "owner": "mcp_server",
       "description": "Confirm IR_Collect existence, version, SHA-256 integrity, supported schemas, and configured evidence roots.",
       "tool": "ir-collect/get_ircollect_info",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "engine_info",
         "integrity_status",
@@ -31,20 +47,86 @@
         "tool_limitations"
       ],
       "transitions": {
-        "success": "integrity-decision",
-        "degraded": "integrity-decision",
+        "success": "engine-input-decision",
+        "degraded": "stopped",
         "failed": "stopped"
       }
     },
     {
-      "id": "integrity-decision",
+      "id": "engine-input-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "If the supplied ZIP has a .sha256 sidecar inside the configured evidence roots, verify it before analysis; otherwise record that no external sidecar was supplied.",
-      "outputs": ["sidecar_status"],
+      "description": "Continue the already-resolved engine-backed input along its type-specific path without opening the evidence directly.",
+      "outputs": [
+        "engine_input_kind"
+      ],
+      "transitions": {
+        "artifact_folder": "folder-analysis",
+        "triage_zip": "artifact-preflight"
+      }
+    },
+    {
+      "id": "artifact-preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Record artifact-forensic server version, analyzer versions and SHA-256 integrity, evidence roots, and bounded limits before using its ZIP inventory or verification tools. Missing optional analyzers are retained as limitations and do not block built-in sidecar operations.",
+      "tool": "artifact-forensic/get_artifact_forensic_info",
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
+      "outputs": [
+        "tool_name",
+        "tool_version",
+        "analyzers",
+        "evidence_roots",
+        "limits",
+        "warnings"
+      ],
+      "transitions": {
+        "success": "sidecar-directory-inventory",
+        "degraded": "sidecar-directory-inventory",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "sidecar-directory-inventory",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Inventory the supplied ZIP's parent directory through artifact-forensic with recursive=false. Discover only the exact adjacent <zip filename>.sha256 sidecar without using Shell or direct filesystem access.",
+      "tool": "artifact-forensic/inventory_evidence_path",
+      "arguments": {
+        "recursive": false,
+        "include_sha256": false,
+        "max_files": 1000,
+        "response_format": "evidence_v1"
+      },
+      "outputs": [
+        "files",
+        "discovered_file_count",
+        "returned_file_count",
+        "truncated",
+        "warnings"
+      ],
+      "transitions": {
+        "success": "sidecar-presence-decision",
+        "degraded": "sidecar-presence-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "sidecar-presence-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Use only the MCP-returned complete parent-directory inventory. If the exact adjacent <zip filename>.sha256 sidecar is present, verify it. If it is not observed in a complete inventory, record that no external sidecar was supplied. Stop when inventory was truncated, incomplete, ambiguous, or otherwise cannot establish sidecar presence.",
+      "outputs": [
+        "sidecar_status",
+        "selected_sidecar_path",
+        "sidecar_discovery_limitations"
+      ],
       "transitions": {
         "sidecar_available": "verify-sidecar",
-        "not_available": "offline-analysis"
+        "sidecar_not_observed": "zip-analysis",
+        "inventory_incomplete": "stopped"
       }
     },
     {
@@ -53,25 +135,88 @@
       "owner": "mcp_server",
       "description": "Verify the supplied SHA-256 sidecar without modifying the ZIP or manifest.",
       "tool": "artifact-forensic/verify_sha256_manifest",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": ["hash_verification", "integrity_limitations"],
       "transitions": {
-        "success": "offline-analysis",
-        "degraded": "offline-analysis",
-        "failed": "offline-analysis"
+        "success": "sidecar-integrity-decision",
+        "degraded": "sidecar-integrity-decision",
+        "failed": "stopped"
       }
     },
     {
-      "id": "offline-analysis",
-      "kind": "mcp_call_set",
-      "owner": "mcp_server",
-      "description": "Use exactly the analysis tool matching the supplied input type and preserve returned provenance, facts, warnings, and Guided Hunt leads.",
-      "condition": "Folder uses analyze_artifact_folder with work_on_copy=true by default; ZIP uses analyze_triage_zip; existing IR_Collect JSON uses ingest_analysis_report.",
-      "tools": [
-        "ir-collect/analyze_artifact_folder",
-        "ir-collect/analyze_triage_zip",
-        "ir-collect/ingest_analysis_report"
+      "id": "sidecar-integrity-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Proceed only when the supplied ZIP itself has one clean MATCH result and the manifest has no MISMATCH, MISSING, INVALID, SKIPPED, truncated, or invalid-line condition. Stop immediately when the ZIP sidecar mismatches or cannot be verified completely; do not analyze untrusted bytes.",
+      "outputs": [
+        "sidecar_integrity_decision",
+        "verified_zip_sha256",
+        "integrity_stop_reason"
       ],
+      "transitions": {
+        "verified_match": "zip-analysis",
+        "mismatch": "stopped",
+        "unverifiable": "stopped"
+      }
+    },
+    {
+      "id": "report-ingestion",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Ingest one existing IR_Collect JSON report without checking or executing IR_Collect.exe. Preserve embedded export schema, provenance, facts, warnings, and Guided Hunt leads.",
+      "tool": "ir-collect/ingest_analysis_report",
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
+      "outputs": [
+        "facts_summary",
+        "guided_hunt_leads",
+        "analysis_provenance",
+        "coverage_reporting",
+        "load_warnings",
+        "evidence_gaps"
+      ],
+      "transitions": {
+        "success": "causal-analysis",
+        "degraded": "causal-analysis",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "folder-analysis",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Analyze one allowlisted artifact folder through a verified IR_Collect engine, using work_on_copy=true so the original evidence remains unchanged.",
+      "tool": "ir-collect/analyze_artifact_folder",
+      "arguments": {
+        "work_on_copy": true,
+        "response_format": "evidence_v1"
+      },
+      "outputs": [
+        "facts_summary",
+        "guided_hunt_leads",
+        "analysis_provenance",
+        "coverage_reporting",
+        "load_warnings",
+        "evidence_gaps"
+      ],
+      "transitions": {
+        "success": "archive-enrichment-decision",
+        "degraded": "archive-enrichment-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "zip-analysis",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Analyze one allowlisted triage ZIP through a verified IR_Collect engine only after MCP-based sidecar discovery and, when present, clean sidecar verification.",
+      "tool": "ir-collect/analyze_triage_zip",
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "facts_summary",
         "guided_hunt_leads",
@@ -109,7 +254,8 @@
       "description": "Inventory ZIP member metadata without extracting contents; identify name-based EVTX, Prefetch, Amcache, Registry, NTFS, Registry-log, and executable candidates; and record explicit PRESENT/NOT_OBSERVED coverage with parse-eligible and blocked counts.",
       "tool": "artifact-forensic/inventory_archive_members",
       "arguments": {
-        "include_sha256": true
+        "include_sha256": true,
+        "response_format": "evidence_v1"
       },
       "outputs": [
         "archive_digest",
@@ -147,7 +293,9 @@
       "owner": "mcp_server",
       "description": "Safely stream one exact ZIP member and any explicitly allowed Registry logs to an internal temporary copy and parse it with the verified EZ Tools backend; delete all copies and verify the source ZIP hash before return.",
       "tool": "artifact-forensic/parse_archive_member_with_eztools",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "member_digest",
         "parsed_records",
@@ -178,7 +326,9 @@
       "owner": "mcp_server",
       "description": "Run Hayabusa against the same exact EVTX ZIP member through a bounded private copy and retain archive/member digests.",
       "tool": "artifact-forensic/analyze_evtx_archive_member_with_hayabusa",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": ["timeline_leads", "archive_member_provenance", "hayabusa_limitations"],
       "transitions": {
         "success": "optional-correlation",
@@ -196,7 +346,9 @@
         "artifact-forensic/analyze_archive_member_with_capa",
         "artifact-forensic/scan_archive_member_with_yara"
       ],
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": ["binary_observations", "static_capabilities", "rule_leads", "archive_member_provenance", "static_limitations"],
       "transitions": {
         "success": "optional-correlation",
@@ -214,6 +366,9 @@
         "ir-collect/correlate_hosts",
         "ir-collect/expand_investigation_graph"
       ],
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "cross_host_entities",
         "temporal_correlations",
@@ -305,8 +460,12 @@
     "stopped"
   ],
   "completion_criteria": [
-    "IR_Collect engine identity and integrity status are recorded.",
-    "When a ZIP sidecar is supplied, its SHA-256 verification status is recorded before analysis.",
+    "Input type is resolved before preflight; existing JSON reports use pure ingestion and do not require IR_Collect.exe.",
+    "For artifact folders and triage ZIPs, IR_Collect engine identity and integrity status are recorded.",
+    "Before ZIP inventory or verification, artifact-forensic server and analyzer version, integrity, roots, limits, and unavailable analyzers are recorded.",
+    "IR_Collect engine execution occurs only when a trusted SHA-256 pin is configured and matches.",
+    "Triage ZIP sidecar presence is determined only from a complete non-recursive artifact-forensic parent-directory inventory.",
+    "When an exact adjacent ZIP sidecar is supplied, the ZIP itself has one clean MATCH before analysis; mismatch or incomplete discovery or verification stops the workflow.",
     "Each analyzed input retains tool version, evidence digest, copy status, and warnings.",
     "Triage ZIP analysis records safe-extraction limits plus source ZIP SHA-256 before and after.",
     "Missing source/entity count maps are labeled UNAVAILABLE and are not interpreted as artifact absence.",
@@ -319,9 +478,10 @@
   ],
   "prohibited_actions": [
     "Do not use Shell or IR_Collect CLI to bypass the ir-collect MCP server.",
+    "Do not require or execute IR_Collect.exe when ingesting an existing analysis report.",
     "Do not call collect_triage_package from this offline workflow.",
     "Do not replace a missing artifact path with live-host collection.",
-    "Do not use Shell or ad-hoc scripts to list or extract ZIP members; use artifact-forensic archive tools.",
+    "Do not use Shell or ad-hoc scripts to discover sidecars or list or extract ZIP members; use artifact-forensic inventory and archive tools.",
     "Do not modify project source, adapters, workflows, MCP configuration, server configuration, or tool files during an investigation.",
     "Do not create or run temporary analysis, repair, or scratch scripts during an investigation.",
     "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",

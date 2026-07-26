@@ -54,6 +54,8 @@ def main() -> None:
     assert capabilities["capabilities"]["policy"]["default_live_collection"] is False
     assert capabilities["capabilities"]["policy"]["shell_fallback_allowed"] is False
     assert capabilities["capabilities"]["policy"]["legacy_response_default"] is False
+    assert capabilities["capabilities"]["policy"]["sidecar_discovery_requires_mcp_inventory"] is True
+    assert capabilities["capabilities"]["policy"]["analysis_report_requires_engine_preflight"] is False
     assert capabilities["capabilities"]["required_adapters"] == ["generic"]
 
     bootstrap = module.bootstrap_instructions_impl()
@@ -66,6 +68,9 @@ def main() -> None:
     assert generic["status"] == "SUCCESS", generic
     assert generic["resolution"]["route_id"] == "generic-endpoint-anomaly"
     assert generic["resolution"]["workflow_id"] == "infection-investigation"
+    assert generic["resolution"]["requested_input_kind"] == "auto"
+    assert generic["resolution"]["input_kind"] == "live_host"
+    assert generic["resolution"]["input_kind_resolution"] == "single_route_kind"
     assert generic["resolution"]["servers"] == ["local-forensic"]
     assert generic["resolution"]["clarification_required"] is False
     assert generic["resolution"]["start_without_user_confirmation"] is True
@@ -87,6 +92,38 @@ def main() -> None:
     )
     assert triage_zip["resolution"]["workflow_id"] == "deep-analysis"
     assert triage_zip["resolution"]["clarification_required"] is False
+    assert triage_zip["resolution"]["input_kind"] == "triage_zip"
+    assert triage_zip["resolution"]["input_kind_resolution"] == "explicit"
+
+    inferred_zip = module.resolve_investigation_intent_impl(
+        "分析這個 triage zip",
+        input_path="X:/synthetic.zip",
+    )
+    assert inferred_zip["resolution"]["input_kind"] == "triage_zip"
+    assert inferred_zip["resolution"]["input_kind_resolution"] == "path_suffix"
+
+    analysis_report = module.resolve_investigation_intent_impl(
+        "納入這份既有 IR_Collect JSON 報告",
+        input_kind="analysis_report",
+        input_path="X:/summary.json",
+    )
+    assert analysis_report["resolution"]["workflow_id"] == "deep-analysis"
+    assert analysis_report["resolution"]["clarification_required"] is False
+    assert analysis_report["resolution"]["input_kind"] == "analysis_report"
+
+    inferred_report = module.resolve_investigation_intent_impl(
+        "納入這份既有 IR_Collect analysis report",
+        input_path="X:/summary.json",
+    )
+    assert inferred_report["resolution"]["input_kind"] == "analysis_report"
+    assert inferred_report["resolution"]["input_kind_resolution"] == "path_suffix"
+
+    inferred_folder = module.resolve_investigation_intent_impl(
+        "分析這個 KAPE artifact folder",
+        input_path="X:/KAPE-CASE",
+    )
+    assert inferred_folder["resolution"]["input_kind"] == "artifact_folder"
+    assert inferred_folder["resolution"]["input_kind_resolution"] == "keyword"
 
     missing_zip = module.resolve_investigation_intent_impl("分析這個 triage zip")
     assert missing_zip["resolution"]["workflow_id"] == "deep-analysis"
@@ -137,6 +174,13 @@ def main() -> None:
             case["id"],
             result,
         )
+        if "expected_input_kind" in case:
+            assert resolution["input_kind"] == case["expected_input_kind"], (case["id"], result)
+        if "expected_input_kind_resolution" in case:
+            assert (
+                resolution["input_kind_resolution"]
+                == case["expected_input_kind_resolution"]
+            ), (case["id"], result)
 
     public_resolution = module.resolve_investigation_intent(
         "Check this computer for suspicious activity"
@@ -153,6 +197,30 @@ def main() -> None:
         for state in workflow["workflow"]["states"]
         if state["id"] == "dialog-report"
     )
+
+    deep_workflow = module.workflow_impl("deep-analysis")
+    assert deep_workflow["status"] == "SUCCESS", deep_workflow
+    deep_document = deep_workflow["workflow"]
+    assert deep_document["initial_state"] == "input-type-decision"
+    deep_states = {state["id"]: state for state in deep_document["states"]}
+    assert deep_states["input-type-decision"]["transitions"]["analysis_report"] == "report-ingestion"
+    assert deep_states["report-ingestion"]["tool"] == "ir-collect/ingest_analysis_report"
+    assert deep_states["report-ingestion"]["transitions"]["success"] == "causal-analysis"
+    assert (
+        deep_states["artifact-preflight"]["tool"]
+        == "artifact-forensic/get_artifact_forensic_info"
+    )
+    assert (
+        deep_states["artifact-preflight"]["transitions"]["degraded"]
+        == "sidecar-directory-inventory"
+    )
+    assert (
+        deep_states["sidecar-directory-inventory"]["tool"]
+        == "artifact-forensic/inventory_evidence_path"
+    )
+    for state in deep_document["states"]:
+        if state["kind"] in {"mcp_call", "mcp_call_set"}:
+            assert state["arguments"]["response_format"] == "evidence_v1", state["id"]
 
     invalid = module.workflow_impl("../infection-investigation")
     assert invalid["status"] == "FAILED"

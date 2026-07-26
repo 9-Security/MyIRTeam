@@ -18,6 +18,14 @@ EXTERNAL_TOOL_MANIFEST = ROOT / "External Tools" / "external_tools_manifest.json
 PORTABLE_LAUNCHER = ROOT / "portable_mcp.py"
 PORTABLE_SETUP = ROOT / "portable_setup.py"
 BOOTSTRAP = ROOT / "BOOTSTRAP.md"
+AI_AGENT_GUIDE = ROOT / "AI_AGENT_GUIDE.md"
+ROOT_README = ROOT / "README.md"
+PORTABLE_GUIDE = ROOT / "PORTABLE.md"
+IR_MCP_README = ROOT / "ir-collect-mcp" / "README.md"
+LOCAL_MCP_README = ROOT / "mcp-server" / "README.md"
+SCHEMAS_README = ROOT / "schemas" / "README.md"
+WORKFLOWS_README = ROOT / "workflows" / "README.md"
+USB_MANUAL = ROOT / "usb-collect" / "MANUAL.md"
 GITIGNORE = ROOT / ".gitignore"
 SOURCE_CI = ROOT / ".github" / "workflows" / "ci.yml"
 LICENSE_PATH = ROOT / "LICENSE"
@@ -155,6 +163,11 @@ def main() -> int:
         "myirteam-core/get_workflow",
         "infection-investigation",
         "local-forensic",
+        "SHA-256 pin",
+        "get_artifact_forensic_info",
+        "inventory_evidence_path",
+        "existing IR_Collect JSON report",
+        "clean, complete MATCH",
         "never edit source code",
         "temporary",
         "current chat",
@@ -162,8 +175,65 @@ def main() -> int:
         if marker not in bootstrap_text:
             fail(f"BOOTSTRAP.md is missing invariant: {marker}")
 
-    if not (ROOT / "AI_AGENT_GUIDE.md").is_file():
+    if not AI_AGENT_GUIDE.is_file():
         fail("Missing agent-neutral AI_AGENT_GUIDE.md.")
+    # The core-only distribution test intentionally omits narrative README files.
+    # In a complete source tree, require all drift-guarded documentation together.
+    if ROOT_README.is_file():
+        required_doc_markers = {
+            IR_MCP_README: (
+                '`response_format="evidence_v1"` by default',
+                '`response_format="legacy"` as a compatibility mode',
+                "folder-or-zip-or-report",
+                "six analysis tools are read-only",
+                "report ingestion does not require",
+            ),
+            LOCAL_MCP_README: (
+                '預設回傳 `response_format="evidence_v1"`',
+                '`response_format="legacy"`',
+            ),
+            SCHEMAS_README: (
+                "`local-forensic`, `ir-collect`, and `artifact-forensic`",
+                '`response_format="evidence_v1"` by default',
+            ),
+            WORKFLOWS_README: (
+                "`local-forensic`",
+                "`ir-collect`",
+                "`artifact-forensic`",
+            ),
+            USB_MANUAL: (
+                "不得為繞過 MCP 而自行解壓 ZIP",
+                "/deep-analysis <資料夾或ZIP>",
+            ),
+            PORTABLE_GUIDE: (
+                "git archive --format=zip",
+                "不要直接",
+                "ignored／untracked",
+            ),
+        }
+        for path, markers in required_doc_markers.items():
+            if not path.is_file():
+                fail(f"Complete source tree is missing {path.relative_to(ROOT)}.")
+            text = path.read_text(encoding="utf-8")
+            for marker in markers:
+                if marker not in text:
+                    fail(f"{path.relative_to(ROOT)} is missing documentation invariant: {marker}")
+        forbidden_doc_phrases = {
+            IR_MCP_README: (
+                "preserves its legacy response by default",
+                "Read-only vs a live host; never collects",
+                "/deep-analysis <folder>",
+            ),
+            LOCAL_MCP_README: ("預設保留原有回傳格式",),
+            SCHEMAS_README: ("retain their current response shapes by",),
+            USB_MANUAL: ("或先自行解壓成資料夾",),
+        }
+        for path, phrases in forbidden_doc_phrases.items():
+            text = path.read_text(encoding="utf-8")
+            for phrase in phrases:
+                if phrase in text:
+                    fail(f"{path.relative_to(ROOT)} retains stale documentation text: {phrase}")
+
     manifest = json.loads(AGENT_MANIFEST.read_text(encoding="utf-8"))
     if manifest.get("project", {}).get("license") != "MIT":
         fail("agent-manifest project.license must match LICENSE.")
@@ -187,6 +257,10 @@ def main() -> int:
         ("report_file_requires_explicit_user_request", True),
         ("legacy_response_default", False),
         ("legacy_response_available", True),
+        ("analysis_engine_requires_verified_sha256", True),
+        ("sidecar_mismatch_stops_analysis", True),
+        ("sidecar_discovery_requires_mcp_inventory", True),
+        ("analysis_report_requires_engine_preflight", False),
     ):
         if policy.get(policy_name) != expected:
             fail(f"Unexpected policy value for {policy_name}.")
@@ -226,6 +300,35 @@ def main() -> int:
         unknown_inputs = set(route.get("required_inputs", [])) - valid_required_inputs
         if unknown_inputs:
             fail(f"Intent route {route.get('id')} has unknown required inputs: {sorted(unknown_inputs)}")
+        for rule in route.get("auto_input_kind_rules", []):
+            if not isinstance(rule, dict):
+                fail(f"Intent route {route.get('id')} has a non-object auto input-kind rule.")
+            rule_kind = rule.get("input_kind")
+            if rule_kind not in input_kinds or rule_kind == "auto":
+                fail(
+                    f"Intent route {route.get('id')} auto input-kind rule references "
+                    f"unknown kind {rule_kind!r}."
+                )
+            suffixes = rule.get("path_suffixes", [])
+            rule_keywords = rule.get("keywords", [])
+            if not suffixes and not rule_keywords:
+                fail(
+                    f"Intent route {route.get('id')} auto input-kind rule requires "
+                    "a path suffix or keyword."
+                )
+            if not all(
+                isinstance(value, str) and value.startswith(".")
+                for value in suffixes
+            ):
+                fail(f"Intent route {route.get('id')} has an invalid path suffix hint.")
+            if not all(
+                isinstance(value, str) and value in keywords
+                for value in rule_keywords
+            ):
+                fail(
+                    f"Intent route {route.get('id')} auto input-kind keywords must "
+                    "also be declared route keywords."
+                )
     generic_route = next(
         (route for route in routes if route.get("id") == "generic-endpoint-anomaly"),
         None,
@@ -419,6 +522,96 @@ def main() -> int:
         if document.get("initial_state") in declared_terminals:
             fail(f"Workflow {workflow_id} cannot start in a terminal state.")
 
+        if workflow_id == "deep-analysis":
+            state_by_id = {state["id"]: state for state in states}
+            required_deep_states = {
+                "input-type-decision",
+                "engine-preflight",
+                "engine-input-decision",
+                "artifact-preflight",
+                "sidecar-directory-inventory",
+                "sidecar-presence-decision",
+                "verify-sidecar",
+                "sidecar-integrity-decision",
+                "report-ingestion",
+                "folder-analysis",
+                "zip-analysis",
+                "stopped",
+            }
+            if not required_deep_states.issubset(known_states):
+                fail("deep-analysis is missing input routing or fail-closed integrity states.")
+            if document.get("initial_state") != "input-type-decision":
+                fail("deep-analysis must route by input kind before engine preflight.")
+            if state_by_id["input-type-decision"].get("transitions") != {
+                "analysis_report": "report-ingestion",
+                "artifact_folder": "engine-preflight",
+                "triage_zip": "engine-preflight",
+            }:
+                fail("deep-analysis input routing must let reports bypass engine preflight.")
+            if state_by_id["report-ingestion"].get("tool") != "ir-collect/ingest_analysis_report":
+                fail("deep-analysis report path must use pure report ingestion.")
+            if state_by_id["report-ingestion"].get("transitions") != {
+                "success": "causal-analysis",
+                "degraded": "causal-analysis",
+                "failed": "stopped",
+            }:
+                fail("deep-analysis report path must bypass all engine-backed post-processing.")
+            if state_by_id["engine-preflight"].get("transitions") != {
+                "success": "engine-input-decision",
+                "degraded": "stopped",
+                "failed": "stopped",
+            }:
+                fail("deep-analysis engine preflight must fail closed.")
+            if state_by_id["engine-input-decision"].get("transitions") != {
+                "artifact_folder": "folder-analysis",
+                "triage_zip": "artifact-preflight",
+            }:
+                fail("deep-analysis engine-backed input routing is incomplete.")
+            if (
+                state_by_id["artifact-preflight"].get("tool")
+                != "artifact-forensic/get_artifact_forensic_info"
+            ):
+                fail("deep-analysis ZIP path must preflight artifact-forensic.")
+            artifact_preflight_transitions = state_by_id["artifact-preflight"].get(
+                "transitions",
+                {},
+            )
+            if (
+                artifact_preflight_transitions.get("success")
+                != "sidecar-directory-inventory"
+                or artifact_preflight_transitions.get("degraded")
+                != "sidecar-directory-inventory"
+                or artifact_preflight_transitions.get("failed") != "stopped"
+            ):
+                fail("deep-analysis artifact-forensic preflight routing is invalid.")
+            sidecar_inventory = state_by_id["sidecar-directory-inventory"]
+            if sidecar_inventory.get("tool") != "artifact-forensic/inventory_evidence_path":
+                fail("deep-analysis must discover adjacent sidecars through MCP inventory.")
+            if sidecar_inventory.get("arguments", {}).get("recursive") is not False:
+                fail("deep-analysis sidecar discovery must use non-recursive inventory.")
+            if state_by_id["sidecar-presence-decision"].get("transitions") != {
+                "sidecar_available": "verify-sidecar",
+                "sidecar_not_observed": "zip-analysis",
+                "inventory_incomplete": "stopped",
+            }:
+                fail("deep-analysis must stop when sidecar discovery is incomplete.")
+            if state_by_id["verify-sidecar"].get("transitions") != {
+                "success": "sidecar-integrity-decision",
+                "degraded": "sidecar-integrity-decision",
+                "failed": "stopped",
+            }:
+                fail("deep-analysis sidecar verification must route through an integrity decision.")
+            if state_by_id["sidecar-integrity-decision"].get("transitions") != {
+                "verified_match": "zip-analysis",
+                "mismatch": "stopped",
+                "unverifiable": "stopped",
+            }:
+                fail("deep-analysis sidecar mismatch and unverifiable states must stop.")
+            if state_by_id["folder-analysis"].get("tool") != "ir-collect/analyze_artifact_folder":
+                fail("deep-analysis folder path must use analyze_artifact_folder.")
+            if state_by_id["zip-analysis"].get("tool") != "ir-collect/analyze_triage_zip":
+                fail("deep-analysis ZIP path must use analyze_triage_zip.")
+
         workflow_servers = set(document.get("servers", []))
         dialog_states = [state for state in states if state.get("id") == "dialog-report"]
         if len(dialog_states) != 1 or "current chat only" not in dialog_states[0].get(
@@ -431,6 +624,13 @@ def main() -> int:
                 fail(f"Workflow {workflow_id} state {state.get('id')} requires one tool.")
             if kind == "mcp_call_set" and not state.get("tools"):
                 fail(f"Workflow {workflow_id} state {state.get('id')} requires a non-empty tool set.")
+            if kind in {"mcp_call", "mcp_call_set"}:
+                arguments = state.get("arguments")
+                if not isinstance(arguments, dict) or arguments.get("response_format") != "evidence_v1":
+                    fail(
+                        f"Workflow {workflow_id} state {state.get('id')} must explicitly "
+                        "request response_format=evidence_v1."
+                    )
             if kind == "terminal" and state.get("transitions"):
                 fail(f"Workflow {workflow_id} terminal state {state.get('id')} must not transition.")
             if kind == "user_opt_in" and state.get("owner") != "user":
@@ -555,6 +755,15 @@ def main() -> int:
         fail("The public source repository must not claim to include external binaries.")
     if external_policy.get("missing_tools_are_supported") is not True:
         fail("Source-only checkouts must support missing optional external tools.")
+    for policy_name in (
+        "require_sha256_for_automatic_selection",
+        "require_version_for_automatic_selection",
+        "unpinned_entries_are_placeholders",
+    ):
+        if external_policy.get(policy_name) is not True:
+            fail(f"External tool policy is missing {policy_name}=true.")
+    if "require_sha256" in external_policy or "require_version" in external_policy:
+        fail("External tool policy must not imply that placeholder entries are fully pinned.")
     missing_optional_tools: list[str] = []
     for tool_id, (server_id, env_name) in pin_config_by_tool.items():
         entries = [item for item in external_tools if item.get("id") == tool_id]

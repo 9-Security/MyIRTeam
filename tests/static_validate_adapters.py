@@ -77,6 +77,11 @@ def main() -> int:
         encoding="utf-8"
     ):
         fail("CLAUDE.md must prohibit default live collection.")
+    for label in ("AGENTS.md", "CLAUDE.md"):
+        text = runtime_contracts[label].read_text(encoding="utf-8")
+        for marker in ("SHA-256 pin", "sidecar"):
+            if marker not in text:
+                fail(f"{label} is missing fail-closed integrity marker: {marker}")
 
     skill_files = sorted(SKILLS_DIR.glob("*.md"))
     workflow_files = sorted(WORKFLOWS_DIR.glob("*.md"))
@@ -92,6 +97,31 @@ def main() -> int:
     missing_skills = invoked_skills - skill_names
     if missing_skills:
         fail(f"AGY workflows reference missing skills: {sorted(missing_skills)}")
+
+    deep_workflow_text = (WORKFLOWS_DIR / "deep-analysis.md").read_text(encoding="utf-8")
+    deep_skill_text = (SKILLS_DIR / "deep-artifact-analysis.md").read_text(encoding="utf-8")
+    for marker in (
+        "/deep-analysis <folder-or-zip-or-report>",
+        "MISMATCH",
+        "立即停止",
+        "資料夾、triage ZIP 或既有 IR_Collect JSON report",
+        "inventory_evidence_path",
+        "get_artifact_forensic_info",
+        "不要求或執行 IR_Collect.exe",
+    ):
+        if marker not in deep_workflow_text:
+            fail(f"AGY deep-analysis workflow is missing invariant: {marker}")
+    for marker in (
+        "資料夾、triage ZIP 或既有 IR_Collect JSON report",
+        "可信 SHA-256 pin",
+        "MISMATCH",
+        "立即停止",
+        "inventory_evidence_path",
+        "get_artifact_forensic_info",
+        "不要求或執行 IR_Collect.exe",
+    ):
+        if marker not in deep_skill_text:
+            fail(f"AGY deep-artifact-analysis skill is missing invariant: {marker}")
 
     agents_text = (AGENTS_DIR / "agents.md").read_text(encoding="utf-8")
     listed_skills = set(

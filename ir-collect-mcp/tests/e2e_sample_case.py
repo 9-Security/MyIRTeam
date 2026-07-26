@@ -5,6 +5,7 @@ No live host, no elevation, no real evidence. Asserts the documented Guided Hunt
 rule IDs so this integration and IR_Collect's own drift-guard test stay aligned.
 
 Override paths via env IRCOLLECT_EXE / IRCOLLECT_SAMPLE_CASE if your layout differs.
+An overridden executable also requires IRCOLLECT_EXPECTED_SHA256.
 """
 from __future__ import annotations
 
@@ -64,7 +65,7 @@ def _rule_ids(result: dict) -> set[str]:
     return {m.get("id") for m in result["guided_hunt"]["rule_matches"]}
 
 
-def _run_minimal_smoke(m, exe: Path) -> int:
+def _run_minimal_smoke(m, exe: Path, expected_sha256: str) -> int:
     """Exercise the real engine when the richer upstream drift fixture is absent."""
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_root = Path(temp_dir).resolve()
@@ -81,9 +82,10 @@ def _run_minimal_smoke(m, exe: Path) -> int:
             exe_path=exe.resolve(),
             evidence_roots=(case_root, reports),
             work_dir=temp_root / "work",
+            expected_sha256=expected_sha256,
         )
         info = m.ircollect_info_impl(m.CONFIG)
-        assert info["exe"]["exists"], info
+        assert info["status"] == "SUCCESS", info
         analyzed = m.analyze_artifact_folder_impl(m.CONFIG, str(host))
         assert "error" not in analyzed, analyzed
         assert analyzed["provenance"]["export_schema"] == "summary_v3", analyzed
@@ -113,15 +115,31 @@ def main() -> int:
     if not exe.is_file():
         print(f"SKIP: IR_Collect.exe not found at {exe} (set IRCOLLECT_EXE).")
         return 0
+    configured_pin = os.environ.get("IRCOLLECT_EXPECTED_SHA256", "").strip().lower()
+    if configured_pin:
+        expected_sha256 = configured_pin
+    elif exe.resolve() == DEFAULT_EXE.resolve():
+        expected_sha256 = m.BUNDLED_IRCOLLECT_SHA256
+    else:
+        print(
+            "SKIP: overridden IRCOLLECT_EXE requires IRCOLLECT_EXPECTED_SHA256 "
+            "before the engine can run."
+        )
+        return 0
     if not sample.is_dir():
-        return _run_minimal_smoke(m, exe)
+        return _run_minimal_smoke(m, exe, expected_sha256)
 
     with tempfile.TemporaryDirectory() as work:
-        m.CONFIG = m.Config(exe_path=exe.resolve(), evidence_roots=(sample,), work_dir=Path(work))
+        m.CONFIG = m.Config(
+            exe_path=exe.resolve(),
+            evidence_roots=(sample,),
+            work_dir=Path(work),
+            expected_sha256=expected_sha256,
+        )
 
         # 1) get_ircollect_info
         info = m.ircollect_info_impl(m.CONFIG)
-        assert info["exe"]["exists"], info
+        assert info["status"] == "SUCCESS", info
         print(f"[info] exe          : {info['exe']['path']}")
         print(f"[info] file_version : {info['exe'].get('file_version')}")
         print(f"[info] sha256       : {info['exe'].get('sha256')}")
@@ -175,7 +193,12 @@ def main() -> int:
         # 6) ingest_analysis_report: produce a real report, then read it back (exe-free path)
         reports = Path(work) / "reports"
         reports.mkdir()
-        m.CONFIG = m.Config(exe_path=exe.resolve(), evidence_roots=(sample, reports.resolve()), work_dir=Path(work))
+        m.CONFIG = m.Config(
+            exe_path=exe.resolve(),
+            evidence_roots=(sample, reports.resolve()),
+            work_dir=Path(work),
+            expected_sha256=expected_sha256,
+        )
         wk_copy = reports / "wk_input"          # analyze a COPY so the fixture is never mutated
         import shutil as _sh
         _sh.copytree(sample / "WKSTN-07", wk_copy)

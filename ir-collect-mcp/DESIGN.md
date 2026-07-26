@@ -77,8 +77,9 @@ v0.24.2 帶 `tool_version` 與 `evidence_digest`）。兩個 repo 保持解耦:s
 - **獨立 server**（拓撲決策：新 `ir-collect` server，不併入 `local-forensic`）。理由:C#/.NET 引擎
   與 Python Sysinternals wrapper 職責不同，獨立可分別版本化、獨立測試、可抽離成自己的 repo。
   對任何 AI 而言仍只是「多一組 MCP 工具」，evidence boundary 不變。
-- **MyIRTeam 消費方式**:在 `mcp_config.json` 併列第二個 server（見 §7），AGY 同時擁有
-  `local-forensic` 與 `ir-collect` 兩組工具。**server 本身不知道 AGY 存在。**
+- **MyIRTeam 消費方式**：以 `portable_setup.py` 註冊四個能力 server（見 §7）；
+  `ir-collect` 負責已採集 artifacts，`artifact-forensic` 負責 sidecar、ZIP member 與
+  定向 parser 補證。AGY 只是一個選用 adapter；**server 本身不知道 AGY 存在。**
 
 ---
 
@@ -233,8 +234,8 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
 - **只寫** `IRCOLLECT_WORK_DIR`（out.json + 選用複本）。分析結束清理暫存（可設保留供稽核）。
 - **subprocess timeout**:analyze 對大型 `$MFT`/SRUM 可能數十秒 → 預設 timeout 較長且可設；逾時回結構化錯誤。
 - **輸出上限**:每個工具都套位元組/筆數上限，超過標 `truncated`。
-- **完整性**:執行前用 `sha256_file` 比對 manifest 的 `expected_sha256`；不符則 `integrity.match=false` 並可設定為
-  拒跑或僅警告。
+- **完整性**:執行前用 `sha256_file` 比對可信的 `expected_sha256`；pin 未設定或不符都
+  fail closed，拒絕所有 engine-backed 操作。預設 executable path 使用內建 pin，自訂路徑必須明確設定 pin。
 - **untrusted 輸入**:artifact 資料夾可能來自受害主機。server 不執行其中任何內容，只交給 IR_Collect 解析
   （IR_Collect 本身已對 malformed 輸入強化，如 Prefetch 上限/邊界檢查）。
 
@@ -263,7 +264,7 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
 | `IRCOLLECT_EXE` | IR_Collect.exe 路徑 | `External Tools/IR_Collect/IR_Collect.exe` |
 | `IRCOLLECT_EVIDENCE_ROOTS` | 允許分析的根目錄（`os.pathsep` 分隔；相對於 project root） | `evidence;cases` |
 | `IRCOLLECT_WORK_DIR` | 暫存複本/out.json | `%TEMP%\ir-collect-mcp` |
-| `IRCOLLECT_EXPECTED_SHA256` | 完整性期望值（或讀 manifest） | `5c00...` |
+| `IRCOLLECT_EXPECTED_SHA256` | 自訂 executable 必填的完整性期望值；預設路徑有內建 pin | `5c00...` |
 
 ### 7.3 mcp_config.json — 任一 client（standalone）
 
@@ -280,22 +281,24 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
 }
 ```
 
-### 7.4 MyIRTeam 併列（AGY 同時有兩組工具）
+### 7.4 MyIRTeam 四個 server 與 AGY adapter
 
-在 MyIRTeam 的 `.agents/mcp_config.json` 併入 `ir-collect`（與 `local-forensic` 並列）。AGY 的
-evidence boundary（「只能用 MCP 工具」）自動涵蓋新 server，不需改 `AGENTS.md` 的邊界語意。
+MyIRTeam 透過 `portable_setup.py` 產生 `myirteam-core`、`local-forensic`、`ir-collect`
+與 `artifact-forensic` 四個 server 的目前路徑設定。`.agents/mcp_config.json` 只保留為
+AGY adapter 範例；其他 runtime 使用各自產生的 JSON／TOML 或等價 MCP 設定。
 
 ---
 
 ## 8. AI-agnostic 消費方式
 
-**核心原則:tool docstring 就是契約。** 一般 client 不會讀 AGENTS.md，所以每個工具的描述必須自帶
-語意（read-only、leads-not-verdicts、schema 意義、參數限制）。回應同時給人類可讀摘要與機器欄位。
+**核心原則：tool docstring 是 capability 契約，machine-readable workflow 是 orchestration
+契約。** 每個工具描述自帶 read-only、leads-not-verdicts、schema 與參數限制；完整
+MyIRTeam 流程另由 `BOOTSTRAP.md`、`myirteam-core` resolver 與 workflow 提供一致入口。
 
 - **Claude Code / Cursor / Codex / Claude Desktop**:在各自的 MCP 設定註冊 `ir-collect`，即可
   `get_ircollect_info()` → `analyze_artifact_folder("evidence\\host1")`。
-- **MyIRTeam / AGY**:併列 server 後，*可選*加一個薄 skill `deep-artifact-analysis.md` 教 AGY:
-  何時呼叫（當有 triage 資料夾/深層 artifact）、如何把 Guided Hunt leads 折進 @shar 關聯與資深調查員反證覆核
+- **MyIRTeam / AGY**:AGY adapter 的薄 skill `deep-artifact-analysis.md` 說明
+  何時呼叫（當有 triage 資料夾、ZIP 或深層 artifact）、如何把 Guided Hunt leads 折進 @shar 關聯與資深調查員反證覆核
   （**不當判決**）。此 skill 屬 MyIRTeam，不屬 server —— server 對其它 AI 仍完全可用。
 
 ---

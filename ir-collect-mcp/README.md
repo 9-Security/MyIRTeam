@@ -12,17 +12,22 @@ and [`../agent-manifest.json`](../agent-manifest.json).
 `analyze_triage_zip`, `ingest_analysis_report`, `correlate_hosts`, `expand_investigation_graph`.
 **Gated live-collection tool (opt-in, off by default):** `collect_triage_package`.
 
-Every tool preserves its legacy response by default and accepts
-`response_format="evidence_v1"` for the shared MyIRTeam Evidence Envelope. The
+Every tool uses `response_format="evidence_v1"` by default for the shared MyIRTeam
+Evidence Envelope. Existing integrations may explicitly request
+`response_format="legacy"` as a compatibility mode. The
 envelope carries a snapshot ID, transport status, errors, limitations, and the
 original IR_Collect provenance without turning Guided Hunt leads into verdicts.
 Every engine-backed operation re-hashes `IR_Collect.exe` immediately before use and
-rejects a mismatch when `IRCOLLECT_EXPECTED_SHA256` is configured.
+rejects execution when the trusted pin is absent or does not match.
 
 ## Requirements
 
 - Python 3.10+ and the `mcp` package (`pip install -r requirements.txt`).
-- A separately installed `External Tools/IR_Collect/IR_Collect.exe` (Windows / .NET Framework 4.5+), or an explicitly configured replacement with a SHA-256 pin. The executable is not included in the public source repository.
+- Engine-backed folder／ZIP analysis requires a separately installed
+  `External Tools/IR_Collect/IR_Collect.exe` (Windows / .NET Framework 4.5+), or
+  an explicitly configured replacement with a SHA-256 pin. Pure
+  `ingest_analysis_report` works without the executable. The executable is not
+  included in the public source repository.
 
 ## Configuration (environment variables)
 
@@ -31,7 +36,7 @@ rejects a mismatch when `IRCOLLECT_EXPECTED_SHA256` is configured.
 | `IRCOLLECT_EXE` | Optional replacement path; relative paths use project root | `External Tools/IR_Collect/IR_Collect.exe` |
 | `IRCOLLECT_EVIDENCE_ROOTS` | Allowlisted roots; relative paths use project root (`os.pathsep`-separated) | `evidence;cases` |
 | `IRCOLLECT_WORK_DIR` | Scratch dir for copies + out.json | `%TEMP%\ir-collect-mcp` |
-| `IRCOLLECT_EXPECTED_SHA256` | Optional integrity pin for the exe | `5c00...` |
+| `IRCOLLECT_EXPECTED_SHA256` | Required integrity pin for an overridden exe; the default path has a built-in pin | `5c00...` |
 | `IRCOLLECT_ANALYZE_TIMEOUT` | Subprocess timeout for analysis (seconds) | `300` |
 | `IRCOLLECT_ALLOW_COLLECTION` | Opt-in gate for the live-collection tool (off unless truthy) | `1` |
 | `IRCOLLECT_COLLECT_DIR` | Output dir for collected ZIPs; relative paths use project root | `collections` |
@@ -79,18 +84,21 @@ Analysis tools **refuse every path** until `IRCOLLECT_EVIDENCE_ROOTS` is set —
 
 ## Consumers
 
-The server is **AI-agnostic** — the tool docstrings are the whole contract, so any MCP
-client works with no project-specific setup:
+The server API is **AI-agnostic** and every tool docstring carries its capability and
+safety contract. For consistent MyIRTeam intent routing and orchestration, clients also
+load [`../BOOTSTRAP.md`](../BOOTSTRAP.md) or call
+`myirteam-core/get_bootstrap_instructions`, then use the machine-readable workflow:
 
 - **Claude Code / Claude Desktop** — use the relative block above when the client starts from the project root, or import the output of `portable_setup.py`.
   Then: `get_ircollect_info()` → `analyze_artifact_folder("evidence\\host1")`.
 - **Codex / Cursor** — register the same server in the client's MCP settings; all declared
   tools appear automatically (six read-only analysis tools plus one gated collection tool).
-- **MyIRTeam / AGY** — already wired: `ir-collect` is registered in `.agents/mcp_config.json`
-  alongside `local-forensic`; after separately obtaining an authorized build, `IR_Collect.exe` is placed at `External Tools/IR_Collect/` and
-  listed in `external_tools_manifest.json` (with SHA-256), and the `/deep-analysis <folder>`
-  entry drives the `deep-artifact-analysis` skill. Set `IRCOLLECT_EVIDENCE_ROOTS` in that
-  config to your evidence location before use.
+- **MyIRTeam / AGY** — `portable_setup.py --client agy` generates the current-path
+  registration; `.agents/mcp_config.json` is the adapter example. After separately
+  obtaining an authorized build, place `IR_Collect.exe` at `External Tools/IR_Collect/`.
+  The `/deep-analysis <folder-or-zip-or-report>` alias drives the same runtime-neutral
+  workflow; report ingestion does not require or execute `IR_Collect.exe`.
+  Set `IRCOLLECT_EVIDENCE_ROOTS` to the evidence location before use.
 
 All six analysis tools are read-only vs a live host and return provenance (`tool_version`,
 `evidence_digest`). `analyze_triage_zip` preflights path safety, case-collisions,
@@ -115,7 +123,9 @@ separately pinned build.
 
 ## Notes
 
-- Read-only vs a live host; never collects. Guided Hunt matches are **leads, not verdicts**.
+- The six analysis tools are read-only versus a live host and never collect. The separate
+  `collect_triage_package` tool is host-changing, double-gated, off by default, and absent
+  from automatic workflows. Guided Hunt matches are **leads, not verdicts**.
 - IR_Collect.exe is a WinForms *winexe* — its stdout is unreliable headless, so the server
   always reads the out.json file, never stdout.
 - `-analyze` writes derived CSVs into the folder, so `analyze_artifact_folder` copies the

@@ -78,13 +78,13 @@ usb-collect\
 ## 6. 回實驗室分析（不碰受害機）
 
 1. 把 ZIP 與 `.zip.sha256` 從 USB **複製**到 allowlisted 實驗室 evidence folder，先以 `artifact-forensic/verify_sha256_manifest` 驗證；一致才採信。此工具只證明 bytes 與 sidecar 相符，sidecar 來源本身仍須由保管鏈支持。
-2. 讓 `ir-collect` MCP server 的 evidence roots 涵蓋放 ZIP 的資料夾:在 `.agents/mcp_config.json`(或你的 client 設定)把 `IRCOLLECT_EVIDENCE_ROOTS` 指到該資料夾。
+2. 讓 `ir-collect` 與 `artifact-forensic` MCP server 的 evidence roots 涵蓋放 ZIP 的資料夾：以 `portable_setup.py --evidence-root <資料夾>` 產生目前 client 的設定，或在 client 設定中同步調整 `IRCOLLECT_EVIDENCE_ROOTS` 與 `ARTIFACT_EVIDENCE_ROOTS`。AGY adapter 才使用 `.agents/mcp_config.json`。
 3. 用 AI（Claude／Codex／Cursor／AGY 皆可）呼叫 `ir-collect` 工具:
    - **一步到位(推薦)**:`analyze_triage_zip("<path>\<HOST>-<UTC>.zip")` —— 自動安全解壓 + 分析,回傳 facts + Guided Hunt ATT&CK 線索。
-   - 或先自行解壓成資料夾,再 `analyze_artifact_folder("<folder>")`。
+   - 已由可信採集流程產生的 artifact 資料夾使用 `analyze_artifact_folder("<folder>")`；不得為繞過 MCP 而自行解壓 ZIP。
    - 多台主機:各自分析後,`correlate_hosts([...])` 找跨主機共享實體(Hash／User…);`expand_investigation_graph("Hash","<sha1>",2,[...])` 展開調查圖。
    - 既有 IR_Collect JSON 報告:`ingest_analysis_report("<report>.json")` 直接納入。
-4. AGY 使用者也可直接 `/deep-analysis <解壓後的資料夾>` 走完整狀態機(分析→@shar 因果→嚴格覆核→報告)。
+4. AGY 使用者也可直接 `/deep-analysis <資料夾或ZIP>` 走相同完整狀態機（完整性驗證→分析→`@shar` 因果→嚴格覆核→報告）；`@shar` 僅是 AGY 對呼叫端主 AI 因果分析階段的別名。
 
 > Guided Hunt 命中是**由 facts 推導、可解釋的線索,不是判決**;判定由分析師（實驗室端）完成。
 
@@ -122,5 +122,5 @@ usb-collect\
    |
 [實驗室] 複製 ZIP 出來 -> 驗 SHA-256 -> ir-collect: analyze_triage_zip / correlate / graph
    |
-[判定] @shar 因果 + 嚴格覆核 + 報告 (線索非判決)
+[判定] 呼叫端主 AI 因果分析 + 嚴格覆核 + 報告（AGY 別名：@shar；線索非判決）
 ```

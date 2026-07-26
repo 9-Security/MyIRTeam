@@ -20,7 +20,9 @@
       "owner": "mcp_server",
       "description": "Establish host, privilege, timezone, and bundled-tool context.",
       "tool": "local-forensic/get_forensic_context",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "preflight_status",
         "host_context",
@@ -41,7 +43,8 @@
       "arguments": {
         "start_time_utc": "",
         "end_time_utc": "",
-        "max_events_per_channel": 200
+        "max_events_per_channel": 200,
+        "response_format": "evidence_v1"
       },
       "outputs": [
         "time_scope",
@@ -71,6 +74,9 @@
         "local-forensic/build_process_tree_snapshot",
         "local-forensic/get_file_metadata"
       ],
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "enrichment_evidence",
         "tool_errors",

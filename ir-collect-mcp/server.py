@@ -219,7 +219,18 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
         digest = sha256_file(cfg.exe_path)
     except OSError as exc:
         return {"status": "FAILED", "error": f"could not hash IR_Collect.exe: {exc}"}
-    if cfg.expected_sha256 and digest.lower() != cfg.expected_sha256.lower():
+    if not cfg.expected_sha256:
+        return {
+            "status": "FAILED",
+            "error": (
+                "IRCOLLECT_EXPECTED_SHA256 is required for IR_Collect.exe. "
+                "Unverified executables are never run."
+            ),
+            "sha256": digest,
+            "expected_sha256": None,
+            "verified": False,
+        }
+    if digest.lower() != cfg.expected_sha256.lower():
         return {
             "status": "FAILED",
             "error": "IR_Collect.exe SHA-256 does not match IRCOLLECT_EXPECTED_SHA256.",
@@ -231,7 +242,7 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
         "status": "SUCCESS",
         "sha256": digest,
         "expected_sha256": cfg.expected_sha256,
-        "verified": True if cfg.expected_sha256 else None,
+        "verified": True,
     }
 
 
@@ -737,14 +748,28 @@ def ircollect_info_impl(cfg: Config) -> dict[str, Any]:
         "sha256": digest,
         "file_version": pe_file_version(exe),
     })
-    if cfg.expected_sha256:
+    if not cfg.expected_sha256:
+        info["integrity"] = {
+            "expected_sha256": None,
+            "match": None,
+            "verified": False,
+        }
+        info["status"] = "FAILED"
+        info["error"] = (
+            "IRCOLLECT_EXPECTED_SHA256 is required for IR_Collect.exe. "
+            "Unverified executables are never run."
+        )
+        info["notes"].append("Executable existence and actual SHA-256 were recorded, but no trusted pin was configured.")
+    else:
+        integrity_match = digest == cfg.expected_sha256
         info["integrity"] = {
             "expected_sha256": cfg.expected_sha256,
-            "match": digest == cfg.expected_sha256,
+            "match": integrity_match,
+            "verified": integrity_match,
         }
-    else:
-        info["integrity"] = {"expected_sha256": None, "match": None}
-        info["notes"].append("No IRCOLLECT_EXPECTED_SHA256 set; integrity is unverified (existence only).")
+        info["status"] = "SUCCESS" if integrity_match else "FAILED"
+        if not integrity_match:
+            info["error"] = "IR_Collect.exe SHA-256 does not match IRCOLLECT_EXPECTED_SHA256."
     if not cfg.evidence_roots:
         info["notes"].append("No IRCOLLECT_EVIDENCE_ROOTS set; analysis tools will refuse all paths until configured.")
     return info

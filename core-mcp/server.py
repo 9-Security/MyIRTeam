@@ -26,7 +26,7 @@ CORE_SERVER_INSTRUCTIONS = (
 )
 mcp = FastMCP("myirteam-core", instructions=CORE_SERVER_INSTRUCTIONS)
 
-CORE_VERSION = "1.2.0"
+CORE_VERSION = "1.2.2"
 SERVER_SCHEMA_VERSION = "1.0"
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = ROOT / "agent-manifest.json"
@@ -153,6 +153,47 @@ def resolve_investigation_intent_impl(
             if selected is not None:
                 break
 
+    resolved_kind = normalized_kind
+    input_kind_resolution = "explicit" if normalized_kind != "auto" else "unresolved"
+    if selected is not None and normalized_kind == "auto":
+        path_text = str(input_path or "").strip().casefold()
+        hint_rules = [
+            rule
+            for rule in selected.get("auto_input_kind_rules", [])
+            if isinstance(rule, dict)
+        ]
+        for rule in hint_rules:
+            suffixes = [
+                str(value).casefold()
+                for value in rule.get("path_suffixes", [])
+                if isinstance(value, str) and value
+            ]
+            if path_text and any(path_text.endswith(suffix) for suffix in suffixes):
+                resolved_kind = str(rule.get("input_kind") or "auto")
+                input_kind_resolution = "path_suffix"
+                break
+        if resolved_kind == "auto" and matched_signal:
+            normalized_signal = matched_signal.casefold()
+            for rule in hint_rules:
+                keywords = [
+                    str(value).casefold()
+                    for value in rule.get("keywords", [])
+                    if isinstance(value, str) and value
+                ]
+                if normalized_signal in keywords:
+                    resolved_kind = str(rule.get("input_kind") or "auto")
+                    input_kind_resolution = "keyword"
+                    break
+        if resolved_kind == "auto":
+            route_kinds = [
+                str(value)
+                for value in selected.get("input_kinds", [])
+                if isinstance(value, str) and value != "auto"
+            ]
+            if len(route_kinds) == 1:
+                resolved_kind = route_kinds[0]
+                input_kind_resolution = "single_route_kind"
+
     provided_inputs = {
         "input_path": bool(str(input_path or "").strip()),
         "member_path": bool(str(member_path or "").strip()),
@@ -176,6 +217,8 @@ def resolve_investigation_intent_impl(
         missing_inputs = [
             name for name in required_inputs if not provided_inputs.get(name, False)
         ]
+        if resolved_kind == "auto" and len(selected.get("input_kinds", [])) > 1:
+            missing_inputs.append("input_kind")
         clarification_required = bool(missing_inputs)
 
     workflow_manifest = next(
@@ -201,7 +244,9 @@ def resolve_investigation_intent_impl(
             "route_id": route_id,
             "matched_by": matched_by,
             "matched_signal": matched_signal,
-            "input_kind": normalized_kind,
+            "requested_input_kind": normalized_kind,
+            "input_kind": resolved_kind,
+            "input_kind_resolution": input_kind_resolution,
             "workflow_id": workflow_id,
             "workflow_definition": (
                 workflow_manifest.get("definition") if workflow_manifest else None
@@ -341,11 +386,12 @@ def resolve_investigation_intent(
 
     Call this at the start of every investigation chat. input_kind can explicitly
     identify live_host, event, live_file, artifact_folder, triage_zip,
-    analysis_report, offline_artifact, archive_member, or offline_file; auto uses
-    ordered multilingual keyword rules. Paths are checked only for presence and are
-    never opened. The result identifies the workflow, required inputs, evidence
-    servers, clarification state, and prohibited fallbacks. It never authorizes the
-    gated live-collection tool.
+    analysis_report, offline_artifact, archive_member, or offline_file. auto uses
+    ordered multilingual keyword rules plus manifest-declared path-suffix hints to
+    return a resolved input kind. Paths are checked only as strings and are never
+    opened. The result identifies the workflow, required inputs, evidence servers,
+    clarification state, and prohibited fallbacks. It never authorizes the gated
+    live-collection tool.
     """
     return resolve_investigation_intent_impl(
         user_request,

@@ -29,7 +29,19 @@
       "input_path": "X:/synthetic.zip",
       "expected_route_id": "deep-analysis",
       "expected_workflow_id": "deep-analysis",
-      "expected_clarification": false
+      "expected_clarification": false,
+      "expected_input_kind": "triage_zip",
+      "expected_input_kind_resolution": "explicit"
+    },
+    {
+      "id": "triage_zip_auto_suffix",
+      "user_request": "分析這個 triage zip",
+      "input_path": "X:/synthetic.zip",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": false,
+      "expected_input_kind": "triage_zip",
+      "expected_input_kind_resolution": "path_suffix"
     },
     {
       "id": "triage_zip_missing_path",
@@ -37,9 +49,42 @@
       "expected_route_id": "deep-analysis",
       "expected_workflow_id": "deep-analysis",
       "expected_clarification": true,
+      "expected_input_kind": "triage_zip",
+      "expected_input_kind_resolution": "keyword",
       "expected_missing_inputs": [
         "input_path"
       ]
+    },
+    {
+      "id": "analysis_report_explicit",
+      "user_request": "納入這份既有 IR_Collect JSON 報告",
+      "input_kind": "analysis_report",
+      "input_path": "X:/summary.json",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": false,
+      "expected_input_kind": "analysis_report",
+      "expected_input_kind_resolution": "explicit"
+    },
+    {
+      "id": "analysis_report_auto_suffix",
+      "user_request": "納入這份既有 IR_Collect analysis report",
+      "input_path": "X:/summary.json",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": false,
+      "expected_input_kind": "analysis_report",
+      "expected_input_kind_resolution": "path_suffix"
+    },
+    {
+      "id": "artifact_folder_auto_keyword",
+      "user_request": "分析這個 KAPE artifact folder",
+      "input_path": "X:/KAPE-CASE",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": false,
+      "expected_input_kind": "artifact_folder",
+      "expected_input_kind_resolution": "keyword"
     },
     {
       "id": "archive_mft",

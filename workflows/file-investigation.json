@@ -22,7 +22,9 @@
       "owner": "mcp_server",
       "description": "Establish host, privilege, timezone, and bundled-tool context.",
       "tool": "local-forensic/get_forensic_context",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "preflight_status",
         "host_context",
@@ -44,6 +46,9 @@
         "local-forensic/check_file_signatures",
         "local-forensic/list_open_handles"
       ],
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "file_evidence",
         "signature_evidence",
@@ -68,6 +73,9 @@
         "local-forensic/list_network_connections",
         "local-forensic/list_loaded_dlls"
       ],
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "process_evidence",
         "parent_evidence",

@@ -21,7 +21,7 @@
 - `@shar` 是 AGY adapter 沿用的 SOC 因果分析別名；其他 agent 直接執行同一推理階段即可。
 - Adapter 可以改變 UI 與命令名稱,不能改變 MCP 證據邊界及「線索不是判決」原則。
 
-`myirteam-core` 是跨平台、唯讀的 discovery server,提供 `get_bootstrap_instructions`、`resolve_investigation_intent`、`get_project_capabilities`、`get_workflow`、`get_evidence_schema`;它不讀 live 主機或 evidence path。resolver 只依 manifest 與參數是否存在決定 workflow，不會開啟路徑。即使 agent 無法直接讀取專案檔案,也能透過 MCP 取得相同契約。
+`myirteam-core` 是跨平台、唯讀的 discovery server,提供 `get_bootstrap_instructions`、`resolve_investigation_intent`、`get_project_capabilities`、`get_workflow`、`get_evidence_schema`;它不讀 live 主機或 evidence path。resolver 只依 manifest、參數是否存在，以及路徑字串的副檔名提示決定 workflow 與解析後的 `input_kind`，不會開啟路徑。即使 agent 無法直接讀取專案檔案,也能透過 MCP 取得相同契約。
 
 四個 server 都透過 MCP initialization `instructions` 宣告共通入口與禁止繞過規則，
 讓不會自動讀取 workspace 文件的 client 也能取得最低限度的執行提示。
@@ -77,7 +77,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 | 形態 | 用途 | 入口 |
 |---|---|---|
 | **Live 主機 AI 調查** | 對「目前執行 MCP server 的 Windows 主機」即時 triage | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）；工作流 ID `infection-investigation`、`event-investigation`、`file-investigation` |
-| **離線深度分析** | 對「已採集的 artifact 資料夾／ZIP」做安全複本分析、facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖；ZIP 具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder>`） |
+| **離線深度分析** | 對「已採集的 artifact 資料夾／ZIP」做安全複本分析，或純讀取既有 IR_Collect JSON report；輸出 facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖。ZIP 具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder-or-zip-or-report>`） |
 | **離線 artifact hunt** | 驗證 sidecar、盤點／雜湊證據與 ZIP members，回傳明確 artifact coverage，安全定向解析 ZIP 或 standalone 的 EVTX、Prefetch、Amcache、Registry（含受限 `.LOG1/.LOG2`）、MFT／USN，檢查 PE／entropy／strings，並產生來源型態正確的 Hayabusa、capa、YARA leads | `artifact-forensic` MCP（[`artifact-forensic-mcp/`](artifact-forensic-mcp/)）；工作流 ID `offline-artifact-investigation`、`offline-file-investigation` |
 | **Model A：隨身碟採集 → 實驗室分析** | 帶鑑識 USB 到受駭端點**只採集**,回實驗室才分析(受害機不跑 AI) | 採集 [`usb-collect/`](usb-collect/) → 分析 `ir-collect` |
 
@@ -101,7 +101,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 
 把 IR_Collect 的**離線分析引擎**包成獨立 MCP server,任何 agent runtime 都可消費。7 個工具:6 個唯讀分析（`get_ircollect_info`、`analyze_artifact_folder`、`analyze_triage_zip`、`ingest_analysis_report`、`correlate_hosts`、`expand_investigation_graph`）+ 1 個 **gated** 採集（`collect_triage_package`,預設停用）。細節見 [`ir-collect-mcp/`](ir-collect-mcp/)。
 
-> 部署提醒:分析工具在 `IRCOLLECT_EVIDENCE_ROOTS` 設定前會安全地拒絕所有路徑。請在使用中的 MCP client 設定把它指到證據資料夾；通用範例見 [`mcp-config.example.json`](mcp-config.example.json),AGY adapter 設定則位於 [`.agents/mcp_config.json`](.agents/mcp_config.json)。
+> 部署提醒：`ir-collect` 與 `artifact-forensic` 在 evidence roots 設定前會安全地拒絕所有路徑。請在使用中的 MCP client 將 `IRCOLLECT_EVIDENCE_ROOTS` 與 `ARTIFACT_EVIDENCE_ROOTS` 同步指到證據資料夾；通用範例見 [`mcp-config.example.json`](mcp-config.example.json)，AGY adapter 範例位於 [`.agents/mcp_config.json`](.agents/mcp_config.json)。
 
 ## 驗證
 

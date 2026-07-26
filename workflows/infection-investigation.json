@@ -20,7 +20,9 @@
       "owner": "mcp_server",
       "description": "Establish host, privilege, timezone, and bundled-tool integrity context.",
       "tool": "local-forensic/get_forensic_context",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "preflight_status",
         "host_context",
@@ -39,7 +41,8 @@
       "description": "Collect raw tab-delimited Autoruns evidence; split by official category selectors if the full response is truncated.",
       "tool": "local-forensic/collect_autoruns",
       "arguments": {
-        "category": "*"
+        "category": "*",
+        "response_format": "evidence_v1"
       },
       "outputs": [
         "baseline_scope",
@@ -84,6 +87,9 @@
         "local-forensic/list_local_users_and_admins",
         "local-forensic/collect_network_context"
       ],
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": [
         "enrichment_evidence",
         "tool_errors",

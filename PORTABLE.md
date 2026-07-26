@@ -1,7 +1,17 @@
 # MyIRTeam 可攜部署
 
-本專案可整個複製到其他資料夾或 USB。內建工具與相對設定一律以
+本專案可從乾淨的 Git clone／source-only archive 複製到其他資料夾或 USB。不要直接
+複製開發中的整個 working directory；Git 已忽略的真實證據、報告、機器設定與私人歷史
+文件仍可能實際存在於該目錄，直接複製會把它們一起帶走。內建工具與相對設定一律以
 `portable_mcp.py` 所在的專案根目錄解析，不依賴 MCP client 的目前工作目錄。
+
+建立不含 ignored／untracked 檔案的乾淨 source archive：
+
+```powershell
+git archive --format=zip --output MyIRTeam-clean.zip HEAD
+```
+
+也可直接在目標主機 clone 公開 repository。解壓或 clone 後再執行下列第一次設定。
 
 ## 第一次設定
 

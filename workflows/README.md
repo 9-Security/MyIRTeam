@@ -17,7 +17,7 @@ Tool references use `server-id/tool-name`. Static validation rejects unknown too
 unknown transitions, undeclared servers, unsafe definition paths, and any gated tool
 included in an automatic workflow.
 
-Every workflow declares `response_contract="evidence-envelope-v1"`. A workflow
-executor should pass `response_format="evidence_v1"` to every `local-forensic` or
-`ir-collect` call while preserving the server-returned snapshot, errors, limitations,
-and provenance.
+Every workflow declares `response_contract="evidence-envelope-v1"`, and every MCP
+state explicitly sets `response_format="evidence_v1"` for `local-forensic`,
+`ir-collect`, or `artifact-forensic` calls. Executors preserve the server-returned
+snapshot, errors, limitations, and provenance.

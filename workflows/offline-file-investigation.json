@@ -18,7 +18,9 @@
       "owner": "mcp_server",
       "description": "Verify static analyzers, hashes, allowlists, and safety limits.",
       "tool": "artifact-forensic/get_artifact_forensic_info",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": ["analyzer_status", "evidence_roots", "limits"],
       "transitions": {
         "success": "inventory",
@@ -32,7 +34,11 @@
       "owner": "mcp_server",
       "description": "Record the explicit file metadata and SHA-256 before deeper inspection.",
       "tool": "artifact-forensic/inventory_evidence_path",
-      "arguments": {"recursive": false, "include_sha256": true},
+      "arguments": {
+        "recursive": false,
+        "include_sha256": true,
+        "response_format": "evidence_v1"
+      },
       "outputs": ["file_metadata", "file_digest"],
       "transitions": {
         "success": "structure-inspection",
@@ -46,7 +52,9 @@
       "owner": "mcp_server",
       "description": "Inspect hashes, entropy, file format, PE structure, overlay, and bounded strings without executing the file.",
       "tool": "artifact-forensic/inspect_binary_file",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": ["file_structure", "pe_structure", "bounded_strings", "structural_limitations"],
       "transitions": {
         "success": "capability-enrichment",
@@ -60,7 +68,9 @@
       "owner": "mcp_server",
       "description": "Attempt bounded capa static capability inference when the file format is supported; preserve unsupported-format errors as limitations.",
       "tool": "artifact-forensic/analyze_file_with_capa",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": ["static_capabilities", "capa_limitations"],
       "transitions": {
         "success": "yara-decision",
@@ -85,7 +95,9 @@
       "owner": "mcp_server",
       "description": "Scan the same file with an allowlisted, pinned YARA backend and reviewed rule sources.",
       "tool": "artifact-forensic/scan_file_with_yara",
-      "arguments": {},
+      "arguments": {
+        "response_format": "evidence_v1"
+      },
       "outputs": ["yara_leads", "rule_provenance", "yara_limitations"],
       "transitions": {
         "success": "strict-review",
