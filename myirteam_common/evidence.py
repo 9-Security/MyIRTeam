@@ -1,0 +1,278 @@
+"""Evidence Envelope v1 helpers.
+
+The helpers are intentionally dependency-free so every MCP server can use the
+same response contract. Evidence Envelope v1 is the safe default; callers that
+still require the historical shape can explicitly request response_format="legacy".
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+from typing import Any
+import uuid
+
+
+EVIDENCE_SCHEMA_VERSION = "1.0"
+LEGACY_RESPONSE_FORMAT = "legacy"
+EVIDENCE_RESPONSE_FORMAT = "evidence_v1"
+ALLOWED_RESPONSE_FORMATS = (LEGACY_RESPONSE_FORMAT, EVIDENCE_RESPONSE_FORMAT)
+MAX_TARGET_IDENTIFIER_LENGTH = 2048
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def normalize_response_format(value: str | None) -> str | None:
+    normalized = str(value or EVIDENCE_RESPONSE_FORMAT).strip().lower()
+    return normalized if normalized in ALLOWED_RESPONSE_FORMATS else None
+
+
+def _message(code: str, message: Any, impact: str | None = None) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "code": str(code or "UNSPECIFIED"),
+        "message": str(message or "No details were returned."),
+    }
+    if impact:
+        row["impact"] = impact
+    return row
+
+
+def _bounded_identifier(value: Any) -> str:
+    text = str(value or "unspecified").strip() or "unspecified"
+    if len(text) <= MAX_TARGET_IDENTIFIER_LENGTH:
+        return text
+    digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+    suffix = f"...[TRUNCATED sha256={digest}]"
+    return text[: MAX_TARGET_IDENTIFIER_LENGTH - len(suffix)] + suffix
+
+
+def _top_level_note(data: Any) -> list[dict[str, Any]]:
+    if not isinstance(data, dict):
+        return []
+    note = data.get("note")
+    if isinstance(note, str) and note.strip():
+        return [_message("TOOL_NOTE", note.strip())]
+    return []
+
+
+def _is_error_text(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    lowered = value.strip().lower()
+    return lowered.startswith("error:") or lowered.startswith("file not found:")
+
+
+def _nested_failure(value: Any) -> str | None:
+    if _is_error_text(value):
+        return str(value).strip()
+    if not isinstance(value, dict):
+        return None
+    if value.get("error"):
+        return str(value.get("error"))
+    if str(value.get("status") or "").upper() in {"FAILED", "ERROR"}:
+        return str(value.get("error") or value.get("message") or value.get("status"))
+    return None
+
+
+def infer_status_and_messages(data: Any) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Infer transport status without making a security assessment."""
+    errors: list[dict[str, Any]] = []
+    limitations = _top_level_note(data)
+
+    if isinstance(data, str):
+        stripped = data.strip()
+        if _is_error_text(stripped):
+            errors.append(_message("TOOL_ERROR", stripped))
+            return "FAILED", errors, limitations
+        return "SUCCESS", errors, limitations
+
+    if not isinstance(data, dict):
+        return "SUCCESS", errors, limitations
+
+    if data.get("error"):
+        errors.append(_message("TOOL_ERROR", data.get("error")))
+        details = data.get("details")
+        if details:
+            errors.append(_message("TOOL_ERROR_DETAILS", details))
+        return "FAILED", errors, limitations
+
+    explicit = str(data.get("status") or "").upper()
+    if explicit in {"FAILED", "ERROR"}:
+        errors.append(_message("TOOL_STATUS_FAILED", data.get("message") or explicit))
+        return "FAILED", errors, limitations
+    degraded = explicit in {"DEGRADED", "PARTIAL"}
+
+    nested = data.get("result")
+    if isinstance(nested, dict):
+        if nested.get("error"):
+            errors.append(_message("NESTED_TOOL_ERROR", nested.get("error")))
+            degraded = True
+        nested_status = str(nested.get("status") or "").upper()
+        if nested_status in {"FAILED", "ERROR"}:
+            errors.append(_message("NESTED_TOOL_STATUS_FAILED", nested.get("error") or nested_status))
+            degraded = True
+
+        nested_limitations = nested.get("errors")
+        if isinstance(nested_limitations, list) and nested_limitations:
+            limitations.append(
+                _message(
+                    "NESTED_TOOL_LIMITATION",
+                    "; ".join(str(item) for item in nested_limitations[:10]),
+                    "One or more bounded evidence sources were unavailable.",
+                )
+            )
+            degraded = True
+
+    host_result = data.get("host")
+    host_failure = _nested_failure(host_result)
+    if host_failure:
+        errors.append(_message("HOST_CONTEXT_FAILURE", host_failure))
+        degraded = True
+
+    result_rows = data.get("results")
+    if isinstance(result_rows, list):
+        failed_rows = 0
+        limited_rows = 0
+        for row in result_rows:
+            if not isinstance(row, dict):
+                continue
+            if _nested_failure(row.get("result")):
+                failed_rows += 1
+            if row.get("module_error"):
+                limited_rows += 1
+        if failed_rows:
+            errors.append(
+                _message(
+                    "PARTIAL_RESULT_FAILURE",
+                    f"{failed_rows} bounded result row(s) failed.",
+                    "Evidence coverage is incomplete.",
+                )
+            )
+            degraded = True
+        if limited_rows:
+            limitations.append(
+                _message(
+                    "PARTIAL_MODULE_ENUMERATION",
+                    f"{limited_rows} process module result(s) were incomplete.",
+                    "Loaded-module coverage is incomplete.",
+                )
+            )
+            degraded = True
+    queries = data.get("queries")
+    if isinstance(queries, list):
+        failed_queries = 0
+        for query in queries:
+            if not isinstance(query, dict):
+                continue
+            result = query.get("result")
+            if isinstance(result, dict) and (
+                result.get("error") or str(result.get("status") or "").upper() in {"FAILED", "ERROR"}
+            ):
+                failed_queries += 1
+        if failed_queries:
+            errors.append(
+                _message(
+                    "PARTIAL_QUERY_FAILURE",
+                    f"{failed_queries} bounded sub-query or channel request(s) failed.",
+                    "Evidence coverage is incomplete.",
+                )
+            )
+            degraded = True
+
+    return ("DEGRADED" if degraded else "SUCCESS"), errors, limitations
+
+
+def _provenance_from_data(tool: str, data: Any) -> dict[str, Any]:
+    provenance: dict[str, Any] = {"producer": tool.split("/", 1)[0] if "/" in tool else tool}
+    if not isinstance(data, dict):
+        return provenance
+
+    source_provenance = data.get("provenance")
+    if isinstance(source_provenance, dict):
+        for key in (
+            "tool_name",
+            "tool_version",
+            "evidence_digest",
+            "source_folder",
+            "source_folders",
+            "source_zip",
+            "source_report",
+            "analyzed_copy",
+            "exit_code",
+        ):
+            if key in source_provenance:
+                provenance[key] = source_provenance[key]
+
+    if "tool_version" not in provenance and data.get("tool_version") is not None:
+        provenance["tool_version"] = data.get("tool_version")
+    if "evidence_digest" not in provenance and data.get("evidence_digest") is not None:
+        provenance["evidence_digest"] = data.get("evidence_digest")
+    return provenance
+
+
+def build_evidence_envelope(
+    *,
+    tool: str,
+    target_type: str,
+    target_identifier: Any,
+    data: Any,
+    snapshot_id: str | None = None,
+    collected_at_utc: str | None = None,
+    status: str | None = None,
+    errors: list[dict[str, Any]] | None = None,
+    limitations: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    inferred_status, inferred_errors, inferred_limitations = infer_status_and_messages(data)
+    effective_status = str(status or inferred_status).upper()
+    if effective_status not in {"SUCCESS", "DEGRADED", "FAILED"}:
+        effective_status = inferred_status
+
+    if not collected_at_utc and isinstance(data, dict):
+        candidate = data.get("collected_at_utc")
+        if isinstance(candidate, str) and candidate.strip():
+            collected_at_utc = candidate
+
+    return {
+        "schema_version": EVIDENCE_SCHEMA_VERSION,
+        "evidence_id": "ev_" + uuid.uuid4().hex,
+        "tool": tool,
+        "target": {
+            "type": target_type,
+            "identifier": _bounded_identifier(target_identifier),
+        },
+        "collected_at_utc": collected_at_utc or utc_now(),
+        "snapshot_id": str(snapshot_id or ("snap_" + uuid.uuid4().hex)),
+        "status": effective_status,
+        "data": data,
+        "errors": [*(errors or []), *inferred_errors],
+        "limitations": [*(limitations or []), *inferred_limitations],
+        "provenance": _provenance_from_data(tool, data),
+    }
+
+
+def format_tool_response(
+    response_format: str | None,
+    *,
+    tool: str,
+    target_type: str,
+    target_identifier: Any,
+    data: Any,
+    snapshot_id: str | None = None,
+) -> Any:
+    normalized = normalize_response_format(response_format)
+    if normalized is None:
+        return {
+            "error": f"Unsupported response_format: {response_format!r}.",
+            "allowed_response_formats": list(ALLOWED_RESPONSE_FORMATS),
+        }
+    if normalized == LEGACY_RESPONSE_FORMAT:
+        return data
+    return build_evidence_envelope(
+        tool=tool,
+        target_type=target_type,
+        target_identifier=target_identifier,
+        data=data,
+        snapshot_id=snapshot_id,
+    )

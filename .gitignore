@@ -1,0 +1,83 @@
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Editor, OS, and local agent state
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+/.claude/
+/.codex/
+
+# Machine-specific MCP configuration and secrets
+/mcp-config*.generated.json
+/mcp-config*.generated.toml
+.env
+.env.*
+!.env.example
+*.local.json
+*.local.toml
+
+# Evidence, collections, reports, and analysis scratch
+/evidence/
+/cases/
+/collections/
+/reports/
+/work/
+/tmp/
+/artifact-work/
+/ir-collect-work/
+*.evtx
+*.pf
+*.E01
+*.Ex01
+*.ad1
+*.raw
+*.mem
+*.dmp
+*.vhd
+*.vhdx
+*.zip
+*.7z
+*.rar
+*.sha256
+collection_log.txt
+/forensic_report_*.html
+/diagnostic_report*.md
+
+# Local/private project history that is not part of the public product
+/AGY_Lab2_IR_對話紀錄.md
+/IR_EXTENSION_NOTES.md
+/OPTIMIZATION_NOTES.md
+/REPLACE_GUIDE.md
+
+# Third-party and locally built tools are installed separately.
+# Keep only the repository policy and integrity manifest under External Tools.
+/External Tools/*
+!/External Tools/README.md
+!/External Tools/external_tools_manifest.json
+/Sysinternals Suite/
+*.exe
+*.dll
+*.pdb
+*.msi
+*.runtimeconfig.json
+
+# The field kit source/configuration is public; its collector binary is not.
+/usb-collect/IR_Collect.exe
+
+# Generic build and test output
+dist/
+build/
+*.egg-info/
+*.log
+*.tmp
+*.bak

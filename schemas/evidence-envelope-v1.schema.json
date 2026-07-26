@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://myirteam.local/schemas/evidence-envelope-v1.schema.json",
+  "title": "MyIRTeam Evidence Envelope v1",
+  "description": "Agent-neutral envelope for evidence returned by MyIRTeam capability servers. Evidence and limitations are transported here; assessment remains the calling AI agent's responsibility.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "evidence_id",
+    "tool",
+    "target",
+    "collected_at_utc",
+    "snapshot_id",
+    "status",
+    "data",
+    "errors",
+    "limitations",
+    "provenance"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "evidence_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "tool": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 160,
+      "description": "Fully qualified MCP tool name, for example local-forensic/get_forensic_context."
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "identifier"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "live_host",
+            "live_file",
+            "live_process",
+            "live_event_log",
+            "artifact_file",
+            "artifact_folder",
+            "triage_zip",
+            "analysis_report",
+            "multi_host_artifacts",
+            "project_contract"
+          ]
+        },
+        "identifier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "collected_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Identifies evidence collected as one logical point-in-time snapshot."
+    },
+    "status": {
+      "enum": [
+        "SUCCESS",
+        "DEGRADED",
+        "FAILED"
+      ]
+    },
+    "data": {
+      "description": "Tool-specific facts or bounded raw evidence. It must not contain an MCP-generated malicious verdict."
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/message"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/message"
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "producer"
+      ],
+      "properties": {
+        "producer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidence_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "analyzed_copy": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "message": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "impact": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

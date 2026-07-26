@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0",
+  "id": "infection-investigation",
+  "title": "Live Windows persistence and infection investigation",
+  "description": "Build an Autoruns baseline, enrich only review items, correlate causal evidence, perform counter-evidence review, and report without modifying the host.",
+  "target": {
+    "type": "live_host",
+    "required_input": [],
+    "default_scope": "Windows host running the local-forensic MCP server"
+  },
+  "servers": [
+    "local-forensic"
+  ],
+  "response_contract": "evidence-envelope-v1",
+  "initial_state": "preflight",
+  "states": [
+    {
+      "id": "preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Establish host, privilege, timezone, and bundled-tool integrity context.",
+      "tool": "local-forensic/get_forensic_context",
+      "arguments": {},
+      "outputs": [
+        "preflight_status",
+        "host_context",
+        "tool_limitations"
+      ],
+      "transitions": {
+        "success": "autoruns-baseline",
+        "degraded": "autoruns-baseline",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "autoruns-baseline",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Collect raw tab-delimited Autoruns evidence; split by official category selectors if the full response is truncated.",
+      "tool": "local-forensic/collect_autoruns",
+      "arguments": {
+        "category": "*"
+      },
+      "outputs": [
+        "baseline_scope",
+        "baseline_completeness",
+        "visible_rows"
+      ],
+      "transitions": {
+        "success": "initial-triage",
+        "degraded": "initial-triage",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "initial-triage",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Classify visible Autoruns rows as review-required, low-priority, or insufficient-data using launch location, launch method, file existence, and returned fields only.",
+      "outputs": [
+        "review_items",
+        "low_priority_items",
+        "insufficient_items"
+      ],
+      "transitions": {
+        "complete": "targeted-enrichment"
+      }
+    },
+    {
+      "id": "targeted-enrichment",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Collect the minimum additional evidence needed for review items; current process and network absence are not historical conclusions.",
+      "condition": "Call only tools relevant to review_items and do not repeat evidence already present in the current agent context.",
+      "tools": [
+        "local-forensic/check_file_signatures_batch",
+        "local-forensic/list_running_processes",
+        "local-forensic/list_network_connections",
+        "local-forensic/list_loaded_dlls",
+        "local-forensic/list_services",
+        "local-forensic/list_scheduled_tasks",
+        "local-forensic/list_wmi_subscriptions",
+        "local-forensic/collect_defender_context",
+        "local-forensic/list_local_users_and_admins",
+        "local-forensic/collect_network_context"
+      ],
+      "outputs": [
+        "enrichment_evidence",
+        "tool_errors",
+        "evidence_gaps"
+      ],
+      "transitions": {
+        "success": "causal-analysis",
+        "degraded": "causal-analysis"
+      }
+    },
+    {
+      "id": "causal-analysis",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Correlate Autorun entry, persistence object, file, signature, process, current network, and necessary DLL evidence with explicit relationship states.",
+      "outputs": [
+        "causal_links",
+        "contradictions",
+        "broken_links",
+        "benign_explanations"
+      ],
+      "transitions": {
+        "complete": "strict-review"
+      }
+    },
+    {
+      "id": "strict-review",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Test suspicious explanations against benign alternatives, baseline completeness, timing differences, and tool limitations before assigning item and host-level conclusions.",
+      "outputs": [
+        "item_risks",
+        "overall_conclusion",
+        "confidence",
+        "recommended_actions"
+      ],
+      "transitions": {
+        "complete": "dialog-report"
+      }
+    },
+    {
+      "id": "dialog-report",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Return the dialog report in the current chat only. Report scope, completeness, every visible Autoruns row, causal findings, counter-evidence, conclusion, confidence, limitations, and non-destructive actions. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
+      "outputs": [
+        "dialog_report"
+      ],
+      "transitions": {
+        "complete": "html-opt-in"
+      }
+    },
+    {
+      "id": "html-opt-in",
+      "kind": "user_opt_in",
+      "owner": "user",
+      "description": "Ask whether to create a new HTML report from evidence already present in the current agent context.",
+      "transitions": {
+        "approved": "html-report-complete",
+        "declined": "dialog-report-complete"
+      }
+    },
+    {
+      "id": "dialog-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The investigation and dialog report are complete without an HTML artifact.",
+      "transitions": {}
+    },
+    {
+      "id": "html-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The investigation, dialog report, and user-approved new HTML report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "stopped",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "A required baseline could not be obtained; report the concrete blocker without a host safety conclusion.",
+      "transitions": {}
+    }
+  ],
+  "terminal_states": [
+    "dialog-report-complete",
+    "html-report-complete",
+    "stopped"
+  ],
+  "completion_criteria": [
+    "Preflight status and limitations are recorded.",
+    "Autoruns baseline scope and completeness are explicit.",
+    "Review items have targeted evidence or explicit gaps.",
+    "Causal relationships and counter-evidence are documented.",
+    "Item risks, host conclusion, confidence, and recommendations are reported."
+  ],
+  "prohibited_actions": [
+    "Do not use Shell or direct forensic CLIs to bypass MCP.",
+    "Do not modify project source, adapters, workflows, MCP configuration, server configuration, or tool files during an investigation.",
+    "Do not create or run temporary analysis, repair, or scratch scripts during an investigation.",
+    "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",
+    "Do not modify, disable, delete, quarantine, upload, or execute target artifacts.",
+    "Do not treat a single unsigned file, path, hash, event, process, or connection as proof of malware.",
+    "Return dialog reports in chat only; do not create report files unless the user explicitly requests a file.",
+    "Do not create an HTML report without explicit user opt-in."
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "export_schema": "summary_v3",
+  "tool_name": "IR_Collect",
+  "tool_version": "0.24.2",
+  "generated_at": "2026-01-01T00:00:00Z",
+  "evidence_digest": "ANONYMIZED",
+  "host": "ANON-WIN10",
+  "analysis_mode": "facts_only",
+  "fact_count": 6,
+  "fact_source_counts": {
+    "EventLog:Security": 1,
+    "Prefetch": 1,
+    "BAM": 1,
+    "ShimCache": 1,
+    "USN": 1,
+    "WmiPersistence": 1
+  },
+  "entity_type_counts": {},
+  "guided_hunt": {
+    "rule_matches": [
+      {
+        "id": "GH-WMI-001",
+        "title": "WMI persistence artifact observed",
+        "severity": "High",
+        "attack_tactic": "Persistence",
+        "attack_technique_id": "T1546.003",
+        "attack_technique_name": "WMI Event Subscription",
+        "summary": "Sanitized representative WMI persistence observation.",
+        "evidence": ["sanitized WMI observation"],
+        "fact_ids": ["anon-wmi-1"],
+        "suggested_hypothesis_id": "GH-HYP-WMI"
+      },
+      {
+        "id": "GH-TASK-001",
+        "title": "Scheduled task execution lead observed",
+        "severity": "High",
+        "attack_tactic": "Persistence",
+        "attack_technique_id": "T1053.005",
+        "attack_technique_name": "Scheduled Task",
+        "summary": "Sanitized representative scheduled-task observation.",
+        "evidence": ["sanitized scheduled-task observation"],
+        "fact_ids": ["anon-task-1"],
+        "suggested_hypothesis_id": "GH-HYP-TASK"
+      },
+      {
+        "id": "GH-SVC-001",
+        "title": "Service execution lead observed",
+        "severity": "High",
+        "attack_tactic": "Persistence",
+        "attack_technique_id": "T1543.003",
+        "attack_technique_name": "Windows Service",
+        "summary": "Sanitized representative service observation.",
+        "evidence": ["sanitized service observation"],
+        "fact_ids": ["anon-service-1"],
+        "suggested_hypothesis_id": "GH-HYP-SVC"
+      },
+      {
+        "id": "GH-PF-SIDELOAD-001",
+        "title": "Prefetch side-loading lead observed",
+        "severity": "High",
+        "attack_tactic": "Defense Evasion",
+        "attack_technique_id": "T1574.002",
+        "attack_technique_name": "Hijack Execution Flow: DLL Side-Loading",
+        "summary": "Sanitized representative Prefetch observation.",
+        "evidence": ["sanitized Prefetch observation"],
+        "fact_ids": ["anon-prefetch-1"],
+        "suggested_hypothesis_id": "GH-HYP-PF-SIDELOAD"
+      },
+      {
+        "id": "GH-EXEC-SUSPATH-001",
+        "title": "Suspicious-path execution lead observed",
+        "severity": "High",
+        "attack_tactic": "Execution",
+        "attack_technique_id": "T1204",
+        "attack_technique_name": "User Execution",
+        "summary": "Sanitized representative execution observation.",
+        "evidence": ["sanitized execution observation"],
+        "fact_ids": ["anon-execution-1"],
+        "suggested_hypothesis_id": "GH-HYP-EXEC-SUSPATH"
+      }
+    ],
+    "hypothesis_templates": []
+  },
+  "parser_notes": [
+    "EventLog:Security: Structured event records were observed.",
+    "Prefetch: Execution facts were observed.",
+    "Registry: BAM and ShimCache facts were observed.",
+    "USN: NTFS journal facts were observed.",
+    "Amcache: Amcache hive not found.",
+    "MFT: Direct collection coverage was not established."
+  ],
+  "load_warnings": [],
+  "evidence": []
+}

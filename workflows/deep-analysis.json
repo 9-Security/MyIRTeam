@@ -1,0 +1,332 @@
+{
+  "schema_version": "1.0",
+  "id": "deep-analysis",
+  "title": "Offline artifact deep analysis",
+  "description": "Analyze already-collected artifacts or reports, optionally correlate hosts and expand a graph, then perform causal and counter-evidence review without touching a live host.",
+  "target": {
+    "type": "offline_artifacts",
+    "required_input": [
+      "artifact_folder_or_triage_zip_or_analysis_report"
+    ],
+    "default_scope": null
+  },
+  "servers": [
+    "ir-collect",
+    "artifact-forensic"
+  ],
+  "response_contract": "evidence-envelope-v1",
+  "initial_state": "engine-preflight",
+  "states": [
+    {
+      "id": "engine-preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Confirm IR_Collect existence, version, SHA-256 integrity, supported schemas, and configured evidence roots.",
+      "tool": "ir-collect/get_ircollect_info",
+      "arguments": {},
+      "outputs": [
+        "engine_info",
+        "integrity_status",
+        "evidence_roots",
+        "tool_limitations"
+      ],
+      "transitions": {
+        "success": "integrity-decision",
+        "degraded": "integrity-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "integrity-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "If the supplied ZIP has a .sha256 sidecar inside the configured evidence roots, verify it before analysis; otherwise record that no external sidecar was supplied.",
+      "outputs": ["sidecar_status"],
+      "transitions": {
+        "sidecar_available": "verify-sidecar",
+        "not_available": "offline-analysis"
+      }
+    },
+    {
+      "id": "verify-sidecar",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Verify the supplied SHA-256 sidecar without modifying the ZIP or manifest.",
+      "tool": "artifact-forensic/verify_sha256_manifest",
+      "arguments": {},
+      "outputs": ["hash_verification", "integrity_limitations"],
+      "transitions": {
+        "success": "offline-analysis",
+        "degraded": "offline-analysis",
+        "failed": "offline-analysis"
+      }
+    },
+    {
+      "id": "offline-analysis",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Use exactly the analysis tool matching the supplied input type and preserve returned provenance, facts, warnings, and Guided Hunt leads.",
+      "condition": "Folder uses analyze_artifact_folder with work_on_copy=true by default; ZIP uses analyze_triage_zip; existing IR_Collect JSON uses ingest_analysis_report.",
+      "tools": [
+        "ir-collect/analyze_artifact_folder",
+        "ir-collect/analyze_triage_zip",
+        "ir-collect/ingest_analysis_report"
+      ],
+      "outputs": [
+        "facts_summary",
+        "guided_hunt_leads",
+        "analysis_provenance",
+        "coverage_reporting",
+        "archive_extraction",
+        "load_warnings",
+        "evidence_gaps"
+      ],
+      "transitions": {
+        "success": "archive-enrichment-decision",
+        "degraded": "archive-enrichment-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "archive-enrichment-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "For a triage ZIP, decide whether bounded IR_Collect output leaves a material raw-artifact coverage gap. Do not parse every member by default.",
+      "outputs": [
+        "archive_enrichment_needed",
+        "target_artifact_types"
+      ],
+      "transitions": {
+        "zip_needs_coverage": "archive-inventory",
+        "not_applicable": "optional-correlation",
+        "not_needed": "optional-correlation"
+      }
+    },
+    {
+      "id": "archive-inventory",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Inventory ZIP member metadata without extracting contents; identify name-based EVTX, Prefetch, Amcache, Registry, NTFS, Registry-log, and executable candidates; and record explicit PRESENT/NOT_OBSERVED coverage with parse-eligible and blocked counts.",
+      "tool": "artifact-forensic/inventory_archive_members",
+      "arguments": {
+        "include_sha256": true
+      },
+      "outputs": [
+        "archive_digest",
+        "member_inventory",
+        "artifact_candidate_counts",
+        "artifact_coverage",
+        "archive_limitations"
+      ],
+      "transitions": {
+        "success": "archive-member-decision",
+        "degraded": "archive-member-decision",
+        "failed": "optional-correlation"
+      }
+    },
+    {
+      "id": "archive-member-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Select only exact, unique members whose parsing or targeted enrichment can close a material evidence gap. Assign the matching artifact_type and, for Registry only, optional same-directory hive.LOG1/hive.LOG2 companions. A filename classification is routing metadata, not proof of content.",
+      "outputs": [
+        "selected_member_path",
+        "selected_artifact_type",
+        "selected_companion_member_paths",
+        "selection_reason"
+      ],
+      "transitions": {
+        "member_selected": "parse-archive-member",
+        "executable_member_selected": "archive-static-enrichment",
+        "no_member_needed": "optional-correlation"
+      }
+    },
+    {
+      "id": "parse-archive-member",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Safely stream one exact ZIP member and any explicitly allowed Registry logs to an internal temporary copy and parse it with the verified EZ Tools backend; delete all copies and verify the source ZIP hash before return.",
+      "tool": "artifact-forensic/parse_archive_member_with_eztools",
+      "arguments": {},
+      "outputs": [
+        "member_digest",
+        "parsed_records",
+        "artifact_coverage",
+        "parser_provenance",
+        "parser_limitations"
+      ],
+      "transitions": {
+        "success": "archive-targeted-enrichment-decision",
+        "degraded": "archive-targeted-enrichment-decision",
+        "failed": "optional-correlation"
+      }
+    },
+    {
+      "id": "archive-targeted-enrichment-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "After structured parsing, use ZIP-member Hayabusa only for an EVTX member when rule leads could materially change the assessment. Do not route a ZIP member to a standalone analyzer.",
+      "outputs": ["archive_enrichment_decision", "enrichment_reason"],
+      "transitions": {
+        "evtx_rules_needed": "archive-evtx-enrichment",
+        "not_needed": "optional-correlation"
+      }
+    },
+    {
+      "id": "archive-evtx-enrichment",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Run Hayabusa against the same exact EVTX ZIP member through a bounded private copy and retain archive/member digests.",
+      "tool": "artifact-forensic/analyze_evtx_archive_member_with_hayabusa",
+      "arguments": {},
+      "outputs": ["timeline_leads", "archive_member_provenance", "hayabusa_limitations"],
+      "transitions": {
+        "success": "optional-correlation",
+        "degraded": "optional-correlation",
+        "failed": "optional-correlation"
+      }
+    },
+    {
+      "id": "archive-static-enrichment",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "For one exact executable ZIP member, perform bounded binary inspection and capa analysis from deleted private copies; run YARA only with a reviewed allowlisted ruleset that can affect the assessment.",
+      "tools": [
+        "artifact-forensic/inspect_archive_member_binary",
+        "artifact-forensic/analyze_archive_member_with_capa",
+        "artifact-forensic/scan_archive_member_with_yara"
+      ],
+      "arguments": {},
+      "outputs": ["binary_observations", "static_capabilities", "rule_leads", "archive_member_provenance", "static_limitations"],
+      "transitions": {
+        "success": "optional-correlation",
+        "degraded": "optional-correlation",
+        "failed": "optional-correlation"
+      }
+    },
+    {
+      "id": "optional-correlation",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Correlate two or more host folders and expand a bounded graph only when the input set or a concrete seed makes those operations applicable.",
+      "condition": "correlate_hosts requires at least two folders; expand_investigation_graph requires a concrete seed and max_depth from 1 through 4.",
+      "tools": [
+        "ir-collect/correlate_hosts",
+        "ir-collect/expand_investigation_graph"
+      ],
+      "outputs": [
+        "cross_host_entities",
+        "temporal_correlations",
+        "investigation_graph"
+      ],
+      "transitions": {
+        "success": "causal-analysis",
+        "not_applicable": "causal-analysis",
+        "degraded": "causal-analysis"
+      }
+    },
+    {
+      "id": "causal-analysis",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Fold facts, Guided Hunt leads, shared entities, and graph relationships into explicit causal hypotheses without converting leads into verdicts.",
+      "outputs": [
+        "causal_links",
+        "contradictions",
+        "benign_explanations",
+        "broken_links"
+      ],
+      "transitions": {
+        "complete": "strict-review"
+      }
+    },
+    {
+      "id": "strict-review",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Evaluate malicious and benign explanations, parser warnings, privilege-related degradation, evidence coverage, and provenance before assigning conclusions. UNAVAILABLE count maps are an evidence limitation, never proof that an artifact was absent.",
+      "outputs": [
+        "item_risks",
+        "overall_conclusion",
+        "confidence",
+        "recommended_actions"
+      ],
+      "transitions": {
+        "complete": "dialog-report"
+      }
+    },
+    {
+      "id": "dialog-report",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Return the dialog report in the current chat only. Report target artifacts, tool version, evidence digest, copy status, fact coverage, leads, correlations, graph findings, counter-evidence, conclusion, confidence, and gaps. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
+      "outputs": [
+        "dialog_report"
+      ],
+      "transitions": {
+        "complete": "html-opt-in"
+      }
+    },
+    {
+      "id": "html-opt-in",
+      "kind": "user_opt_in",
+      "owner": "user",
+      "description": "Ask whether to create a new HTML report from current-context MCP evidence.",
+      "transitions": {
+        "approved": "html-report-complete",
+        "declined": "dialog-report-complete"
+      }
+    },
+    {
+      "id": "dialog-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The offline analysis and dialog report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "html-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The offline analysis and user-approved HTML report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "stopped",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The engine or required artifact baseline was unavailable; report the concrete blocker without manufacturing findings.",
+      "transitions": {}
+    }
+  ],
+  "terminal_states": [
+    "dialog-report-complete",
+    "html-report-complete",
+    "stopped"
+  ],
+  "completion_criteria": [
+    "IR_Collect engine identity and integrity status are recorded.",
+    "When a ZIP sidecar is supplied, its SHA-256 verification status is recorded before analysis.",
+    "Each analyzed input retains tool version, evidence digest, copy status, and warnings.",
+    "Triage ZIP analysis records safe-extraction limits plus source ZIP SHA-256 before and after.",
+    "Missing source/entity count maps are labeled UNAVAILABLE and are not interpreted as artifact absence.",
+    "When ZIP coverage is materially ambiguous, archive member inventory and any selected member parse retain archive/member digests and copy status.",
+    "ZIP inventory reports per-artifact collection status, eligible and blocked candidate counts, while selected member tools report parse status.",
+    "ZIP members are enriched only through ZIP-member analyzers; Registry companions are limited to explicitly selected same-directory hive.LOG1/hive.LOG2 files.",
+    "Guided Hunt matches remain labeled as investigative leads.",
+    "Applicable cross-host and graph results are qualified by evidence provenance.",
+    "Conclusion, confidence, counter-evidence, and evidence gaps are reported."
+  ],
+  "prohibited_actions": [
+    "Do not use Shell or IR_Collect CLI to bypass the ir-collect MCP server.",
+    "Do not call collect_triage_package from this offline workflow.",
+    "Do not replace a missing artifact path with live-host collection.",
+    "Do not use Shell or ad-hoc scripts to list or extract ZIP members; use artifact-forensic archive tools.",
+    "Do not modify project source, adapters, workflows, MCP configuration, server configuration, or tool files during an investigation.",
+    "Do not create or run temporary analysis, repair, or scratch scripts during an investigation.",
+    "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",
+    "Do not interpret parser failure or missing privilege as evidence that activity did not occur.",
+    "Return dialog reports in chat only; do not create report files unless the user explicitly requests a file.",
+    "Do not create an HTML report without explicit user opt-in."
+  ]
+}

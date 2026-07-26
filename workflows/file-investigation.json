@@ -1,0 +1,178 @@
+{
+  "schema_version": "1.0",
+  "id": "file-investigation",
+  "title": "Explicit Windows file investigation",
+  "description": "Investigate one explicit file path using metadata, hashes, signature, ADS, handles, process, current network, and necessary module evidence without modifying the file.",
+  "target": {
+    "type": "explicit_live_file",
+    "required_input": [
+      "file_path"
+    ],
+    "default_scope": null
+  },
+  "servers": [
+    "local-forensic"
+  ],
+  "response_contract": "evidence-envelope-v1",
+  "initial_state": "preflight",
+  "states": [
+    {
+      "id": "preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Establish host, privilege, timezone, and bundled-tool context.",
+      "tool": "local-forensic/get_forensic_context",
+      "arguments": {},
+      "outputs": [
+        "preflight_status",
+        "host_context",
+        "tool_limitations"
+      ],
+      "transitions": {
+        "success": "file-baseline",
+        "degraded": "file-baseline",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "file-baseline",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Collect file existence, metadata, hashes, version, ADS, signature, and open-handle evidence for the explicit path.",
+      "tools": [
+        "local-forensic/get_file_metadata",
+        "local-forensic/check_file_signatures",
+        "local-forensic/list_open_handles"
+      ],
+      "outputs": [
+        "file_evidence",
+        "signature_evidence",
+        "handle_evidence",
+        "tool_errors"
+      ],
+      "transitions": {
+        "success": "runtime-linkage",
+        "degraded": "runtime-linkage",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "runtime-linkage",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Find path or filename-linked processes; query network and DLLs only for an observed related process and only when the evidence could affect assessment.",
+      "condition": "Network and module calls require an observed matching process. A filename-only match with unknown path remains a possible, not confirmed, relationship.",
+      "tools": [
+        "local-forensic/list_running_processes",
+        "local-forensic/build_process_tree_snapshot",
+        "local-forensic/list_network_connections",
+        "local-forensic/list_loaded_dlls"
+      ],
+      "outputs": [
+        "process_evidence",
+        "parent_evidence",
+        "network_evidence",
+        "module_evidence",
+        "evidence_gaps"
+      ],
+      "transitions": {
+        "success": "causal-analysis",
+        "degraded": "causal-analysis"
+      }
+    },
+    {
+      "id": "causal-analysis",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Correlate File, Metadata, Hash, ADS, Signature, Handle, Process, same-snapshot Parent, current Network, and necessary DLL evidence using explicit relationship states.",
+      "outputs": [
+        "causal_links",
+        "contradictions",
+        "benign_explanations",
+        "evidence_gaps"
+      ],
+      "transitions": {
+        "complete": "strict-review"
+      }
+    },
+    {
+      "id": "strict-review",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Test malicious and benign explanations; file timestamps, hashes, ADS, unsigned status, handles, or current execution cannot independently prove maliciousness.",
+      "outputs": [
+        "file_risk",
+        "overall_conclusion",
+        "confidence",
+        "recommended_actions"
+      ],
+      "transitions": {
+        "complete": "dialog-report"
+      }
+    },
+    {
+      "id": "dialog-report",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Return the dialog report in the current chat only. Report path, existence, metadata, hashes, signature, ADS, runtime relationships, causal analysis, counter-evidence, conclusion, confidence, and limitations. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
+      "outputs": [
+        "dialog_report"
+      ],
+      "transitions": {
+        "complete": "html-opt-in"
+      }
+    },
+    {
+      "id": "html-opt-in",
+      "kind": "user_opt_in",
+      "owner": "user",
+      "description": "Ask whether to create a new HTML report from current-context MCP evidence.",
+      "transitions": {
+        "approved": "html-report-complete",
+        "declined": "dialog-report-complete"
+      }
+    },
+    {
+      "id": "dialog-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The file investigation and dialog report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "html-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The file investigation and user-approved HTML report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "stopped",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The explicit file baseline could not be obtained; report the blocker without inventing file evidence.",
+      "transitions": {}
+    }
+  ],
+  "terminal_states": [
+    "dialog-report-complete",
+    "html-report-complete",
+    "stopped"
+  ],
+  "completion_criteria": [
+    "The explicit path and existence state are reported.",
+    "Metadata, hashes, signature, ADS, and handle evidence or concrete gaps are recorded.",
+    "Process, parent, network, and DLL relationships are qualified by path and collection time.",
+    "File risk, conclusion, confidence, counter-evidence, and limitations are reported."
+  ],
+  "prohibited_actions": [
+    "Do not execute, delete, quarantine, upload, or modify the file.",
+    "Do not expand into an unbounded full-disk search.",
+    "Do not use Shell or direct forensic CLIs to bypass MCP.",
+    "Do not modify project source, adapters, workflows, MCP configuration, server configuration, or tool files during an investigation.",
+    "Do not create or run temporary analysis, repair, or scratch scripts during an investigation.",
+    "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",
+    "Return dialog reports in chat only; do not create report files unless the user explicitly requests a file.",
+    "Do not create an HTML report without explicit user opt-in."
+  ]
+}

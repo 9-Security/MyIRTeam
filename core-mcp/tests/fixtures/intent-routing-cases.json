@@ -1,0 +1,84 @@
+{
+  "schema_version": "1.0",
+  "cases": [
+    {
+      "id": "generic_zh",
+      "user_request": "幫我分析電腦有沒有異常",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_en",
+      "user_request": "Check this computer for suspicious activity",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "event_zh",
+      "user_request": "請調查可疑 RDP 登入事件",
+      "expected_route_id": "event-investigation",
+      "expected_workflow_id": "event-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "triage_zip_explicit",
+      "user_request": "分析已採集的收集包",
+      "input_kind": "triage_zip",
+      "input_path": "X:/synthetic.zip",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": false
+    },
+    {
+      "id": "triage_zip_missing_path",
+      "user_request": "分析這個 triage zip",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "archive_mft",
+      "user_request": "解析壓縮檔內的 MFT_Dump.bin",
+      "input_kind": "archive_member",
+      "input_path": "X:/synthetic.zip",
+      "member_path": "ANON/NTFS/MFT_Dump.bin",
+      "artifact_type": "ntfs",
+      "expected_route_id": "offline-archive-member-investigation",
+      "expected_workflow_id": "offline-artifact-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "offline_file",
+      "user_request": "對這個離線檔案做靜態分析",
+      "input_kind": "offline_file",
+      "input_path": "X:/fixture.exe",
+      "expected_route_id": "offline-file-investigation",
+      "expected_workflow_id": "offline-file-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "live_file",
+      "user_request": "分析這個可疑檔案",
+      "input_kind": "live_file",
+      "input_path": "C:/Temp/suspect.exe",
+      "expected_route_id": "file-investigation",
+      "expected_workflow_id": "file-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "unresolved",
+      "user_request": "請幫忙看看",
+      "expected_route_id": "fallback",
+      "expected_workflow_id": null,
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    }
+  ]
+}

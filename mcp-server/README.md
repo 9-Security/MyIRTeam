@@ -1,0 +1,56 @@
+# Local Forensic MCP Server
+
+獨立、與 AI runtime 無關的 stdio MCP server。AGY、Claude、Codex、Cursor 或自製 agent 都可直接註冊；它不讀取 `.agents/`，也不依賴 slash command。通用工作流見 [`../AI_AGENT_GUIDE.md`](../AI_AGENT_GUIDE.md)。
+
+## Runtime
+
+- Windows 10/11 or Windows Server
+- Python 3.10+
+- PowerShell 5.1+ or PowerShell 7+
+- `pip install -r mcp-server/requirements.txt`
+
+## Register with any MCP client
+
+優先在專案根目錄執行 `python portable_setup.py`，使用產生的 client 設定。下列相對路徑範例適用於以專案根目錄為工作目錄的 client；完整範例見 [`../mcp-config.example.json`](../mcp-config.example.json)。
+
+```json
+{
+  "mcpServers": {
+    "local-forensic": {
+      "command": "python",
+      "args": ["portable_mcp.py", "local-forensic"],
+      "env": { "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1" }
+    }
+  }
+}
+```
+
+## Autoruns／程序工具
+
+- `get_forensic_context`
+- `collect_autoruns`
+- `check_file_signatures`
+- `check_file_signatures_batch`
+- `list_running_processes`
+- `build_process_tree_snapshot`
+- `list_network_connections`
+- `list_loaded_dlls`
+- `list_open_handles`
+
+## Windows IR 工具
+
+- `collect_event_log_events`
+- `collect_ir_event_bundle`
+- `list_services`
+- `list_scheduled_tasks`
+- `list_wmi_subscriptions`
+- `collect_defender_context`
+- `list_local_users_and_admins`
+- `collect_network_context`
+- `get_file_metadata`
+- `get_external_tool_inventory`
+
+MCP Server 只做唯讀、參數受限的確定性蒐證與封裝，不負責風險分類、因果判定或報告。工具錯誤和權限不足必須由呼叫端保留為證據限制；不得解讀為活動未發生。
+
+所有工具預設保留原有回傳格式。傳入 `response_format="evidence_v1"` 可取得
+MyIRTeam Evidence Envelope；未知格式會回傳允許值且不執行替代管道。

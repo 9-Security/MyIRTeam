@@ -1,0 +1,140 @@
+# MyIRTeam — Agent-neutral Windows DFIR Workspace
+
+一個以證據為核心、**不綁定特定 AI agent runtime** 的 Windows 鑑識工作區。MCP server 負責受限蒐證與離線分析,呼叫端 AI 負責因果、反證、風險與報告。Claude、Codex、Cursor、AGY 或自製 agent 只要能連接 stdio MCP,都能使用相同核心能力。
+
+跨 runtime 最小入口見 [`BOOTSTRAP.md`](BOOTSTRAP.md)，通用操作契約見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md),機器可讀能力見 [`agent-manifest.json`](agent-manifest.json),MCP 設定起點見 [`mcp-config.example.json`](mcp-config.example.json)。[`AGENTS.md`](AGENTS.md) 是支援該格式之 agent 的入口；[`.agents/`](.agents/) 則只是選用的 AGY adapter,不是核心依賴。
+
+## Agent-neutral 核心
+
+```text
+任一 MCP-capable AI agent
+        │
+        ├─ myirteam-core MCP  → deterministic intent、能力、schema、機器化工作流
+        ├─ local-forensic MCP → live Windows 唯讀 triage
+        ├─ ir-collect MCP     → 已採集 artifacts 深度分析與關聯
+        └─ artifact-forensic  → allowlisted standalone／ZIP-member artifact 的 EZ Tools、Hayabusa、capa、YARA leads
+                │
+                └─ facts / provenance / leads → 呼叫端 AI 判讀
+```
+
+- 不要求 AGY 的 slash command、角色系統或內部狀態。
+- `@shar` 是 AGY adapter 沿用的 SOC 因果分析別名；其他 agent 直接執行同一推理階段即可。
+- Adapter 可以改變 UI 與命令名稱,不能改變 MCP 證據邊界及「線索不是判決」原則。
+
+`myirteam-core` 是跨平台、唯讀的 discovery server,提供 `get_bootstrap_instructions`、`resolve_investigation_intent`、`get_project_capabilities`、`get_workflow`、`get_evidence_schema`;它不讀 live 主機或 evidence path。resolver 只依 manifest 與參數是否存在決定 workflow，不會開啟路徑。即使 agent 無法直接讀取專案檔案,也能透過 MCP 取得相同契約。
+
+四個 server 都透過 MCP initialization `instructions` 宣告共通入口與禁止繞過規則，
+讓不會自動讀取 workspace 文件的 client 也能取得最低限度的執行提示。
+
+所有 `local-forensic`、`ir-collect` 與 `artifact-forensic` 工具預設回傳 `response_format="evidence_v1"`,取得統一的 evidence ID、snapshot、狀態、errors、limitations 與 provenance。為相容既有 client,仍可明確指定 `response_format="legacy"`。
+
+## Source-only repository
+
+The public repository contains the MCP source, workflows, schemas, runtime adapters,
+documentation, and anonymous test fixtures. It intentionally excludes:
+
+- real endpoint evidence, collected ZIP files, sidecars, and forensic reports;
+- machine-specific MCP or agent configuration;
+- third-party executables, DLLs, parser maps/plugins, and rule bundles;
+- the separately built or distributed `IR_Collect.exe` field collector.
+
+Install optional tools locally according to
+[`External Tools/README.md`](External%20Tools/README.md). Their expected versions,
+stable paths, and SHA-256 values remain machine-readable in
+[`external_tools_manifest.json`](External%20Tools/external_tools_manifest.json).
+Source-only validation works without these tools; tool-backed E2E tests report `SKIP`
+until the pinned tools are installed.
+
+## 通用 Agent 快速註冊
+
+```powershell
+pip install -r core-mcp\requirements.txt
+pip install -r mcp-server\requirements.txt
+pip install -r ir-collect-mcp\requirements.txt
+pip install -r artifact-forensic-mcp\requirements.txt
+```
+
+目前四個 server 統一鎖定 MCP Python SDK 穩定 v1 API（`mcp>=1.27,<2`）；
+升級到 v2 必須另行完成相容性驗證。
+
+接著依目前專案位置自動產生 MCP 設定：
+
+```powershell
+python portable_setup.py
+```
+
+這會產生 generic、Claude、Cursor、AGY JSON 與 Codex TOML；選擇對應檔案匯入或合併後重新載入。專案搬移或 USB 磁碟代號改變時，再執行一次即可；完整說明見 [`PORTABLE.md`](PORTABLE.md)。若 runtime 不自動讀取 workspace 指令，將 [`BOOTSTRAP.md`](BOOTSTRAP.md) 匯入 project/system instructions。每個新調查的固定入口為：
+
+```text
+myirteam-core/resolve_investigation_intent("<完整使用者請求>")
+myirteam-core/get_workflow("<resolver 回傳的 workflow_id>")
+```
+
+Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agents/) adapter 載入，Claude Code 由 [`CLAUDE.md`](CLAUDE.md) 載入。其他 client 使用 `BOOTSTRAP.md`；若只能先發現 MCP，也可呼叫 `myirteam-core/get_bootstrap_instructions`。所有 client 仍使用相同 manifest resolver 與 machine-readable workflow。
+
+## 四種使用形態
+
+| 形態 | 用途 | 入口 |
+|---|---|---|
+| **Live 主機 AI 調查** | 對「目前執行 MCP server 的 Windows 主機」即時 triage | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）；工作流 ID `infection-investigation`、`event-investigation`、`file-investigation` |
+| **離線深度分析** | 對「已採集的 artifact 資料夾／ZIP」做安全複本分析、facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖；ZIP 具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder>`） |
+| **離線 artifact hunt** | 驗證 sidecar、盤點／雜湊證據與 ZIP members，回傳明確 artifact coverage，安全定向解析 ZIP 或 standalone 的 EVTX、Prefetch、Amcache、Registry（含受限 `.LOG1/.LOG2`）、MFT／USN，檢查 PE／entropy／strings，並產生來源型態正確的 Hayabusa、capa、YARA leads | `artifact-forensic` MCP（[`artifact-forensic-mcp/`](artifact-forensic-mcp/)）；工作流 ID `offline-artifact-investigation`、`offline-file-investigation` |
+| **Model A：隨身碟採集 → 實驗室分析** | 帶鑑識 USB 到受駭端點**只採集**,回實驗室才分析(受害機不跑 AI) | 採集 [`usb-collect/`](usb-collect/) → 分析 `ir-collect` |
+
+## Model A：受駭端點純採集,實驗室分析（推薦的現場鑑識流程）
+
+受害端只跑一支採集器、輸出寫 USB、最小足跡;分析全部回實驗室,AI 全程不碰受害機。
+
+```
+[現場] 提權跑 usb-collect\COLLECT.bat  ->  <HOST>-<UTC>.zip (+.sha256) 落在 USB
+   |                                        （寫 USB，不寫端點 C:；記保管鏈）
+[實驗室] 驗 SHA-256  ->  ir-collect: analyze_triage_zip("<...>.zip")
+   |                     （或 correlate_hosts / expand_investigation_graph）
+[判定] 呼叫端 AI 執行 SOC 因果 + 嚴格覆核 + 報告（Guided Hunt 命中是線索,不是判決）
+```
+
+- 現場速查:[`usb-collect/FIELD_SOP.md`](usb-collect/FIELD_SOP.md)
+- 完整使用手冊:[`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)
+- 分析引擎(MCP)設計與工具清單:[`ir-collect-mcp/DESIGN.md`](ir-collect-mcp/DESIGN.md)、[`ir-collect-mcp/README.md`](ir-collect-mcp/README.md)
+
+## ir-collect MCP（AI 無關,任何 MCP client 可用）
+
+把 IR_Collect 的**離線分析引擎**包成獨立 MCP server,任何 agent runtime 都可消費。7 個工具:6 個唯讀分析（`get_ircollect_info`、`analyze_artifact_folder`、`analyze_triage_zip`、`ingest_analysis_report`、`correlate_hosts`、`expand_investigation_graph`）+ 1 個 **gated** 採集（`collect_triage_package`,預設停用）。細節見 [`ir-collect-mcp/`](ir-collect-mcp/)。
+
+> 部署提醒:分析工具在 `IRCOLLECT_EVIDENCE_ROOTS` 設定前會安全地拒絕所有路徑。請在使用中的 MCP client 設定把它指到證據資料夾；通用範例見 [`mcp-config.example.json`](mcp-config.example.json),AGY adapter 設定則位於 [`.agents/mcp_config.json`](.agents/mcp_config.json)。
+
+## 驗證
+
+```powershell
+python tests\static_validate.py                          # manifest/schema/workflow/tool 一致性
+python tests\static_validate_adapters.py                 # Codex/Claude/AGY adapter 一致性
+python tests\test_core_distribution.py                  # 無 AGENTS/CLAUDE/.agents 的核心發行驗證
+python tests\test_evidence_envelope.py                   # 共用 Evidence Envelope
+python core-mcp\tests\test_core_helpers.py              # agent-neutral core helper
+python tests\test_mcp_helpers.py                         # local-forensic helper
+python ir-collect-mcp\tests\test_ircollect_helpers.py    # ir-collect helper
+python ir-collect-mcp\tests\test_real_triage_fixture.py  # 匿名化真實 triage stable assertions
+python artifact-forensic-mcp\tests\test_artifact_helpers.py # artifact-forensic helper（mocked）
+python tests\test_portable_config.py                    # project-root / launcher / config generator
+python artifact-forensic-mcp\tests\e2e_static_tools.py   # installed pinned tools; missing tools are SKIP
+python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_Collect.exe; missing tool is SKIP
+```
+
+## 其他文件
+
+- 通用 AI agent 契約:[`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md)
+- 跨 runtime 最小啟動契約:[`BOOTSTRAP.md`](BOOTSTRAP.md)
+- Claude Code 啟動 adapter:[`CLAUDE.md`](CLAUDE.md)
+- 機器可讀能力與工具清單:[`agent-manifest.json`](agent-manifest.json)
+- 通用 MCP 設定範本:[`mcp-config.example.json`](mcp-config.example.json)
+- 可攜部署與 USB 搬移:[`PORTABLE.md`](PORTABLE.md)
+- Evidence／Workflow schemas:[`schemas/`](schemas/)
+- 機器可讀工作流:[`workflows/`](workflows/)
+- 外部工具放置規範:[`External Tools/README.md`](External%20Tools/README.md)
+- 安全漏洞與證據提交規範:[`SECURITY.md`](SECURITY.md)
+
+## License
+
+MyIRTeam source code and project-authored documentation are released under the
+[MIT License](LICENSE). Third-party tools are not included and remain subject to their
+own licenses or EULAs.

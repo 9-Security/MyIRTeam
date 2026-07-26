@@ -1,0 +1,447 @@
+{
+  "schema_version": "1.0",
+  "project": {
+    "name": "MyIRTeam",
+    "purpose": "Agent-neutral Windows DFIR triage and offline artifact analysis",
+    "required_agent_runtime": null,
+    "tool_protocol": "MCP stdio",
+    "operating_guide": "AI_AGENT_GUIDE.md",
+    "bootstrap_instructions": "BOOTSTRAP.md",
+    "core_version": "1.2.0",
+    "license": "MIT"
+  },
+  "policy": {
+    "evidence_servers": [
+      "local-forensic",
+      "ir-collect",
+      "artifact-forensic"
+    ],
+    "assessment_owner": "calling AI agent",
+    "mcp_servers_return_verdicts": false,
+    "guided_hunt_matches_are_verdicts": false,
+    "default_live_host_triage": true,
+    "default_live_collection": false,
+    "generic_endpoint_request_requires_clarification": false,
+    "evidence_access_requires_mcp": true,
+    "shell_fallback_allowed": false,
+    "investigation_workspace_mutation_allowed": false,
+    "temporary_analysis_scripts_allowed": false,
+    "self_repair_during_investigation_allowed": false,
+    "tool_repair_requires_new_investigation": true,
+    "dialog_report_delivery": "chat_only",
+    "report_file_requires_explicit_user_request": true,
+    "bootstrap_tool": "myirteam-core/resolve_investigation_intent",
+    "preferred_response_format": "evidence_v1",
+    "legacy_response_default": false,
+    "legacy_response_available": true,
+    "html_report_requires_user_opt_in": true,
+    "role_phases_require_subagents": false
+  },
+  "intent_routing": {
+    "schema_version": "1.0",
+    "default_input_kind": "auto",
+    "prohibited_fallbacks": [
+      "shell",
+      "powershell",
+      "python_evidence_reader",
+      "forensic_cli"
+    ],
+    "routes": [
+      {
+        "id": "deep-analysis",
+        "priority": 100,
+        "input_kinds": [
+          "artifact_folder",
+          "triage_zip",
+          "analysis_report"
+        ],
+        "workflow_id": "deep-analysis",
+        "target": "already_collected_artifacts",
+        "required_inputs": [
+          "input_path"
+        ],
+        "keywords": [
+          "kape",
+          "triage zip",
+          "triage_zip",
+          "已採集",
+          "收集包",
+          "證據資料夾",
+          "artifact folder",
+          "analysis report"
+        ]
+      },
+      {
+        "id": "offline-artifact-investigation",
+        "priority": 90,
+        "input_kinds": [
+          "offline_artifact"
+        ],
+        "workflow_id": "offline-artifact-investigation",
+        "target": "allowlisted_offline_artifact",
+        "required_inputs": [
+          "input_path",
+          "artifact_type"
+        ],
+        "keywords": [
+          "evtx",
+          "prefetch",
+          "amcache",
+          "registry hive",
+          "mft_dump",
+          "$mft",
+          "usn journal",
+          "離線 artifact"
+        ]
+      },
+      {
+        "id": "offline-archive-member-investigation",
+        "priority": 95,
+        "input_kinds": [
+          "archive_member"
+        ],
+        "workflow_id": "offline-artifact-investigation",
+        "target": "allowlisted_archive_member",
+        "required_inputs": [
+          "input_path",
+          "member_path",
+          "artifact_type"
+        ],
+        "keywords": [
+          "zip member",
+          "archive member",
+          "壓縮檔內",
+          "zip 內"
+        ]
+      },
+      {
+        "id": "offline-file-investigation",
+        "priority": 80,
+        "input_kinds": [
+          "offline_file"
+        ],
+        "workflow_id": "offline-file-investigation",
+        "target": "allowlisted_offline_file",
+        "required_inputs": [
+          "input_path"
+        ],
+        "keywords": [
+          "offline file",
+          "離線檔案",
+          "靜態分析",
+          "yara",
+          "capa"
+        ]
+      },
+      {
+        "id": "event-investigation",
+        "priority": 70,
+        "input_kinds": [
+          "event"
+        ],
+        "workflow_id": "event-investigation",
+        "target": "local_forensic_host",
+        "required_inputs": [],
+        "keywords": [
+          "event log",
+          "事件記錄",
+          "登入事件",
+          "登出事件",
+          "powershell event",
+          "rdp",
+          "log cleared",
+          "event id"
+        ]
+      },
+      {
+        "id": "file-investigation",
+        "priority": 60,
+        "input_kinds": [
+          "live_file"
+        ],
+        "workflow_id": "file-investigation",
+        "target": "local_forensic_host_file",
+        "required_inputs": [
+          "input_path"
+        ],
+        "keywords": [
+          "可疑檔案",
+          "這個檔案",
+          "suspicious file",
+          "analyze file"
+        ]
+      },
+      {
+        "id": "generic-endpoint-anomaly",
+        "priority": 10,
+        "input_kinds": [
+          "auto",
+          "live_host"
+        ],
+        "workflow_id": "infection-investigation",
+        "target": "local_forensic_host",
+        "required_inputs": [],
+        "keywords": [
+          "異常",
+          "中毒",
+          "病毒",
+          "惡意程式",
+          "電腦安全",
+          "端點安全",
+          "malware",
+          "infected",
+          "compromised",
+          "suspicious activity",
+          "anomal"
+        ]
+      }
+    ],
+    "fallback": {
+      "workflow_id": null,
+      "target": "unresolved",
+      "clarification_required": true,
+      "required_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    }
+  },
+  "schemas": {
+    "evidence_envelope": "schemas/evidence-envelope-v1.schema.json",
+    "workflow": "schemas/workflow-v1.schema.json"
+  },
+  "portable": {
+    "relative_paths_base": "project_root",
+    "launcher": "portable_mcp.py",
+    "windows_launcher": "portable-mcp.cmd",
+    "setup": "portable_setup.py",
+    "generated_config": "mcp-config.generated.json",
+    "generated_configs": {
+      "generic": "mcp-config.generated.json",
+      "claude": "mcp-config.claude.generated.json",
+      "cursor": "mcp-config.cursor.generated.json",
+      "agy": "mcp-config.agy.generated.json",
+      "codex": "mcp-config.codex.generated.toml"
+    },
+    "default_evidence_root": "evidence",
+    "default_yara_rule_root": "yara-rules"
+  },
+  "servers": {
+    "myirteam-core": {
+      "transport": "stdio",
+      "entrypoint": "core-mcp/server.py",
+      "target": "project capability and workflow contract",
+      "platform": "Cross-platform",
+      "supported_response_formats": [
+        "native"
+      ],
+      "tools": [
+        "get_project_capabilities",
+        "get_bootstrap_instructions",
+        "resolve_investigation_intent",
+        "get_workflow",
+        "get_evidence_schema"
+      ],
+      "read_only_tools": [
+        "get_project_capabilities",
+        "get_bootstrap_instructions",
+        "resolve_investigation_intent",
+        "get_workflow",
+        "get_evidence_schema"
+      ],
+      "gated_tools": []
+    },
+    "local-forensic": {
+      "transport": "stdio",
+      "entrypoint": "mcp-server/autoruns_mcp.py",
+      "target": "live Windows host",
+      "platform": "Windows",
+      "supported_response_formats": [
+        "legacy",
+        "evidence_v1"
+      ],
+      "tools": [
+        "get_forensic_context",
+        "collect_autoruns",
+        "check_file_signatures",
+        "check_file_signatures_batch",
+        "list_running_processes",
+        "build_process_tree_snapshot",
+        "list_network_connections",
+        "list_loaded_dlls",
+        "collect_event_log_events",
+        "collect_ir_event_bundle",
+        "list_services",
+        "list_scheduled_tasks",
+        "list_wmi_subscriptions",
+        "collect_defender_context",
+        "list_local_users_and_admins",
+        "collect_network_context",
+        "get_file_metadata",
+        "list_open_handles",
+        "get_external_tool_inventory"
+      ],
+      "read_only_tools": [
+        "get_forensic_context",
+        "collect_autoruns",
+        "check_file_signatures",
+        "check_file_signatures_batch",
+        "list_running_processes",
+        "build_process_tree_snapshot",
+        "list_network_connections",
+        "list_loaded_dlls",
+        "collect_event_log_events",
+        "collect_ir_event_bundle",
+        "list_services",
+        "list_scheduled_tasks",
+        "list_wmi_subscriptions",
+        "collect_defender_context",
+        "list_local_users_and_admins",
+        "collect_network_context",
+        "get_file_metadata",
+        "list_open_handles",
+        "get_external_tool_inventory"
+      ],
+      "gated_tools": []
+    },
+    "ir-collect": {
+      "transport": "stdio",
+      "entrypoint": "ir-collect-mcp/server.py",
+      "target": "already-collected artifacts",
+      "platform": "Windows for engine execution; report ingestion is cross-platform",
+      "supported_response_formats": [
+        "legacy",
+        "evidence_v1"
+      ],
+      "tools": [
+        "get_ircollect_info",
+        "analyze_artifact_folder",
+        "analyze_triage_zip",
+        "ingest_analysis_report",
+        "correlate_hosts",
+        "expand_investigation_graph",
+        "collect_triage_package"
+      ],
+      "read_only_tools": [
+        "get_ircollect_info",
+        "analyze_artifact_folder",
+        "analyze_triage_zip",
+        "ingest_analysis_report",
+        "correlate_hosts",
+        "expand_investigation_graph"
+      ],
+      "gated_tools": [
+        "collect_triage_package"
+      ]
+    },
+    "artifact-forensic": {
+      "transport": "stdio",
+      "entrypoint": "artifact-forensic-mcp/server.py",
+      "target": "allowlisted offline ZIP members, EVTX, and explicit files",
+      "platform": "Windows for bundled Hayabusa, capa, YARA, and optional YARA-X execution",
+      "supported_response_formats": [
+        "legacy",
+        "evidence_v1"
+      ],
+      "tools": [
+        "get_artifact_forensic_info",
+        "inventory_evidence_path",
+        "inventory_archive_members",
+        "inspect_binary_file",
+        "inspect_archive_member_binary",
+        "verify_sha256_manifest",
+        "parse_windows_artifact_with_eztools",
+        "parse_archive_member_with_eztools",
+        "analyze_evtx_with_hayabusa",
+        "analyze_evtx_archive_member_with_hayabusa",
+        "analyze_file_with_capa",
+        "analyze_archive_member_with_capa",
+        "scan_file_with_yara",
+        "scan_archive_member_with_yara"
+      ],
+      "read_only_tools": [
+        "get_artifact_forensic_info",
+        "inventory_evidence_path",
+        "inventory_archive_members",
+        "inspect_binary_file",
+        "inspect_archive_member_binary",
+        "verify_sha256_manifest",
+        "parse_windows_artifact_with_eztools",
+        "parse_archive_member_with_eztools",
+        "analyze_evtx_with_hayabusa",
+        "analyze_evtx_archive_member_with_hayabusa",
+        "analyze_file_with_capa",
+        "analyze_archive_member_with_capa",
+        "scan_file_with_yara",
+        "scan_archive_member_with_yara"
+      ],
+      "gated_tools": []
+    }
+  },
+  "workflows": [
+    {
+      "id": "infection-investigation",
+      "legacy_alias": "/infection-investigation",
+      "definition": "workflows/infection-investigation.json",
+      "servers": [
+        "local-forensic"
+      ],
+      "target": "live host persistence"
+    },
+    {
+      "id": "event-investigation",
+      "legacy_alias": "/event-investigation",
+      "definition": "workflows/event-investigation.json",
+      "servers": [
+        "local-forensic"
+      ],
+      "target": "live host Windows events"
+    },
+    {
+      "id": "file-investigation",
+      "legacy_alias": "/file-investigation <path>",
+      "definition": "workflows/file-investigation.json",
+      "servers": [
+        "local-forensic"
+      ],
+      "target": "one explicit live-host file"
+    },
+    {
+      "id": "deep-analysis",
+      "legacy_alias": "/deep-analysis <folder>",
+      "definition": "workflows/deep-analysis.json",
+      "servers": [
+        "ir-collect",
+        "artifact-forensic"
+      ],
+      "target": "offline artifacts"
+    },
+    {
+      "id": "offline-artifact-investigation",
+      "legacy_alias": "/offline-artifact-investigation <path> <type>",
+      "definition": "workflows/offline-artifact-investigation.json",
+      "servers": [
+        "artifact-forensic"
+      ],
+      "target": "one allowlisted standalone or ZIP-member Windows artifact"
+    },
+    {
+      "id": "offline-file-investigation",
+      "legacy_alias": "/offline-file-investigation <path>",
+      "definition": "workflows/offline-file-investigation.json",
+      "servers": [
+        "artifact-forensic"
+      ],
+      "target": "one allowlisted offline file"
+    }
+  ],
+  "adapters": {
+    "generic": "BOOTSTRAP.md",
+    "agy": ".agents/",
+    "agents_md": "AGENTS.md",
+    "codex": "AGENTS.md",
+    "claude": "CLAUDE.md"
+  },
+  "required_adapters": [
+    "generic"
+  ]
+}

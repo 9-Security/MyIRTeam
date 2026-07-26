@@ -1,0 +1,64 @@
+---
+name: deep-artifact-analysis
+description: 對已採集的 artifact 資料夾以 ir-collect MCP 做離線深度分析，取得驗證過的 facts 與 ATT&CK Guided Hunt 線索、跨主機關聯與調查圖。
+---
+
+# 離線深度 Artifact 分析
+
+此技能用於「已採集好的 artifact 資料夾」（KAPE／triage 輸出、解壓後的 IR_Collect case、或收集器 CSV 目錄），不是 live 主機蒐證。全程唯讀，不碰 live 主機。
+
+## 前置條件
+
+- 必須有明確的資料夾路徑，且該路徑位於 ir-collect 設定的 evidence roots 之下。
+- 沒有路徑時不得自行對 live 主機蒐證來替代；改回 live 流程或請使用者提供資料夾。
+
+## 工具限制
+
+主要調用 `ir-collect` MCP：
+
+- `get_ircollect_info`
+- `analyze_artifact_folder`
+- `analyze_triage_zip`
+- `ingest_analysis_report`
+- `correlate_hosts`
+- `expand_investigation_graph`
+
+ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `artifact-forensic` MCP：
+
+- `verify_sha256_manifest`
+- `inventory_archive_members`
+- `parse_archive_member_with_eztools`
+- `analyze_evtx_archive_member_with_hayabusa`
+- `inspect_archive_member_binary`
+- `analyze_archive_member_with_capa`
+- `scan_archive_member_with_yara`
+
+不得使用 Shell、臨時腳本，也不得用 `local-forensic` 或 IR_Collect CLI 繞過 `ir-collect`。
+
+## 調用策略
+
+1. 先呼叫 `get_ircollect_info` 確認引擎存在、SHA-256 完整性通過、並記錄 `tool_version`。完整性不符或引擎缺失時，標為證據限制，不繼續分析。
+2. 對每個主機資料夾呼叫 `analyze_artifact_folder`（預設 `work_on_copy=true`）；ZIP 呼叫 `analyze_triage_zip`。保留 `guided_hunt.rule_matches`、`fact_source_counts`、`provenance`（`tool_version`／`evidence_digest`）。
+3. ZIP 的 bounded 回應留下實質 raw-artifact 覆蓋缺口時，才用 `inventory_archive_members` 取得明確 coverage 並找精確 member；結構化 artifact 用 `parse_archive_member_with_eztools`，Registry companion 只限同目錄 hive `.LOG1/.LOG2`，EVTX／程式檔補證則使用對應 ZIP-member Hayabusa／binary inspection／capa／YARA 工具。不得把 member 送進 standalone 工具或用 Shell 解壓。
+4. 有兩台以上主機時，呼叫 `correlate_hosts` 找跨主機共享實體（Hash／User／Path／IP／AppId）。
+5. 出現值得追的種子實體（例如可疑檔案 Hash）時，用 `expand_investigation_graph` 展開多跳關係。
+6. 若已有既存的 IR_Collect JSON 報告，用 `ingest_analysis_report` 納入，不重跑引擎。
+7. 同一份分析已在目前對話取得時不得重複執行。
+
+## 關聯注意事項
+
+- **Guided Hunt 命中是由 facts 推導、可解釋的線索，不是判決。** 交給 `@shar` 折進因果關聯，由資深鑑識調查員在 `strict-study` 做反證與最終判定。
+- `evidence_digest` 與 `tool_version` 是可呈堂溯源欄位，結論中應保留。
+- 完整路徑一致為強關聯；僅檔名一致而路徑不同只能視為可能關聯（同一支 Hash 可跨路徑，屬強關聯）。
+- 工具失敗、或某來源需提權才可解析（raw hive）而降級，都是證據缺口，不得解釋為未發生。
+
+## 輸出契約
+
+- `deep_facts_summary`（每個主機的 fact 來源計數與重點）
+- `guided_hunt_leads`（規則 id／severity／ATT&CK／證據行，明確標為線索非判決）
+- `cross_host_correlation`（若適用）
+- `investigation_graph`（若適用）
+- `analysis_provenance`（`tool_name`／`tool_version`／`evidence_digest`／是否對複本分析）
+- `evidence_gaps`
+
+完成狀態：`DEEP_ANALYSIS_COMPLETE` 或 `DEEP_ANALYSIS_DEGRADED`。此階段不輸出主機整體判定；判定由 `strict-study` 完成。

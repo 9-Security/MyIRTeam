@@ -1,0 +1,35 @@
+{
+  "fixture_schema": "myirteam-real-triage-assertions-v1",
+  "source_kind": "anonymized_projection_of_mcp_evidence",
+  "contains_raw_evidence": false,
+  "stable_assertions": {
+    "export_schema": "summary_v3",
+    "tool_name": "IR_Collect",
+    "tool_version_prefix": "0.24.",
+    "analysis_mode": "facts_only",
+    "minimum_fact_count": 1,
+    "required_rule_ids": [
+      "GH-WMI-001",
+      "GH-TASK-001",
+      "GH-SVC-001",
+      "GH-PF-SIDELOAD-001",
+      "GH-EXEC-SUSPATH-001"
+    ],
+    "required_nonzero_sources": [
+      "EventLog:Security",
+      "Prefetch",
+      "BAM",
+      "ShimCache",
+      "USN",
+      "WmiPersistence"
+    ],
+    "coverage": {
+      "evtx": "OBSERVED",
+      "prefetch": "OBSERVED",
+      "amcache": "MISSING",
+      "registry": "OBSERVED",
+      "mft": "NOT_OBSERVED",
+      "usn": "OBSERVED"
+    }
+  }
+}

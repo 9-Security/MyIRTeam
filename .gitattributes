@@ -1,0 +1,25 @@
+* text=auto
+
+.gitattributes text eol=lf
+.gitignore text eol=lf
+LICENSE text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.yar text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ini text eol=crlf
+
+# Never apply text conversion to forensic or compiled artifacts if a maintainer
+# intentionally force-adds one for a controlled test fixture.
+*.evtx binary
+*.pf binary
+*.bin binary
+*.zip binary
+*.exe binary
+*.dll binary

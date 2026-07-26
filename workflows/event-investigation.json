@@ -1,0 +1,179 @@
+{
+  "schema_version": "1.0",
+  "id": "event-investigation",
+  "title": "Windows security event investigation",
+  "description": "Collect a bounded event baseline, enrich persistence and endpoint context, reconstruct a UTC causal timeline, and perform counter-evidence review.",
+  "target": {
+    "type": "live_host",
+    "required_input": [],
+    "default_scope": "Last 24 hours on the Windows host running local-forensic unless the user supplies a time range"
+  },
+  "servers": [
+    "local-forensic"
+  ],
+  "response_contract": "evidence-envelope-v1",
+  "initial_state": "preflight",
+  "states": [
+    {
+      "id": "preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Establish host, privilege, timezone, and bundled-tool context.",
+      "tool": "local-forensic/get_forensic_context",
+      "arguments": {},
+      "outputs": [
+        "preflight_status",
+        "host_context",
+        "tool_limitations"
+      ],
+      "transitions": {
+        "success": "event-baseline",
+        "degraded": "event-baseline",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "event-baseline",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Collect bounded high-value Security, System, PowerShell, Defender, Task Scheduler, RDP, and WMI events.",
+      "tool": "local-forensic/collect_ir_event_bundle",
+      "arguments": {
+        "start_time_utc": "",
+        "end_time_utc": "",
+        "max_events_per_channel": 200
+      },
+      "outputs": [
+        "time_scope",
+        "channel_status",
+        "event_records"
+      ],
+      "transitions": {
+        "success": "targeted-event-enrichment",
+        "degraded": "targeted-event-enrichment",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "targeted-event-enrichment",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Query narrower event scopes and endpoint objects only when baseline leads require them.",
+      "condition": "Use collect_event_log_events for a concrete channel, event IDs, or time window; use other tools only when an observed event creates that evidence need.",
+      "tools": [
+        "local-forensic/collect_event_log_events",
+        "local-forensic/list_services",
+        "local-forensic/list_scheduled_tasks",
+        "local-forensic/list_wmi_subscriptions",
+        "local-forensic/collect_defender_context",
+        "local-forensic/list_local_users_and_admins",
+        "local-forensic/collect_network_context",
+        "local-forensic/build_process_tree_snapshot",
+        "local-forensic/get_file_metadata"
+      ],
+      "outputs": [
+        "enrichment_evidence",
+        "tool_errors",
+        "evidence_gaps"
+      ],
+      "transitions": {
+        "success": "causal-timeline",
+        "degraded": "causal-timeline"
+      }
+    },
+    {
+      "id": "causal-timeline",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Order records by UTC and correlate Event, Account, Logon Session, Process or CommandLine, persistence, file, network, and endpoint context without merging distinct records.",
+      "outputs": [
+        "utc_timeline",
+        "causal_links",
+        "contradictions",
+        "benign_explanations"
+      ],
+      "transitions": {
+        "complete": "strict-review"
+      }
+    },
+    {
+      "id": "strict-review",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Evaluate high-risk and benign explanations, channel failures, missing telemetry, and temporal uncertainty before assigning conclusions.",
+      "outputs": [
+        "event_risks",
+        "overall_conclusion",
+        "confidence",
+        "recommended_actions"
+      ],
+      "transitions": {
+        "complete": "dialog-report"
+      }
+    },
+    {
+      "id": "dialog-report",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Return the dialog report in the current chat only. Report time scope, successful and failed channels, distinct records, UTC timeline, correlation, counter-evidence, conclusion, confidence, and limitations. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
+      "outputs": [
+        "dialog_report"
+      ],
+      "transitions": {
+        "complete": "html-opt-in"
+      }
+    },
+    {
+      "id": "html-opt-in",
+      "kind": "user_opt_in",
+      "owner": "user",
+      "description": "Ask whether to create a new HTML report from current-context MCP evidence.",
+      "transitions": {
+        "approved": "html-report-complete",
+        "declined": "dialog-report-complete"
+      }
+    },
+    {
+      "id": "dialog-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The event investigation and dialog report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "html-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The event investigation and user-approved HTML report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "stopped",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "Required event evidence could not be obtained; report the blocker and do not manufacture an event-chain conclusion.",
+      "transitions": {}
+    }
+  ],
+  "terminal_states": [
+    "dialog-report-complete",
+    "html-report-complete",
+    "stopped"
+  ],
+  "completion_criteria": [
+    "The requested UTC time range and channel statuses are explicit.",
+    "Distinct event records remain individually traceable by Channel and RecordId.",
+    "The timeline separates confirmed, likely, contradicted, and not-observed relationships.",
+    "Conclusion, confidence, counter-evidence, and telemetry limitations are reported."
+  ],
+  "prohibited_actions": [
+    "Do not use Shell or direct event-log tools to bypass MCP.",
+    "Do not modify project source, adapters, workflows, MCP configuration, server configuration, or tool files during an investigation.",
+    "Do not create or run temporary analysis, repair, or scratch scripts during an investigation.",
+    "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",
+    "Do not interpret an Event ID match alone as malicious activity.",
+    "Do not merge different records solely because they share an Event ID.",
+    "Return dialog reports in chat only; do not create report files unless the user explicitly requests a file.",
+    "Do not create an HTML report without explicit user opt-in."
+  ]
+}

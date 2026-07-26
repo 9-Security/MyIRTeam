@@ -1,0 +1,259 @@
+{
+  "schema_version": "1.0",
+  "id": "offline-artifact-investigation",
+  "title": "Offline Windows artifact investigation",
+  "description": "Inventory and parse one allowlisted standalone or ZIP-member Windows artifact using verified, bounded analyzers without modifying the source.",
+  "target": {
+    "type": "offline_artifact_file_or_archive_member",
+    "required_input": [
+      "input_path_or_archive_path_and_member_path",
+      "artifact_type"
+    ],
+    "default_scope": null
+  },
+  "servers": [
+    "artifact-forensic"
+  ],
+  "response_contract": "evidence-envelope-v1",
+  "initial_state": "preflight",
+  "states": [
+    {
+      "id": "preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Verify analyzer versions, SHA-256 pins, allowlists, and safety limits.",
+      "tool": "artifact-forensic/get_artifact_forensic_info",
+      "arguments": {},
+      "outputs": ["analyzer_status", "evidence_roots", "limits"],
+      "transitions": {
+        "success": "source-decision",
+        "degraded": "source-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "source-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Choose the standalone-file path or the ZIP-member path supplied by the user; do not extract archives with Shell or guess a member name.",
+      "outputs": ["source_kind"],
+      "transitions": {
+        "standalone_file": "inventory",
+        "archive_member": "archive-inventory"
+      }
+    },
+    {
+      "id": "inventory",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Record bounded metadata and SHA-256 for the explicit artifact before parsing.",
+      "tool": "artifact-forensic/inventory_evidence_path",
+      "arguments": {
+        "recursive": false,
+        "include_sha256": true
+      },
+      "outputs": ["artifact_metadata", "artifact_digest", "inventory_limitations"],
+      "transitions": {
+        "success": "parse-artifact",
+        "degraded": "parse-artifact",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "archive-inventory",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Inventory the source ZIP, retain its SHA-256, verify that the requested member is exact, unique, and parse-eligible, and record per-artifact PRESENT/NOT_OBSERVED coverage with eligible and blocked counts.",
+      "tool": "artifact-forensic/inventory_archive_members",
+      "arguments": {
+        "include_sha256": true
+      },
+      "outputs": ["archive_metadata", "member_metadata", "archive_digest", "artifact_coverage", "archive_limitations"],
+      "transitions": {
+        "success": "parse-archive-member",
+        "degraded": "parse-archive-member",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "parse-archive-member",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Parse the exact ZIP member through an internal temporary copy using the verified EZ Tools backend selected by artifact_type. For Registry only, explicitly selected same-directory hive.LOG1/hive.LOG2 companions may be supplied; no other companion extraction is allowed.",
+      "tool": "artifact-forensic/parse_archive_member_with_eztools",
+      "arguments": {},
+      "outputs": ["parsed_records", "artifact_coverage", "archive_member_provenance", "parser_limitations"],
+      "transitions": {
+        "success": "targeted-enrichment",
+        "degraded": "targeted-enrichment",
+        "failed": "strict-review"
+      }
+    },
+    {
+      "id": "parse-artifact",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Parse the explicit artifact with the verified EZ Tools backend selected by artifact_type.",
+      "tool": "artifact-forensic/parse_windows_artifact_with_eztools",
+      "arguments": {},
+      "outputs": ["parsed_records", "parser_provenance", "parser_limitations"],
+      "transitions": {
+        "success": "targeted-enrichment",
+        "degraded": "targeted-enrichment",
+        "failed": "strict-review"
+      }
+    },
+    {
+      "id": "targeted-enrichment",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Choose enrichment by both source kind and artifact type. For EVTX, use the matching standalone or ZIP-member Hayabusa tool only if rule leads could change the assessment. For executable files, use matching binary inspection, capa, and allowlisted YARA tools only when relevant.",
+      "outputs": ["enrichment_decision", "evidence_gaps"],
+      "transitions": {
+        "standalone_evtx_rules_needed": "evtx-enrichment",
+        "archive_evtx_rules_needed": "archive-evtx-enrichment",
+        "standalone_static_capabilities_needed": "static-enrichment",
+        "archive_static_capabilities_needed": "archive-static-enrichment",
+        "not_needed": "strict-review"
+      }
+    },
+    {
+      "id": "evtx-enrichment",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Generate bounded Hayabusa timeline and rule-match leads for the same EVTX artifact.",
+      "tool": "artifact-forensic/analyze_evtx_with_hayabusa",
+      "arguments": {},
+      "outputs": ["timeline_leads", "hayabusa_limitations"],
+      "transitions": {
+        "success": "strict-review",
+        "degraded": "strict-review",
+        "failed": "strict-review"
+      }
+    },
+    {
+      "id": "archive-evtx-enrichment",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Generate bounded Hayabusa timeline and rule-match leads from the same exact EVTX ZIP member through a deleted private copy.",
+      "tool": "artifact-forensic/analyze_evtx_archive_member_with_hayabusa",
+      "arguments": {},
+      "outputs": ["timeline_leads", "archive_member_provenance", "hayabusa_limitations"],
+      "transitions": {
+        "success": "strict-review",
+        "degraded": "strict-review",
+        "failed": "strict-review"
+      }
+    },
+    {
+      "id": "static-enrichment",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Inspect and infer bounded static capabilities without executing the standalone artifact; scan only a reviewed allowlisted YARA ruleset when it can change the assessment.",
+      "tools": [
+        "artifact-forensic/inspect_binary_file",
+        "artifact-forensic/analyze_file_with_capa",
+        "artifact-forensic/scan_file_with_yara"
+      ],
+      "arguments": {},
+      "outputs": ["binary_observations", "static_capabilities", "rule_leads", "static_limitations"],
+      "transitions": {
+        "success": "strict-review",
+        "degraded": "strict-review",
+        "failed": "strict-review"
+      }
+    },
+    {
+      "id": "archive-static-enrichment",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Inspect and infer bounded static capabilities from the same exact ZIP member through deleted private copies; scan only a reviewed allowlisted YARA ruleset when it can change the assessment.",
+      "tools": [
+        "artifact-forensic/inspect_archive_member_binary",
+        "artifact-forensic/analyze_archive_member_with_capa",
+        "artifact-forensic/scan_archive_member_with_yara"
+      ],
+      "arguments": {},
+      "outputs": ["binary_observations", "static_capabilities", "rule_leads", "archive_member_provenance", "static_limitations"],
+      "transitions": {
+        "success": "strict-review",
+        "degraded": "strict-review",
+        "failed": "strict-review"
+      }
+    },
+    {
+      "id": "strict-review",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Correlate parsed facts, timestamps, coverage, tool limitations, and counter-evidence. Artifact rows and rule matches are not malicious verdicts.",
+      "outputs": ["findings", "contradictions", "confidence", "limitations"],
+      "transitions": {
+        "complete": "dialog-report"
+      }
+    },
+    {
+      "id": "dialog-report",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Return the dialog report in the current chat only. Report source digest, parser provenance, observed facts, leads, gaps, counter-evidence, assessment, and confidence. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
+      "outputs": ["dialog_report"],
+      "transitions": {
+        "complete": "html-opt-in"
+      }
+    },
+    {
+      "id": "html-opt-in",
+      "kind": "user_opt_in",
+      "owner": "user",
+      "description": "Ask whether to create a new HTML report from current-context MCP evidence.",
+      "transitions": {
+        "approved": "html-report-complete",
+        "declined": "dialog-report-complete"
+      }
+    },
+    {
+      "id": "dialog-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The offline artifact investigation and dialog report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "html-report-complete",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The investigation and user-approved HTML report are complete.",
+      "transitions": {}
+    },
+    {
+      "id": "stopped",
+      "kind": "terminal",
+      "owner": "calling_ai_agent",
+      "description": "The artifact or required analyzer could not be verified; report the blocker without inventing evidence.",
+      "transitions": {}
+    }
+  ],
+  "terminal_states": [
+    "dialog-report-complete",
+    "html-report-complete",
+    "stopped"
+  ],
+  "completion_criteria": [
+    "The explicit artifact or archive/member path, type, size, SHA-256, parser, and parser SHA-256 are recorded.",
+    "ZIP inventory and member analysis report explicit collection and parse coverage states.",
+    "ZIP members use ZIP-member enrichment tools, and Registry companions are restricted to the selected hive's same-directory .LOG1/.LOG2 files.",
+    "Parsed facts and any enrichment leads are bounded and separated from assessment.",
+    "Coverage gaps, counter-evidence, confidence, and limitations are reported."
+  ],
+  "prohibited_actions": [
+    "Do not execute, modify, delete, quarantine, or upload source artifacts.",
+    "Do not use arbitrary RECmd batch files or update parser maps during analysis.",
+    "Do not bypass evidence roots with Shell or direct forensic CLIs.",
+    "Do not use Shell or ad-hoc scripts to extract archive members.",
+    "Do not modify project source, adapters, workflows, MCP configuration, server configuration, or tool files during an investigation.",
+    "Do not create or run temporary analysis, repair, or scratch scripts during an investigation.",
+    "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",
+    "Return dialog reports in chat only; do not create report files unless the user explicitly requests a file.",
+    "Do not create an HTML report without explicit user opt-in."
+  ]
+}

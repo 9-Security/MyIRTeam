@@ -1,0 +1,34 @@
+name: source-tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  source-tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run source-only validation
+        shell: pwsh
+        run: |
+          python -B tests\static_validate.py
+          python -B tests\static_validate_adapters.py
+          python -B tests\test_core_distribution.py
+          python -B tests\test_evidence_envelope.py
+          python -B core-mcp\tests\test_core_helpers.py
+          python -B tests\test_mcp_helpers.py
+          python -B ir-collect-mcp\tests\test_ircollect_helpers.py
+          python -B ir-collect-mcp\tests\test_real_triage_fixture.py
+          python -B artifact-forensic-mcp\tests\test_artifact_helpers.py
+          python -B tests\test_portable_config.py
