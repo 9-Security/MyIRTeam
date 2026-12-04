@@ -33,6 +33,7 @@ MAX_FLAGGED_ROWS = 200
 DEFAULT_PAGE_LIMIT = 100
 MAX_PAGE_LIMIT = 500
 SNAPSHOT_CACHE_SIZE = 8
+MAX_CACHED_ROWS = 100000
 MAX_SNAPSHOT_ROWS = 50000
 SNAPSHOT_ID_RE = re.compile(r"^ars_[0-9a-f]{32}$")
 
@@ -69,7 +70,9 @@ PROJECTED_KEYS = (
 USER_OR_SHARED_DATA_RE = re.compile(
     r"\\(users|appdata|programdata|temp|perflogs|\$recycle\.bin|downloads)\\"
     r"|^[a-z]:\\(temp|tmp)\\"
-    r"|\\windows\\temp\\",
+    r"|\\windows\\temp\\"
+    # Unexpanded environment variables in launch strings.
+    r"|%(appdata|localappdata|temp|tmp|userprofile|programdata|public|allusersprofile)%",
     re.IGNORECASE,
 )
 SCRIPT_HOST_RE = re.compile(
@@ -80,9 +83,18 @@ SCRIPT_HOST_RE = re.compile(
 )
 SCRIPT_FILE_RE = re.compile(r"\.(ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|bat|cmd|scr)\b", re.IGNORECASE)
 ENCODED_OR_REMOTE_RE = re.compile(
-    r"\s-e(?:c|nc\w*|ncodedcommand)?\s|frombase64string|https?://|(?:^|[\s\"'])\\\\[a-z0-9._-]+\\",
+    r"frombase64string|https?://|(?:^|[\s\"'])\\\\[a-z0-9._-]+\\",
     re.IGNORECASE,
 )
+# PowerShell accepts '-' or '/' and any prefix of -EncodedCommand (-e, -en, -enc, ...) or -ec.
+SWITCH_TOKEN_RE = re.compile(r"(?:^|\s)[-/](e[a-z]*)(?=\s|$)", re.IGNORECASE)
+
+
+def has_encoded_command_switch(launch: str) -> bool:
+    return any(
+        token == "ec" or "encodedcommand".startswith(token)
+        for token in (match.lower() for match in SWITCH_TOKEN_RE.findall(launch))
+    )
 
 FLAG_DESCRIPTIONS = {
     "image_file_not_found": "Autoruns reports the image file as not found.",
@@ -178,7 +190,7 @@ def row_flags(row: dict[str, Any]) -> list[str]:
         flags.append("script_host_launcher")
     if SCRIPT_FILE_RE.search(launch) or SCRIPT_FILE_RE.search(image):
         flags.append("script_file_target")
-    if ENCODED_OR_REMOTE_RE.search(" " + launch + " "):
+    if ENCODED_OR_REMOTE_RE.search(launch) or has_encoded_command_switch(launch):
         flags.append("encoded_or_remote_reference")
     if str(row.get("enabled") or "").strip().lower() == "disabled":
         flags.append("disabled")
@@ -236,9 +248,14 @@ def build_summary(
         "export_schema": AUTORUNS_SUMMARY_SCHEMA,
         "collected_at_utc": collected_at_utc,
         "autoruns_snapshot_id": snapshot_id,
+        "summary_available": True,
         "category_selector": category_selector,
-        "raw_output_sha256": hashlib.sha256(raw_bytes).hexdigest(),
-        "raw_output_bytes": len(raw_bytes),
+        "output_text_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+        "output_text_bytes": len(raw_bytes),
+        "output_text_sha256_basis": (
+            "SHA-256 of the decoded Autorunsc text encoded as UTF-8. Autorunsc writes "
+            "UTF-16LE, so this is not the hash of its original byte stream."
+        ),
         "columns": parsed["columns"],
         "row_count": len(rows),
         "counts_by_category": dict(sorted(counts_by_category.items())),
@@ -288,7 +305,7 @@ def build_page(
         "collected_at_utc": snapshot["collected_at_utc"],
         "autoruns_snapshot_id": snapshot["snapshot_id"],
         "category_selector": snapshot["category_selector"],
-        "raw_output_sha256": snapshot["raw_output_sha256"],
+        "output_text_sha256": snapshot["output_text_sha256"],
         "filter": {"category": category, "flagged_only": flagged_only},
         "total_rows": len(rows),
         "total_matching": len(matching),
@@ -307,8 +324,9 @@ def build_page(
 class AutorunsSnapshotStore:
     """Bounded in-memory LRU of parsed Autoruns snapshots for one server process."""
 
-    def __init__(self, capacity: int = SNAPSHOT_CACHE_SIZE) -> None:
+    def __init__(self, capacity: int = SNAPSHOT_CACHE_SIZE, max_rows: int = MAX_CACHED_ROWS) -> None:
         self.capacity = capacity
+        self.max_rows = max_rows
         self._items: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._lock = threading.Lock()
 
@@ -316,8 +334,15 @@ class AutorunsSnapshotStore:
         with self._lock:
             self._items[snapshot["snapshot_id"]] = snapshot
             self._items.move_to_end(snapshot["snapshot_id"])
-            while len(self._items) > self.capacity:
+            # Evict least recently used snapshots by count and by total parsed rows,
+            # always keeping the newest one.
+            while len(self._items) > 1 and (
+                len(self._items) > self.capacity or self._total_rows() > self.max_rows
+            ):
                 self._items.popitem(last=False)
+
+    def _total_rows(self) -> int:
+        return sum(len(item["parsed"]["rows"]) for item in self._items.values())
 
     def get(self, snapshot_id: str) -> dict[str, Any] | None:
         with self._lock:

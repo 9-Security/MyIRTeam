@@ -100,7 +100,7 @@ preflight
 適用：詢問 live Windows 主機是否中毒、是否有可疑持久化。
 
 1. `get_forensic_context` 建立主機、權限、時區及工具基準。
-2. `collect_autoruns(category="*", view="summary")` 建立持久化基準摘要（計數、事實屬性 flags、最多 200 筆 flagged rows、`autoruns_snapshot_id`）。摘要無表頭時改用 `view="full"`，full 截斷時按官方 Category selector 分段重取。
+2. `collect_autoruns(category="*", view="summary")` 建立持久化基準摘要（計數、事實屬性 flags、最多 200 筆 flagged rows、`autoruns_snapshot_id`）。摘要回報 `summary_available=false`（無表頭）時改用 `view="full"`，full 截斷時按官方 Category selector 分段重取。
 3. 以 `read_autoruns_snapshot` 對同一 snapshot 分頁，補齊截斷的 flagged rows 及判讀所需 Category 的其他列；不得為分頁重新採集。
 4. AI 只依啟動位置、方式、檔案存在性與實際欄位產生 review items，不在此階段宣告惡意。Flags 不是判定，未被 flag 的列也不代表已排除；報告需列出各 Category 逐列覆核數與總列數。
 5. 對 review items 才使用批次簽章、定向程序、必要網路與 DLL；需要時交叉查 Service、Task、WMI、Defender、帳號或網路背景。

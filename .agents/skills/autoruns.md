@@ -17,10 +17,10 @@ description: 以 Autoruns 摘要與同一 snapshot 的分頁建立持久化基�
 
 ## 蒐集順序
 
-1. 先調用 `collect_autoruns(category="*", view="summary")`，記錄 `autoruns_snapshot_id`、`row_count`、`counts_by_category` 與 `raw_output_sha256`。
+1. 先調用 `collect_autoruns(category="*", view="summary")`，記錄 `autoruns_snapshot_id`、`row_count`、`counts_by_category` 與 `output_text_sha256`。
 2. 以 `read_autoruns_snapshot` 對同一 snapshot 分頁：`flagged_rows_truncated=true` 時取完 flagged rows；初步判讀需要的 Category（Logon、Scheduled Tasks、Services、WMI 等）逐頁讀取未被 flag 的列。不得為分頁重新採集。
 3. 摘要可用且分頁完成時，設定 `BASELINE_COMPLETE`；並記錄各 Category 逐列覆核數與總列數。
-4. 摘要無法辨識表頭時，改用 `view="full"`；若 full 輸出遭截斷或無法確認完整性，改用官方 Category selector 分段重取，不讀取內部 output file：
+4. 摘要回報 `summary_available=false`（無法辨識表頭）時，改用 `view="full"`；若 full 輸出遭截斷或無法確認完整性，改用官方 Category selector 分段重取，不讀取內部 output file：
    - `b` Boot execute
    - `c` Codecs
    - `d` AppInit DLLs
@@ -65,7 +65,7 @@ description: 以 Autoruns 摘要與同一 snapshot 的分頁建立持久化基�
 - `baseline_scope`：全量或已取得的 Category
 - `baseline_complete`：true/false
 - `collection_time`：MCP 回傳或目前對話可確認的時間
-- `autoruns_snapshot_id` 與 `raw_output_sha256`
+- `autoruns_snapshot_id` 與 `output_text_sha256`
 - `row_count`：snapshot 總列數
 - `reviewed_row_count`：各 Category 逐列覆核的列數
 - `review_items`：需要補證的 Entry、Category、Image Path／Launch String 與理由

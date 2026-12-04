@@ -533,7 +533,7 @@ def collect_autoruns(
     view='full' returns the raw tab-delimited Autorunsc output (historical
     behaviour). view='summary' returns a bounded summary instead: row and
     per-category counts, factual attribute flags (not verdicts), up to 200
-    flagged rows, the SHA-256 of the raw output, and an autoruns_snapshot_id.
+    flagged rows, the SHA-256 of the decoded output text, and an autoruns_snapshot_id.
     Page any rows of that same snapshot with read_autoruns_snapshot; do not
     re-collect to page. Investigation workflows use view='summary'.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
@@ -568,9 +568,17 @@ def collect_autoruns(
         collected_at_utc=collected_at,
     )
     if not parsed["columns"]:
-        summary["error"] = (
-            "Autoruns output had no recognizable header; the summary is unavailable. "
-            "Re-run collect_autoruns with view='full'."
+        # DEGRADED, not FAILED: the collection ran, only the summary view is
+        # unavailable, and the workflow falls back to view='full'.
+        snapshot_id = None
+        summary["autoruns_snapshot_id"] = None
+        summary["drilldown"] = None
+        summary["summary_available"] = False
+        summary["fallback"] = {"tool": "local-forensic/collect_autoruns", "view": "full"}
+        summary["status"] = "DEGRADED"
+        summary["message"] = (
+            "Autoruns output had no recognizable header; the summary is unavailable and no "
+            "snapshot was stored. Re-run collect_autoruns with view='full'."
         )
     else:
         AUTORUNS_SNAPSHOTS.put(
@@ -578,7 +586,7 @@ def collect_autoruns(
                 "snapshot_id": snapshot_id,
                 "collected_at_utc": collected_at,
                 "category_selector": selector,
-                "raw_output_sha256": summary["raw_output_sha256"],
+                "output_text_sha256": summary["output_text_sha256"],
                 "parsed": parsed,
             }
         )

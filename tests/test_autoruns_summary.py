@@ -80,6 +80,22 @@ def test_parser() -> str:
     assert quoted["quoted_fields"] is True
     assert quoted["rows"][1]["launch_string"] == by_entry["Updater"]["launch_string"]
 
+    def flags(launch: str, image: str = "C:\\Windows\\x.exe") -> list[str]:
+        return autoruns.row_flags({"launch_string": launch, "image_path": image, "company": "X"})
+
+    for launch in (
+        "powershell.exe -e SQBFAFgA",
+        "powershell.exe -en SQBFAFgA",
+        "powershell.exe /enc SQBFAFgA",
+        "pwsh -EncodedCommand SQBFAFgA",
+        "powershell -ec SQBFAFgA",
+    ):
+        assert "encoded_or_remote_reference" in flags(launch), launch
+    for launch in ("reg.exe -EnableLUA 1", "app.exe -ExecutionPolicy Bypass", "xcopy -exclude a"):
+        assert "encoded_or_remote_reference" not in flags(launch), launch
+    assert "user_or_shared_data_path" in flags("%APPDATA%\\upd\\upd.exe", image="File not found: x")
+    assert "user_or_shared_data_path" in flags('"%LocalAppData%\\a.exe" /min')
+
     missing = autoruns.parse_autoruns_tsv("no header here\n")
     assert missing["columns"] == [] and missing["parse_errors"]
     return raw
@@ -98,7 +114,7 @@ def test_summary_and_pages(raw: str) -> None:
     )
     assert summary["row_count"] == 7
     assert summary["counts_by_category"]["Services"] == 2
-    assert summary["raw_output_sha256"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    assert summary["output_text_sha256"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
     # disabled is counted but does not make a row "flagged".
     assert summary["flag_counts"]["disabled"] == 1
     assert summary["flagged_row_count"] == 5
@@ -111,7 +127,7 @@ def test_summary_and_pages(raw: str) -> None:
         "snapshot_id": snapshot_id,
         "collected_at_utc": "2026-01-01T00:00:00+00:00",
         "category_selector": "*",
-        "raw_output_sha256": summary["raw_output_sha256"],
+        "output_text_sha256": summary["output_text_sha256"],
         "parsed": parsed,
     }
     page = autoruns.build_page(snapshot, offset=0, limit=1, category="services")
@@ -128,6 +144,15 @@ def test_summary_and_pages(raw: str) -> None:
     for item in ids:
         store.put({**snapshot, "snapshot_id": item})
     assert store.get(ids[0]) is None and store.get(ids[2]) is not None
+
+    # The cache is also bounded by total parsed rows (7 per fixture snapshot).
+    small = autoruns.AutorunsSnapshotStore(capacity=8, max_rows=10)
+    first, second = autoruns.new_snapshot_id(), autoruns.new_snapshot_id()
+    small.put({**snapshot, "snapshot_id": first})
+    small.put({**snapshot, "snapshot_id": second})
+    assert small.get(first) is None and small.get(second) is not None
+    assert summary["summary_available"] is True
+    assert "UTF-8" in summary["output_text_sha256_basis"]
 
 
 def test_server_tools(raw: str) -> None:
@@ -172,7 +197,11 @@ def test_server_tools(raw: str) -> None:
 
         module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: "unexpected text"
         headerless = module.collect_autoruns("*", view="summary")
-        assert headerless["status"] == "FAILED" and "view='full'" in headerless["data"]["error"]
+        assert headerless["status"] == "DEGRADED", "collection ran; only the summary view is unavailable"
+        assert headerless["data"]["summary_available"] is False
+        assert headerless["data"]["fallback"]["view"] == "full"
+        assert headerless["data"]["autoruns_snapshot_id"] is None and headerless["data"]["drilldown"] is None
+        assert not headerless["snapshot_id"].startswith("ars_"), "no Autoruns snapshot is advertised"
     finally:
         module.run_sysinternals_tool = original
 

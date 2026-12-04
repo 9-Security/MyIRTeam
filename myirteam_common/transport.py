@@ -41,7 +41,8 @@ def to_tool_result(response: Any) -> Any:
         from mcp.types import CallToolResult, TextContent
     except ImportError:
         return response
-    text = json.dumps(response, ensure_ascii=False, indent=2, default=str)
+    # Compact JSON: the same object is also sent as structuredContent.
+    text = json.dumps(response, ensure_ascii=False, separators=(",", ":"), default=str)
     # Round-trip through JSON so structuredContent holds only JSON-native values
     # and is byte-for-byte what the ledger digest describes.
     structured = json.loads(json.dumps(response, ensure_ascii=False, default=str))
