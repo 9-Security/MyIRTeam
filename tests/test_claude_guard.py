@@ -100,6 +100,18 @@ def test_settings_wiring() -> None:
     assert hooks["UserPromptSubmit"][0]["hooks"][0]["command"].endswith("|| exit 0")
     assert not hooks["PreToolUse"][0]["hooks"][0]["command"].endswith("|| exit 0")
     assert "mcp__ir-collect__collect_triage_package" in settings["permissions"]["ask"]
+    # The guard, its configuration, its state, and the ledger are never editable
+    # through Claude Code file tools, in or outside investigation mode.
+    deny = settings["permissions"]["deny"]
+    for target in (
+        "./cases/ledger/**",
+        "./.claude/hooks/**",
+        "./.claude/settings.json",
+        "./.claude/settings.local.json",
+        "./.claude/state/**",
+    ):
+        for tool in ("Edit", "Write"):
+            assert f"{tool}({target})" in deny, (tool, target)
 
 
 def test_inactive_session_is_unrestricted(project: Path) -> None:

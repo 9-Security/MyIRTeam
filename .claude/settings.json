@@ -6,7 +6,15 @@
     ],
     "deny": [
       "Edit(./cases/ledger/**)",
-      "Write(./cases/ledger/**)"
+      "Write(./cases/ledger/**)",
+      "Edit(./.claude/hooks/**)",
+      "Write(./.claude/hooks/**)",
+      "Edit(./.claude/settings.json)",
+      "Write(./.claude/settings.json)",
+      "Edit(./.claude/settings.local.json)",
+      "Write(./.claude/settings.local.json)",
+      "Edit(./.claude/state/**)",
+      "Write(./.claude/state/**)"
     ]
   },
   "hooks": {
