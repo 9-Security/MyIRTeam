@@ -56,7 +56,11 @@ def inventory_evidence_path_impl(
     if source.is_file():
         candidates = [source]
     elif not recursive:
-        for item in source.iterdir():
+        try:
+            entries = list(source.iterdir())
+        except OSError as exc:
+            return {"error": f"could not list evidence folder: {exc}"}
+        for item in entries:
             try:
                 is_junction = getattr(item, "is_junction", lambda: False)()
                 if item.is_symlink() or is_junction:
@@ -73,7 +77,13 @@ def inventory_evidence_path_impl(
                 skipped_unreadable += 1
                 continue
     else:
-        for current, directory_names, file_names in os.walk(source, followlinks=False):
+        def count_walk_error(_error: OSError) -> None:
+            nonlocal skipped_unreadable
+            skipped_unreadable += 1
+
+        for current, directory_names, file_names in os.walk(
+            source, followlinks=False, onerror=count_walk_error
+        ):
             current_path = Path(current)
             if not is_under_roots(current_path, cfg.evidence_roots):
                 skipped_outside += 1
@@ -168,8 +178,14 @@ def inventory_evidence_path_impl(
         warnings.append(f"SHA-256 could not be computed for {hash_errors} readable files.")
     evidence_digest = None
     if source.is_file() and include_sha256:
-        # Reuse the digest already computed for the single record when available.
+        # Reuse the record digest; a single file over the inventory hash budget is
+        # still hashed for provenance (as before). A read failure leaves it None.
         evidence_digest = records[0]["sha256"] if records else None
+        if evidence_digest is None:
+            try:
+                evidence_digest = sha256_file(source)
+            except OSError:
+                evidence_digest = None
     return {
         "schema_version": "1.0",
         "status": "DEGRADED" if warnings else "SUCCESS",

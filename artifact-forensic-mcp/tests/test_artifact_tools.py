@@ -687,6 +687,13 @@ def check_manifest_and_inventory(m: types.ModuleType, root: Path) -> None:
         inventory_module.MAX_INVENTORY_HASH_BYTES = original_budget
     assert [row["sha256"] for row in budget_inventory["files"]] == [sha(b"a"), None]
     assert any("safety budget" in w for w in budget_inventory["warnings"])
+    inventory_module.MAX_INVENTORY_HASH_BYTES = 0
+    try:
+        large_single = m.inventory_evidence_path_impl(cfg, str(good), True, True, 10)
+    finally:
+        inventory_module.MAX_INVENTORY_HASH_BYTES = original_budget
+    assert large_single["files"][0]["sha256"] is None
+    assert large_single["provenance"]["evidence_digest"] == sha(b"a"), "provenance keeps the source digest"
 
     original_hash = inventory_module.sha256_file
 
@@ -720,6 +727,34 @@ def check_manifest_and_inventory(m: types.ModuleType, root: Path) -> None:
     assert gaps["returned_file_count"] == 1 and gaps["skipped_unreadable_count"] >= 1, gaps
     assert gaps["status"] == "DEGRADED" and gaps["truncated"] is False
     assert any("inventory is incomplete" in w for w in gaps["warnings"])
+
+    # Directory listing failures: counted while walking, an error for a flat listing.
+    original_walk, original_iterdir = os.walk, Path.iterdir
+
+    def failing_walk(top, *args, **kwargs):
+        onerror = kwargs.get("onerror")
+        for current, directories, names in original_walk(top, *args, **kwargs):
+            if Path(current).name == "sub":
+                if onerror:
+                    onerror(PermissionError(f"denied: {current}"))
+                continue
+            yield current, directories, names
+
+    def failing_iterdir(self):
+        raise PermissionError(f"denied: {self}")
+
+    inventory_module.os.walk = failing_walk
+    try:
+        walked = m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 10)
+    finally:
+        inventory_module.os.walk = original_walk
+    assert walked["status"] == "DEGRADED" and walked["skipped_unreadable_count"] == 1, walked
+    Path.iterdir = failing_iterdir  # type: ignore[method-assign]
+    try:
+        unlistable = m.inventory_evidence_path_impl(cfg, str(evidence), False, True, 10)
+    finally:
+        Path.iterdir = original_iterdir  # type: ignore[method-assign]
+    assert "could not list evidence folder" in unlistable["error"]
 
     if hasattr(os, "symlink"):
         link = evidence / "link.bin"
