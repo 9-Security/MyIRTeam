@@ -10,6 +10,7 @@ from .verify import parse_anchor, verify_ledger_file
 
 
 DEFAULT_PROGRAM = "python -m mcp_evidence_ledger"
+CONSOLE_PROGRAM = "mcp-ledger"
 
 
 def usage(program: str = DEFAULT_PROGRAM) -> str:
@@ -50,3 +51,8 @@ def main(argv: list[str], program: str = DEFAULT_PROGRAM) -> int:
         if result["status"] != "VALID":
             exit_code = 1
     return exit_code
+
+
+def entry_point() -> int:
+    """Console script ``mcp-ledger``."""
+    return main(sys.argv[1:], program=CONSOLE_PROGRAM)

@@ -9,8 +9,8 @@ head before its own record); kept outside the host, it also detects a ledger
 rewritten with recomputed hashes.
 
 This package is self-contained: it imports only the Python standard library
-and its own modules (relative imports), so it can be moved into a standalone
-distribution unchanged. Response formats and transports are plugged in through
+and its own modules (relative imports). The record format and the anchor
+semantics are specified in SPEC.md. Response formats and transports are plugged in through
 ``ResponseAdapter``, ``before_call``, and ``wrap_result``.
 
 Known limits: any process that can write a ledger file can rewrite it with a
@@ -20,6 +20,8 @@ operating-system permissions.
 """
 
 from __future__ import annotations
+
+__version__ = "0.1.0"
 
 from .adapters import PlainResponseAdapter, ResponseAdapter, infer_status
 from .canonical import (
@@ -39,6 +41,7 @@ from .ledger import Ledger
 from .verify import find_ledger_record, parse_anchor, verify_ledger_file
 
 __all__ = [
+    "__version__",
     "GENESIS_PREV_HASH",
     "LEDGER_SCHEMA_VERSION",
     "MAX_ARGUMENT_ITEMS",

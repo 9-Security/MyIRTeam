@@ -160,6 +160,9 @@ IR_Collect の**オフライン解析エンジン**を独立した MCP サーバ
   `python -m myirteam_common.ledger verify <file> --anchor <seq>:<prev_record_hash>` で
   検証すれば、ハッシュを再計算して台帳全体を書き換えた場合でも検出できます。基本の検証：
   `python -m myirteam_common.ledger verify <file>`。
+  台帳のコアは標準ライブラリのみに依存する独立パッケージ
+  [`packages/mcp-evidence-ledger`](packages/mcp-evidence-ledger/README.md)
+  （形式は [SPEC.md](packages/mcp-evidence-ledger/SPEC.md)）で、他の MCP サーバーでも利用できます。
 - **ライブ収集の 3 つのゲート**：デプロイ時のフラグ → `acknowledge_live_response` → MCP
   elicitation による人の確認（オペレーターは応答と台帳に記録）。
 - **Claude Code の調査モード**：[`.claude/settings.json`](.claude/settings.json) のフックが、

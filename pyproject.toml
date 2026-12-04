@@ -41,7 +41,7 @@ addopts = "-p no:cacheprovider"
 [tool.coverage.run]
 # Test scripts run in subprocesses (tests/suite/test_scripts.py); with
 # MYIRTEAM_COVERAGE=1 each writes a parallel data file under the project root.
-source = ["myirteam_common", "core-mcp", "mcp-server", "ir-collect-mcp", "artifact-forensic-mcp"]
+source = ["myirteam_common", "packages/mcp-evidence-ledger/src", "core-mcp", "mcp-server", "ir-collect-mcp", "artifact-forensic-mcp"]
 omit = ["*/tests/*"]
 parallel = true
 
@@ -73,13 +73,14 @@ ignore = ["E501"]
 python_version = "3.11"
 files = [
     "myirteam_common",
+    "packages/mcp-evidence-ledger/src/mcp_evidence_ledger",
     "portable_setup.py",
     "portable_mcp.py",
     "artifact-forensic-mcp/artifact_forensic",
     "ir-collect-mcp/ir_collect",
     "mcp-server/local_forensic",
 ]
-mypy_path = "artifact-forensic-mcp:ir-collect-mcp:mcp-server"
+mypy_path = "artifact-forensic-mcp:ir-collect-mcp:mcp-server:packages/mcp-evidence-ledger/src"
 ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true

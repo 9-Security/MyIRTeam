@@ -42,6 +42,7 @@ SOURCE_SCRIPTS = (
     "tests/test_portable_config.py",
     "tests/test_evidence_ledger.py",
     "tests/test_mcp_evidence_ledger.py",
+    "packages/mcp-evidence-ledger/tests/test_ledger.py",
     "tests/test_claude_guard.py",
     "tests/test_autoruns_summary.py",
 )
@@ -67,7 +68,7 @@ def script_command(script: str) -> list[str]:
 
 def discovered_scripts() -> set[str]:
     found: set[str] = set()
-    for pattern in ("tests/test_*.py", "*/tests/test_*.py"):
+    for pattern in ("tests/test_*.py", "*/tests/test_*.py", "packages/*/tests/test_*.py"):
         found.update(path.relative_to(ROOT).as_posix() for path in ROOT.glob(pattern))
     found.update({"tests/static_validate.py", "tests/static_validate_adapters.py"})
     return found

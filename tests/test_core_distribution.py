@@ -56,7 +56,7 @@ def main() -> None:
             copy_file(relative, distribution_root)
         shutil.copytree(ROOT / "workflows", distribution_root / "workflows")
         for package in (
-            "myirteam_common/mcp_evidence_ledger",
+            "packages/mcp-evidence-ledger",
             "artifact-forensic-mcp/artifact_forensic",
             "ir-collect-mcp/ir_collect",
             "mcp-server/local_forensic",

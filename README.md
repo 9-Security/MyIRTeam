@@ -164,7 +164,9 @@ agent runtime can consume. Seven tools: six read-only analysis tools
   record `seq` and `prev_record_hash` in a ticket or SIEM, then verify with
   `python -m myirteam_common.ledger verify <file> --anchor <seq>:<prev_record_hash>`.
   This detects a ledger that was rewritten even with recomputed hashes. Basic check:
-  `python -m myirteam_common.ledger verify <file>`.
+  `python -m myirteam_common.ledger verify <file>`. The ledger core is a standalone,
+  stdlib-only package, [`packages/mcp-evidence-ledger`](packages/mcp-evidence-ledger/README.md)
+  (format: [SPEC.md](packages/mcp-evidence-ledger/SPEC.md)), usable by other MCP servers.
 - **Three gates for live collection**: deployment flag → `acknowledge_live_response` →
   MCP elicitation confirmation by a person (operator recorded in the response and the
   ledger).

@@ -184,7 +184,7 @@ Hash chain 只能偵測「無法重算整條鏈」的修改；任何能寫入 le
 
 殘餘風險：Claude Code 的 deny 規則與 hooks 只約束 agent 的檔案工具，不是對抗惡意程序的安全邊界；Shell 仍可在調查模式外修改檔案。正式分析主機應以作業系統權限讓 `cases/ledger/` 只允許 MCP server 執行帳號寫入，並將 `.claude/` 設為唯讀。
 
-Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中。
+Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中。格式與驗證規則由獨立套件 [`packages/mcp-evidence-ledger`](packages/mcp-evidence-ledger/SPEC.md) 定義，MyIRTeam 只提供 Evidence Envelope adapter（`myirteam_common/ledger.py`）。
 
 ### MCP 原生入口與輸出
 

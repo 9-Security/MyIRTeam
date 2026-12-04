@@ -1,8 +1,9 @@
 """MyIRTeam wiring for the hash-chained evidence ledger.
 
-The generic ledger lives in ``myirteam_common.mcp_evidence_ledger`` (standard
-library only, no MyIRTeam imports) so it can be published on its own. This
-module adds what is specific to MyIRTeam:
+The generic ledger is the ``mcp_evidence_ledger`` package maintained in
+``packages/mcp-evidence-ledger`` (standard library only, no MyIRTeam imports;
+see its SPEC.md). ``myirteam_common`` puts that in-repository copy on
+``sys.path``. This module adds what is specific to MyIRTeam:
 
 - ``EnvelopeAdapter``: Evidence Envelopes carry ``provenance.ledger_ref`` and
   gain a ``LEDGER_WRITE_FAILED`` limitation when a record cannot be written.
@@ -33,7 +34,7 @@ import sys
 from typing import Any, Callable
 
 from myirteam_common.evidence import is_disabled_legacy_request, legacy_disabled_envelope
-from myirteam_common.mcp_evidence_ledger import (
+from mcp_evidence_ledger import (
     GENESIS_PREV_HASH,
     LEDGER_SCHEMA_VERSION,
     MAX_ARGUMENT_ITEMS,
@@ -50,8 +51,8 @@ from myirteam_common.mcp_evidence_ledger import (
     utc_now,
     verify_ledger_file,
 )
-from myirteam_common.mcp_evidence_ledger import audited as _core_audited
-from myirteam_common.mcp_evidence_ledger.cli import main as _cli_main
+from mcp_evidence_ledger import audited as _core_audited
+from mcp_evidence_ledger.cli import main as _cli_main
 from myirteam_common.transport import is_evidence_envelope, to_tool_result
 
 

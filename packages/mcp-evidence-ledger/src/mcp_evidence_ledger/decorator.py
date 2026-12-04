@@ -49,7 +49,8 @@ def audited(
     - ``wrap_result(response)`` converts the sealed response for the transport
       (for example into an MCP ``CallToolResult``). The ledger digest covers
       the response before wrapping.
-    - An exception raised by the tool is recorded and re-raised.
+    - An exception raised by the tool or by ``before_call`` is recorded and
+      re-raised.
 
     Apply it below the framework's tool decorator so the framework registers
     the audited wrapper. ``functools.wraps`` keeps the original signature and
@@ -65,7 +66,18 @@ def audited(
         def refuse(arguments: dict[str, Any], started: str) -> tuple[bool, Any]:
             if before_call is None:
                 return False, None
-            refusal = before_call(ledger, tool_name, arguments)
+            try:
+                refusal = before_call(ledger, tool_name, arguments)
+            except Exception as exc:
+                # A failing policy hook is recorded like a failing tool.
+                ledger.record_exception(
+                    tool=tool_name,
+                    arguments=arguments,
+                    started_at_utc=started,
+                    duration_ms=0,
+                    exc=exc,
+                )
+                raise
             if refusal is None:
                 return False, None
             return True, wrap(

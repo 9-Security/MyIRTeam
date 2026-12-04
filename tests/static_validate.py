@@ -13,7 +13,8 @@ MCP_SERVER = ROOT / "mcp-server" / "autoruns_mcp.py"
 IR_MCP_SERVER = ROOT / "ir-collect-mcp" / "server.py"
 CORE_MCP_SERVER = ROOT / "core-mcp" / "server.py"
 ARTIFACT_MCP_SERVER = ROOT / "artifact-forensic-mcp" / "server.py"
-LEDGER_CORE_DIR = ROOT / "myirteam_common" / "mcp_evidence_ledger"
+LEDGER_PACKAGE_DIR = ROOT / "packages" / "mcp-evidence-ledger"
+LEDGER_CORE_DIR = LEDGER_PACKAGE_DIR / "src" / "mcp_evidence_ledger"
 AGENT_MANIFEST = ROOT / "agent-manifest.json"
 GENERIC_MCP_CONFIG = ROOT / "mcp-config.example.json"
 EXTERNAL_TOOL_MANIFEST = ROOT / "External Tools" / "external_tools_manifest.json"
@@ -74,7 +75,9 @@ def standalone_import_violations(package_dir: Path) -> list[str]:
 
     Allowed: the Python standard library and relative imports within the
     package. Anything else (MyIRTeam modules, the MCP SDK, third-party
-    packages) is reported as "<file>:<line>: <module>".
+    packages) is reported as "<file>:<line>: <module>". Dynamic imports
+    (``importlib.import_module`` / ``__import__``) are checked too: a constant
+    absolute name must be stdlib, and a non-constant name is always reported.
     """
     stdlib = set(sys.stdlib_module_names) | {"__future__"}
     violations: list[str] = []
@@ -85,6 +88,17 @@ def standalone_import_violations(package_dir: Path) -> list[str]:
                 modules = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.level == 0:
                 modules = [node.module or ""]
+            elif isinstance(node, ast.Call) and (
+                (isinstance(node.func, ast.Name) and node.func.id in {"__import__", "import_module"})
+                or (isinstance(node.func, ast.Attribute) and node.func.attr == "import_module")
+            ):
+                target = node.args[0] if node.args else None
+                if not (isinstance(target, ast.Constant) and isinstance(target.value, str)):
+                    violations.append(f"{source_path.name}:{node.lineno}: <dynamic import>")
+                    continue
+                if target.value.startswith("."):
+                    continue
+                modules = [target.value]
             else:
                 continue
             for module in modules:
@@ -362,11 +376,11 @@ def main() -> int:
     )
 
     if not LEDGER_CORE_DIR.is_dir():
-        fail("Missing the standalone ledger core myirteam_common/mcp_evidence_ledger.")
+        fail("Missing the standalone ledger package packages/mcp-evidence-ledger/src/mcp_evidence_ledger.")
     core_violations = standalone_import_violations(LEDGER_CORE_DIR)
     if core_violations:
         fail(
-            "myirteam_common/mcp_evidence_ledger must import only the standard library "
+            "mcp_evidence_ledger must import only the standard library "
             f"and its own modules (relative imports): {core_violations}"
         )
 
