@@ -56,9 +56,16 @@ ignore = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["myirteam_common", "portable_setup.py", "portable_mcp.py"]
+files = ["myirteam_common", "portable_setup.py", "portable_mcp.py", "artifact-forensic-mcp/artifact_forensic"]
+mypy_path = "artifact-forensic-mcp"
 ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 no_implicit_optional = true
 check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+# `x = d.get(k) if isinstance(d.get(k), dict) else {}` is not narrowed by mypy.
+# Code moved verbatim from server.py; tighten when these modules are next edited.
+module = ["artifact_forensic.shaping", "artifact_forensic.archive"]
+disable_error_code = ["union-attr"]

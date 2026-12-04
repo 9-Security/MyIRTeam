@@ -732,6 +732,7 @@ def main() -> int:
     prohibited = [
         ROOT / "mcp-server" / "__pycache__",
         ROOT / "artifact-forensic-mcp" / "__pycache__",
+        ROOT / "artifact-forensic-mcp" / "artifact_forensic" / "__pycache__",
     ]
     existing = [str(path) for path in prohibited if path.exists()]
     if existing:
@@ -741,6 +742,22 @@ def main() -> int:
     compile(IR_MCP_SERVER.read_text(encoding="utf-8"), str(IR_MCP_SERVER), "exec")
     compile(CORE_MCP_SERVER.read_text(encoding="utf-8"), str(CORE_MCP_SERVER), "exec")
     compile(ARTIFACT_MCP_SERVER.read_text(encoding="utf-8"), str(ARTIFACT_MCP_SERVER), "exec")
+    artifact_package = ARTIFACT_MCP_SERVER.parent / "artifact_forensic"
+    artifact_modules = sorted(artifact_package.glob("*.py"))
+    if not (artifact_package / "__init__.py").is_file() or len(artifact_modules) < 2:
+        fail("artifact-forensic implementation package artifact_forensic/ is missing.")
+    for module_path in artifact_modules:
+        compile(module_path.read_text(encoding="utf-8"), str(module_path), "exec")
+    imported_modules = {
+        node.module.split(".", 1)[1]
+        for node in ast.walk(ast.parse(ARTIFACT_MCP_SERVER.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ImportFrom)
+        and node.module
+        and node.module.startswith("artifact_forensic.")
+    }
+    shipped_modules = {path.stem for path in artifact_modules} - {"__init__"}
+    if not imported_modules <= shipped_modules:
+        fail(f"server.py imports missing artifact_forensic modules: {sorted(imported_modules - shipped_modules)}")
     compile(PORTABLE_LAUNCHER.read_text(encoding="utf-8"), str(PORTABLE_LAUNCHER), "exec")
     compile(PORTABLE_SETUP.read_text(encoding="utf-8"), str(PORTABLE_SETUP), "exec")
 

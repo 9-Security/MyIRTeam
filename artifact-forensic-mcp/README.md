@@ -40,9 +40,27 @@ YARA_RULE_ROOTS=yara-rules
 
 `ARTIFACT_EVIDENCE_ROOTS` 與 `YARA_RULE_ROOTS` 可用作業系統 path separator 設定多個根目錄。未設定對應 allowlist 時分析一律拒絕。另可用 `ARTIFACT_WORK_DIR`、`HAYABUSA_TIMEOUT`、`STATIC_ANALYSIS_TIMEOUT`、`ARTIFACT_MAX_FILE_BYTES`、`ARTIFACT_MAX_ARCHIVE_BYTES` 與 `ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES` 控制暫存、逾時與檔案上限；每次執行的 member 副本與衍生輸出會在回傳前刪除。
 
-目前 pinned `yr.exe` 版本是 YARA-X 1.19.0。若日後更新，請從 [VirusTotal/yara-x releases](https://github.com/VirusTotal/yara-x/releases) 下載 Windows x64 ZIP，同步更新 external tool manifest 與 MCP 設定中的版本／雜湊。傳統 YARA 可透過 `YARA_EXE` 與 `YARA_EXPECTED_SHA256` 選用為 fallback；未 pin 雜湊的 backend 不會被選用。
+目前 pinned `yr.exe` 版本是 YARA-X 1.19.0。若日後更新，請從 [VirusTotal/yara-x releases](https://github.com/VirusTotal/yara-x/releases) 下載 Windows x64 ZIP，更新 `External Tools/external_tools_manifest.json` 的版本／雜湊（唯一來源）與 `server.py` 的 `BUNDLED_*` 備援常數，再執行 `python portable_setup.py --write-reference` 重產 MCP 設定。傳統 YARA 可透過 `YARA_EXE` 與 `YARA_EXPECTED_SHA256` 選用為 fallback；未 pin 雜湊的 backend 不會被選用。
 
 Hayabusa、capa、YARA 與 YARA-X 由各自原專案授權；此目錄只提供受限的 MCP 整合層。
+
+## 程式結構
+
+| 位置 | 內容 |
+|---|---|
+| `server.py` | MCP tool 層、`load_config`／`CONFIG`、內建 SHA-256 pin（`BUNDLED_*`）、RECmd profile，以及所有執行外部分析器的函式（`run_hayabusa`、`run_static_tool` 與其呼叫者） |
+| `artifact_forensic/limits.py` | 大小、數量、逾時上限與共用 regex |
+| `artifact_forensic/config.py` | `Config`、預設工具位置、以專案根目錄解析路徑 |
+| `artifact_forensic/common.py` | 時間、輸出解碼、有界文字與 JSONL／CSV 讀取 |
+| `artifact_forensic/paths.py` | evidence root allowlist、ZIP member 與參數驗證 |
+| `artifact_forensic/binary.py` | 雜湊、entropy、格式判斷、PE 結構、字串 |
+| `artifact_forensic/hash_manifest.py` | SHA-256 sidecar／manifest 驗證 |
+| `artifact_forensic/integrity.py` | 分析器完整性、版本探測、YARA backend 選擇 |
+| `artifact_forensic/inventory.py` | 證據資料夾與 ZIP 盤點 |
+| `artifact_forensic/archive.py` | ZIP member 受限抽取與隔離副本分析 |
+| `artifact_forensic/shaping.py` | capa／YARA-X 輸出整形 |
+
+`server.py` 會重新匯出子模組名稱以維持相容；測試或維運若需替換執行期狀態（例如 `CONFIG`、`run_static_tool`），這些名稱刻意保留在 `server.py`。新增會執行外部程式或讀取 `CONFIG` 的函式時，請放在 `server.py`。
 
 ## 驗證
 

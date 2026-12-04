@@ -1,0 +1,374 @@
+"""Read-only inventory of evidence folders and ZIP archives."""
+
+from __future__ import annotations
+
+import os
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from artifact_forensic.binary import sha256_file
+from artifact_forensic.common import utc_now
+from artifact_forensic.config import Config
+from artifact_forensic.limits import (
+    ARCHIVE_COVERAGE_TYPES,
+    MAX_ARCHIVE_COMPRESSION_RATIO,
+    MAX_ARCHIVE_MEMBERS,
+    MAX_INVENTORY_FILES,
+    MAX_INVENTORY_HASH_BYTES,
+    MAX_TEXT_FIELD,
+)
+from artifact_forensic.paths import (
+    archive_member_candidate_types,
+    is_under_roots,
+    normalize_archive_member,
+    validate_archive_file,
+    validate_bounded_count,
+    validate_evidence_path,
+    zip_info_is_symlink,
+)
+
+
+def inventory_evidence_path_impl(
+    cfg: Config,
+    input_path: str,
+    recursive: bool = True,
+    include_sha256: bool = True,
+    max_files: int = 1000,
+) -> dict[str, Any]:
+    """Build a bounded, deterministic manifest without invoking external tools."""
+    try:
+        source = validate_evidence_path(input_path, cfg)
+        file_limit = validate_bounded_count(
+            max_files,
+            name="max_files",
+            maximum=MAX_INVENTORY_FILES,
+        )
+    except (OSError, ValueError) as exc:
+        return {"error": str(exc)}
+
+    candidates: list[Path] = []
+    skipped_links = 0
+    skipped_outside = 0
+    if source.is_file():
+        candidates = [source]
+    elif not recursive:
+        for item in source.iterdir():
+            try:
+                is_junction = getattr(item, "is_junction", lambda: False)()
+                if item.is_symlink() or is_junction:
+                    skipped_links += 1
+                    continue
+                if not item.is_file():
+                    continue
+                resolved = item.resolve()
+                if not is_under_roots(resolved, cfg.evidence_roots):
+                    skipped_outside += 1
+                    continue
+                candidates.append(resolved)
+            except OSError:
+                continue
+    else:
+        for current, directory_names, file_names in os.walk(source, followlinks=False):
+            current_path = Path(current)
+            if not is_under_roots(current_path, cfg.evidence_roots):
+                skipped_outside += 1
+                directory_names[:] = []
+                continue
+            safe_directories: list[str] = []
+            for name in directory_names:
+                directory = current_path / name
+                try:
+                    is_junction = getattr(directory, "is_junction", lambda: False)()
+                    if directory.is_symlink() or is_junction:
+                        skipped_links += 1
+                        continue
+                    if not is_under_roots(directory, cfg.evidence_roots):
+                        skipped_outside += 1
+                        continue
+                    safe_directories.append(name)
+                except OSError:
+                    continue
+            directory_names[:] = safe_directories
+            for name in file_names:
+                item = current_path / name
+                try:
+                    if item.is_symlink():
+                        skipped_links += 1
+                        continue
+                    resolved = item.resolve()
+                    if not is_under_roots(resolved, cfg.evidence_roots):
+                        skipped_outside += 1
+                        continue
+                    if resolved.is_file():
+                        candidates.append(resolved)
+                except OSError:
+                    continue
+    candidates.sort(key=lambda item: str(item).lower())
+
+    records: list[dict[str, Any]] = []
+    extension_counts: dict[str, int] = {}
+    total_bytes = 0
+    hashed_bytes = 0
+    hash_budget_exhausted = False
+    for path in candidates[:file_limit]:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        size = stat.st_size
+        total_bytes += size
+        suffix = path.suffix.lower() or "[none]"
+        extension_counts[suffix] = extension_counts.get(suffix, 0) + 1
+        digest = None
+        if include_sha256 and hashed_bytes + size <= MAX_INVENTORY_HASH_BYTES:
+            try:
+                digest = sha256_file(path)
+                hashed_bytes += size
+            except OSError:
+                digest = None
+        elif include_sha256:
+            hash_budget_exhausted = True
+        relative = path.name if source.is_file() else str(path.relative_to(source))
+        records.append(
+            {
+                "relative_path": relative,
+                "size_bytes": size,
+                "modified_utc": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+                "extension": suffix,
+                "sha256": digest,
+            }
+        )
+
+    warnings: list[str] = []
+    if len(candidates) > file_limit:
+        warnings.append(f"File inventory was truncated at max_files={file_limit}.")
+    if hash_budget_exhausted:
+        warnings.append(
+            f"SHA-256 hashing stopped at the {MAX_INVENTORY_HASH_BYTES}-byte safety budget."
+        )
+    if skipped_links:
+        warnings.append(f"Skipped {skipped_links} symbolic-link entries.")
+    if skipped_outside:
+        warnings.append(f"Skipped {skipped_outside} entries resolving outside evidence roots.")
+    return {
+        "schema_version": "1.0",
+        "status": "DEGRADED" if warnings else "SUCCESS",
+        "collected_at_utc": utc_now(),
+        "analysis_mode": "offline_evidence_inventory",
+        "input": {"path": str(source), "kind": "file" if source.is_file() else "directory"},
+        "recursive": bool(recursive),
+        "discovered_file_count": len(candidates),
+        "returned_file_count": len(records),
+        "returned_total_bytes": total_bytes,
+        "hashed_bytes": hashed_bytes,
+        "extension_counts": dict(sorted(extension_counts.items())),
+        "files": records,
+        "truncated": len(candidates) > len(records),
+        "warnings": warnings,
+        "note": "; ".join(warnings) if warnings else None,
+        "provenance": {
+            "tool_name": "artifact-forensic-inventory",
+            "tool_version": "1.0.0",
+            "evidence_digest": sha256_file(source) if source.is_file() and include_sha256 else None,
+            "source_folder": str(source.parent if source.is_file() else source),
+            "analyzed_copy": False,
+        },
+    }
+
+
+def inventory_archive_members_impl(
+    cfg: Config,
+    archive_path: str,
+    max_members: int = 1000,
+    include_sha256: bool = True,
+) -> dict[str, Any]:
+    """Inventory ZIP metadata without extracting or reading member contents."""
+    try:
+        source = validate_archive_file(archive_path, cfg)
+        member_limit = validate_bounded_count(
+            max_members,
+            name="max_members",
+            maximum=MAX_ARCHIVE_MEMBERS,
+        )
+        archive_digest_before = sha256_file(source) if include_sha256 else None
+    except (OSError, ValueError) as exc:
+        return {"error": str(exc)}
+
+    try:
+        with zipfile.ZipFile(source) as archive:
+            infos = archive.infolist()
+            if len(infos) > MAX_ARCHIVE_MEMBERS:
+                return {
+                    "error": (
+                        f"archive contains {len(infos)} members, above the "
+                        f"{MAX_ARCHIVE_MEMBERS}-member safety limit."
+                    )
+                }
+
+            normalized_name_counts: dict[str, int] = {}
+            for info in infos:
+                try:
+                    normalized_name = normalize_archive_member(info.filename)
+                except ValueError:
+                    continue
+                normalized_name_counts[normalized_name] = (
+                    normalized_name_counts.get(normalized_name, 0) + 1
+                )
+
+            records: list[dict[str, Any]] = []
+            candidate_counts: dict[str, int] = {}
+            eligible_candidate_counts: dict[str, int] = {}
+            unsafe_member_count = 0
+            encrypted_member_count = 0
+            symlink_member_count = 0
+            oversized_member_count = 0
+            high_ratio_member_count = 0
+            total_uncompressed_bytes = 0
+            total_compressed_bytes = 0
+            for info in infos:
+                total_uncompressed_bytes += info.file_size
+                total_compressed_bytes += info.compress_size
+                try:
+                    normalized = normalize_archive_member(info.filename)
+                    safe_path = True
+                except ValueError:
+                    normalized = info.filename.replace("\\", "/")[:MAX_TEXT_FIELD]
+                    safe_path = False
+                    unsafe_member_count += 1
+                encrypted = bool(info.flag_bits & 0x1)
+                if encrypted:
+                    encrypted_member_count += 1
+                is_symlink = zip_info_is_symlink(info)
+                if is_symlink:
+                    symlink_member_count += 1
+                oversized = info.file_size > cfg.max_archive_member_bytes
+                if oversized:
+                    oversized_member_count += 1
+                ratio = info.file_size / max(info.compress_size, 1)
+                high_ratio = ratio > MAX_ARCHIVE_COMPRESSION_RATIO
+                if high_ratio:
+                    high_ratio_member_count += 1
+                duplicate_name = safe_path and normalized_name_counts.get(normalized, 0) > 1
+                candidate_types = archive_member_candidate_types(normalized) if safe_path else []
+                parse_eligible = (
+                    safe_path
+                    and not info.is_dir()
+                    and not is_symlink
+                    and not encrypted
+                    and not duplicate_name
+                    and not oversized
+                    and not high_ratio
+                )
+                for artifact_type in candidate_types:
+                    candidate_counts[artifact_type] = candidate_counts.get(artifact_type, 0) + 1
+                    if parse_eligible:
+                        eligible_candidate_counts[artifact_type] = (
+                            eligible_candidate_counts.get(artifact_type, 0) + 1
+                        )
+                if len(records) < member_limit:
+                    records.append(
+                        {
+                            "member_path": normalized,
+                            "size_bytes": info.file_size,
+                            "compressed_size_bytes": info.compress_size,
+                            "compression_ratio": round(ratio, 2),
+                            "crc32": f"{info.CRC:08x}",
+                            "is_directory": info.is_dir(),
+                            "is_symlink": is_symlink,
+                            "encrypted": encrypted,
+                            "safe_path": safe_path,
+                            "duplicate_name": duplicate_name,
+                            "oversized": oversized,
+                            "high_compression_ratio": high_ratio,
+                            "parse_eligible": parse_eligible,
+                            "candidate_artifact_types": candidate_types,
+                        }
+                    )
+    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+        return {"error": f"could not inventory ZIP: {exc}"}
+
+    try:
+        archive_digest_after = sha256_file(source) if include_sha256 else None
+    except OSError as exc:
+        return {"error": f"could not re-hash ZIP after inventory: {exc}"}
+
+    warnings: list[str] = []
+    if len(infos) > member_limit:
+        warnings.append(f"Archive inventory was truncated at max_members={member_limit}.")
+    if unsafe_member_count:
+        warnings.append(f"Archive contains {unsafe_member_count} unsafe member path(s).")
+    if encrypted_member_count:
+        warnings.append(f"Archive contains {encrypted_member_count} encrypted member(s).")
+    duplicate_member_count = sum(
+        count for count in normalized_name_counts.values() if count > 1
+    )
+    if duplicate_member_count:
+        warnings.append(f"Archive contains {duplicate_member_count} duplicate-name member(s).")
+    if symlink_member_count:
+        warnings.append(f"Archive contains {symlink_member_count} symbolic-link member(s).")
+    if oversized_member_count:
+        warnings.append(
+            f"Archive contains {oversized_member_count} member(s) above the configured size limit."
+        )
+    if high_ratio_member_count:
+        warnings.append(
+            f"Archive contains {high_ratio_member_count} member(s) above the compression-ratio limit."
+        )
+    if include_sha256 and archive_digest_before != archive_digest_after:
+        warnings.append("The source archive changed during inventory.")
+    artifact_coverage = {
+        artifact_type: {
+            "collection_status": (
+                "PRESENT" if candidate_counts.get(artifact_type, 0) else "NOT_OBSERVED"
+            ),
+            "candidate_count": candidate_counts.get(artifact_type, 0),
+            "parse_eligible_count": eligible_candidate_counts.get(artifact_type, 0),
+            "blocked_candidate_count": (
+                candidate_counts.get(artifact_type, 0)
+                - eligible_candidate_counts.get(artifact_type, 0)
+            ),
+            "parse_status": "NOT_ATTEMPTED",
+        }
+        for artifact_type in ARCHIVE_COVERAGE_TYPES
+    }
+    return {
+        "schema_version": "1.0",
+        "status": "DEGRADED" if warnings else "SUCCESS",
+        "collected_at_utc": utc_now(),
+        "analysis_mode": "offline_zip_member_inventory",
+        "input": {
+            "path": str(source),
+            "size_bytes": source.stat().st_size,
+            "sha256_before": archive_digest_before,
+            "sha256_after": archive_digest_after,
+        },
+        "member_count": len(infos),
+        "returned_member_count": len(records),
+        "total_uncompressed_bytes": total_uncompressed_bytes,
+        "total_compressed_bytes": total_compressed_bytes,
+        "unsafe_member_count": unsafe_member_count,
+        "encrypted_member_count": encrypted_member_count,
+        "duplicate_member_count": duplicate_member_count,
+        "symlink_member_count": symlink_member_count,
+        "oversized_member_count": oversized_member_count,
+        "high_ratio_member_count": high_ratio_member_count,
+        "artifact_candidate_counts": dict(sorted(candidate_counts.items())),
+        "artifact_coverage": artifact_coverage,
+        "members": records,
+        "truncated": len(infos) > len(records),
+        "warnings": warnings,
+        "note": "; ".join(warnings) if warnings else None,
+        "disclaimer": (
+            "Artifact types are inferred from member names for routing only. Inventory does not "
+            "validate member contents or establish collection completeness."
+        ),
+        "provenance": {
+            "tool_name": "artifact-forensic-archive-inventory",
+            "tool_version": "1.0.0",
+            "evidence_digest": archive_digest_before,
+            "source_archive": str(source),
+            "analyzed_copy": False,
+        },
+    }

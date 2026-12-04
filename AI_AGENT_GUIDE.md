@@ -54,7 +54,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 ### `artifact-forensic`
 
 - 目標：位於 `ARTIFACT_EVIDENCE_ROOTS` 下的離線 `.evtx`、可執行檔或其他明確檔案。
-- 入口：`artifact-forensic-mcp/server.py`。
+- 入口：`artifact-forensic-mcp/server.py`（實作模組在 `artifact-forensic-mcp/artifact_forensic/`）。
 - 性質：唯讀的 Windows Hayabusa／capa／YARA capability pack；不執行樣本、不提供 live-analysis 或規則更新。
 - 能力：`get_artifact_forensic_info` 驗證版本與 SHA-256；`inventory_evidence_path` 建立 bounded metadata／hash manifest；`inventory_archive_members` 不解壓內容地盤點 ZIP member、候選 artifact 類型與明確 coverage；`verify_sha256_manifest` 驗證 USB sidecar／sha256sum；`inspect_binary_file` 與 `inspect_archive_member_binary` 回傳格式、雜湊、entropy、PE sections／overlay 與 bounded strings；`parse_windows_artifact_with_eztools` 解析 standalone EVTX、Prefetch、Amcache、Registry、MFT／USN；`parse_archive_member_with_eztools` 對單一安全 ZIP member 的內部暫存副本執行相同解析，Registry 可額外指定同目錄 hive `.LOG1/.LOG2`；Hayabusa、capa 與 YARA 均有 standalone 與 ZIP-member 定向補證工具。
 - YARA backend：`auto` 優先選已 pin SHA-256 的 bundled YARA-X 1.19.0 `yr.exe`；若部署者另行設定並 pin 傳統 YARA，才作為 fallback。未驗證執行檔一律拒絕。
