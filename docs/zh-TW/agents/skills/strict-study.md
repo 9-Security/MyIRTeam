@@ -39,7 +39,7 @@ description: 對目前 Workflow 的 MCP 證據與 @shar 因果關聯進行反證
 
 ## 整體結論
 
-每個 Workflow 由低到高選一個等級；標籤以使用者的語言書寫。
+各等級由低到高排列；依目前 Workflow 選一個等級，並以使用者的語言書寫標籤。
 
 ### `/infection-investigation`
 

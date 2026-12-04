@@ -39,7 +39,7 @@ Use the word "malicious" only with at least two independent pieces of high-confi
 
 ## Overall conclusion
 
-Choose one level per workflow, from lowest to highest; write the label in the user's language.
+Levels are listed from lowest to highest; choose one for the current workflow and write its label in the user's language.
 
 ### `/infection-investigation`
 

@@ -18,6 +18,11 @@ For each pair this checks that both versions have:
 A translation may point at another translated document instead of its
 authoritative version, so in the translation `X.zh-TW.md` counts as `X.md` in
 links and code spans; the authoritative version must name `X.md` itself.
+
+The AGY adapter is the exception to the `X.zh-TW.md` naming: AGY loads every
+Markdown file under `.agents/skills/` and `.agents/workflows/`, so each file
+under `.agents/` is paired with the file at the same relative path under
+`docs/zh-TW/agents/`, and the two trees must hold the same Markdown files.
 """
 
 from __future__ import annotations
