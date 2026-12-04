@@ -55,12 +55,18 @@ def test_zip_sidecar_path_fails_closed() -> None:
     assert discovery["tool"] == "artifact-forensic/inventory_evidence_path"
     assert discovery["arguments"]["recursive"] is False
     assert discovery["arguments"]["include_sha256"] is False
+    # The server maximum: a smaller page stops on large but legitimate folders.
+    assert discovery["arguments"]["max_files"] == 5000
+    for state_id in ("sidecar-discovery", "sidecar-presence-decision"):
+        assert "each supplied" in states[state_id]["description"], state_id
+    assert "case-insensitively" in states["sidecar-presence-decision"]["description"]
     assert discovery["transitions"]["failed"] == "stopped"
 
     presence = states["sidecar-presence-decision"]["transitions"]
     assert presence == {
         "sidecar_available": "verify-sidecar",
         "sidecar_not_observed": "offline-analysis",
+        "sidecar_not_observed_next_zip": "sidecar-discovery",
         "inventory_incomplete": "stopped",
     }
 
@@ -73,6 +79,7 @@ def test_zip_sidecar_path_fails_closed() -> None:
     }
     assert states["sidecar-integrity-decision"]["transitions"] == {
         "verified_match": "offline-analysis",
+        "verified_match_next_zip": "sidecar-discovery",
         "mismatch": "stopped",
         "unverifiable": "stopped",
     }

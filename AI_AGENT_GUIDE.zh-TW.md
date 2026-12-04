@@ -138,7 +138,7 @@ preflight
 適用：已有 KAPE／triage 輸出、解壓後的 IR_Collect case、collector CSV 資料夾或 triage ZIP。
 
 1. `get_ircollect_info` 確認 exe、版本、SHA-256、schema 與 evidence roots。只有引擎存在、已設定可信 SHA-256 pin 且相符時才算通過驗證。引擎缺失或未通過驗證時，若輸入全部是既有的 IR_Collect JSON 報告（`summary_v3`、`correlation_v1`、`graph_v1`），仍可只用 `ingest_analysis_report` 分析（不執行引擎），並把引擎狀態列為限制；資料夾、ZIP、`correlate_hosts` 與 `expand_investigation_graph` 需要已驗證的引擎，否則停止並回報阻礙。
-2. ZIP 先以 `get_artifact_forensic_info` 記錄 artifact-forensic 的版本、完整性、roots 與 limits，再以 `inventory_evidence_path`（`recursive=false`）盤點 ZIP 的父目錄，找精確相鄰的 `<zip>.sha256`；存在時以 `verify_sha256_manifest` 驗證。盤點不完整或 ZIP 沒有一筆乾淨的 `MATCH` 時立即停止，不得分析未通過驗證的 ZIP。
+2. ZIP 先以 `get_artifact_forensic_info` 記錄 artifact-forensic 的版本、完整性、roots 與 limits，再以 `inventory_evidence_path`（`recursive=false`）盤點 ZIP 的父目錄，找相鄰的 `<zip>.sha256`（檔名比對不分大小寫）；存在時以 `verify_sha256_manifest` 驗證。盤點不完整或 ZIP 沒有一筆乾淨的 `MATCH` 時立即停止，不得分析未通過驗證的 ZIP。有多個 ZIP 時，全部檢查完才開始分析。
 3. 資料夾用 `analyze_artifact_folder`；ZIP 用 `analyze_triage_zip`；既有 JSON 用 `ingest_analysis_report`。
 4. ZIP 的 bounded 回應無法確認 raw artifact 覆蓋或需要定向驗證時，用 `inventory_archive_members` 取得各類 `PRESENT`／`NOT_OBSERVED`、可解析與阻擋數量，再找精確 member。結構化 artifact 用 `parse_archive_member_with_eztools`；EVTX 規則補證用 `analyze_evtx_archive_member_with_hayabusa`；程式檔依需要用 `inspect_archive_member_binary`、`analyze_archive_member_with_capa` 與 `scan_archive_member_with_yara`。不得把 ZIP member 送入 standalone 工具，也不得用 Shell 解壓替代。
 5. 兩台以上主機時用 `correlate_hosts`；有明確種子實體時用 `expand_investigation_graph`。

@@ -268,10 +268,11 @@ CSV folder, or a triage ZIP.
    engine; otherwise stop and report the blocker.
 2. For a ZIP, first record the artifact-forensic versions, integrity, roots,
    and limits with `get_artifact_forensic_info`, then inventory the ZIP's parent
-   directory with `inventory_evidence_path` (`recursive=false`) to find the exact
-   adjacent `<zip>.sha256`. When it exists, verify it with
-   `verify_sha256_manifest`. Stop when the inventory is incomplete or the ZIP
-   does not have one clean `MATCH`; never analyze a ZIP that failed verification.
+   directory with `inventory_evidence_path` (`recursive=false`) to find the
+   adjacent `<zip>.sha256` (name compared case-insensitively). When it exists,
+   verify it with `verify_sha256_manifest`. Stop when the inventory is incomplete
+   or the ZIP does not have one clean `MATCH`; never analyze a ZIP that failed
+   verification. With several ZIPs, check every one before analyzing any.
 3. Use `analyze_artifact_folder` for folders, `analyze_triage_zip` for ZIPs, and
    `ingest_analysis_report` for existing JSON.
 4. When the bounded ZIP response cannot confirm raw artifact coverage or targeted

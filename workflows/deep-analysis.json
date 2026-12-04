@@ -40,7 +40,7 @@
       "id": "engine-gate-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Treat the engine as verified only when get_ircollect_info reports that IR_Collect.exe exists, a trusted SHA-256 pin is configured, and integrity.match is true. A missing pin, a mismatch, or an unreadable engine is not verified: engine operations refuse to run, so route to the engine-unavailable decision. With a verified engine, check a supplied triage ZIP's sidecar before analysis; otherwise analyze directly.",
+      "description": "Treat the engine as verified only when get_ircollect_info reports that IR_Collect.exe exists, a trusted SHA-256 pin is configured, and integrity.match is true. A missing pin, a mismatch, or an unreadable engine is not verified: engine operations refuse to run, so route to the engine-unavailable decision. With a verified engine, check the sidecar of every supplied triage ZIP before any analysis; otherwise analyze directly.",
       "outputs": [
         "engine_verified",
         "engine_limitation"
@@ -112,12 +112,12 @@
       "id": "sidecar-discovery",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Inventory the supplied ZIP's parent directory through artifact-forensic without recursion or hashing, to find only the exact adjacent <zip filename>.sha256 sidecar. Do not use Shell or direct filesystem access to look for it.",
+      "description": "For each supplied triage ZIP, inventory its parent directory through artifact-forensic without recursion or hashing, to find only the adjacent <zip filename>.sha256 sidecar. Do not use Shell or direct filesystem access to look for it.",
       "tool": "artifact-forensic/inventory_evidence_path",
       "arguments": {
         "recursive": false,
         "include_sha256": false,
-        "max_files": 1000
+        "max_files": 5000
       },
       "outputs": [
         "parent_inventory",
@@ -136,7 +136,7 @@
       "id": "sidecar-presence-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Use only the MCP-returned parent-directory inventory. When the exact adjacent <zip filename>.sha256 is listed, verify it. When the inventory is complete and does not list it, record that no external sidecar was supplied. Stop when the inventory is truncated, incomplete, or cannot establish whether the sidecar exists.",
+      "description": "Use only the MCP-returned parent-directory inventory. The sidecar is the file named <zip filename>.sha256, compared case-insensitively because evidence folders are often on Windows; when more than one name matches, the sidecar is ambiguous. When the sidecar is listed, verify it. When the inventory is complete and does not list it, record that no external sidecar was supplied. Stop when the inventory is truncated, incomplete, or cannot establish whether a single sidecar exists; the operator can move the ZIP and its sidecar into a folder of their own and start a new investigation. Repeat discovery and verification for each supplied ZIP; analysis begins only after every ZIP has a verified match or no sidecar.",
       "outputs": [
         "sidecar_status",
         "selected_sidecar_path",
@@ -145,6 +145,7 @@
       "transitions": {
         "sidecar_available": "verify-sidecar",
         "sidecar_not_observed": "offline-analysis",
+        "sidecar_not_observed_next_zip": "sidecar-discovery",
         "inventory_incomplete": "stopped"
       }
     },
@@ -166,7 +167,7 @@
       "id": "sidecar-integrity-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Continue only when the supplied ZIP itself has exactly one MATCH result and the manifest reports no MISMATCH, MISSING, INVALID, or SKIPPED entry, no invalid lines, and no truncation. Stop when the ZIP mismatches its sidecar or cannot be verified completely; do not analyze bytes that failed verification.",
+      "description": "Continue only when the ZIP being checked has exactly one MATCH result and the manifest reports no MISMATCH, MISSING, INVALID, or SKIPPED entry, no invalid lines, and no truncation. Stop when the ZIP mismatches its sidecar or cannot be verified completely; do not analyze bytes that failed verification. When another supplied ZIP has not been checked yet, return to sidecar discovery for it before analysis.",
       "outputs": [
         "sidecar_integrity_decision",
         "verified_zip_sha256",
@@ -174,6 +175,7 @@
       ],
       "transitions": {
         "verified_match": "offline-analysis",
+        "verified_match_next_zip": "sidecar-discovery",
         "mismatch": "stopped",
         "unverifiable": "stopped"
       }

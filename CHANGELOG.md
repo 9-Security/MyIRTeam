@@ -101,8 +101,9 @@ Changes to the standalone ledger package are listed in
     otherwise only existing JSON reports may still be ingested;
   - before a ZIP is analyzed, `artifact-forensic/get_artifact_forensic_info`
     records the analyzer versions, integrity, roots, and limits, and
-    `inventory_evidence_path` (non-recursive, no hashing) looks for the exact
-    adjacent `<zip>.sha256` instead of leaving the agent to find it;
+    `inventory_evidence_path` (non-recursive, no hashing) looks for the
+    adjacent `<zip>.sha256` (name compared case-insensitively) instead of
+    leaving the agent to find it, for every supplied ZIP before any is analyzed;
   - a truncated or incomplete parent inventory, a sidecar mismatch, or an
     incomplete verification stops the workflow.
 
