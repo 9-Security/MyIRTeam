@@ -1,0 +1,95 @@
+[
+  {
+    "collected_at_utc": "2026-01-01T00:00:00+00:00",
+    "data": {
+      "index": 0,
+      "rows": [
+        1,
+        2,
+        3
+      ]
+    },
+    "errors": [],
+    "evidence_id": "ev_4bce718c1aab4066b907546656a93652",
+    "limitations": [],
+    "provenance": {
+      "ledger_ref": {
+        "ledger_file": "20260101T000000Z-1000-000000000001.jsonl",
+        "prev_record_hash": "5ef8538b1e3477243900bb9c100390b272fd984ca97fe320a7890170dc9e6f18",
+        "seq": 1,
+        "session_id": "ledger_00000000000000000000000000000001"
+      },
+      "producer": "golden-server"
+    },
+    "schema_version": "1.0",
+    "snapshot_id": "snap_dc0199c23c18444b81981cf59be38f6a",
+    "status": "SUCCESS",
+    "target": {
+      "identifier": "C:\\evidence\\sample0.bin",
+      "type": "artifact_file"
+    },
+    "tool": "golden-server/sample"
+  },
+  {
+    "collected_at_utc": "2026-01-01T00:00:00+00:00",
+    "data": {
+      "index": 1,
+      "rows": [
+        1,
+        2,
+        3
+      ]
+    },
+    "errors": [],
+    "evidence_id": "ev_e3314aede0574bd89ffe2bc5b4159b02",
+    "limitations": [],
+    "provenance": {
+      "ledger_ref": {
+        "ledger_file": "20260101T000000Z-1000-000000000001.jsonl",
+        "prev_record_hash": "807407233c13ddc460c89ebda0108574d7d264200be7dae0a13c5f7957bfa0e4",
+        "seq": 2,
+        "session_id": "ledger_00000000000000000000000000000001"
+      },
+      "producer": "golden-server"
+    },
+    "schema_version": "1.0",
+    "snapshot_id": "snap_bc10ec32970840c8ae1f9a9cf84d1070",
+    "status": "SUCCESS",
+    "target": {
+      "identifier": "C:\\evidence\\sample1.bin",
+      "type": "artifact_file"
+    },
+    "tool": "golden-server/sample"
+  },
+  {
+    "collected_at_utc": "2026-01-01T00:00:00+00:00",
+    "data": {
+      "index": 2,
+      "rows": [
+        1,
+        2,
+        3
+      ]
+    },
+    "errors": [],
+    "evidence_id": "ev_51ac79d793d545049dac0bf948a1f67e",
+    "limitations": [],
+    "provenance": {
+      "ledger_ref": {
+        "ledger_file": "20260101T000000Z-1000-000000000001.jsonl",
+        "prev_record_hash": "7b0f8358fb1436c2bee76467183b398438a78adaa0685682ff8760e300759e72",
+        "seq": 3,
+        "session_id": "ledger_00000000000000000000000000000001"
+      },
+      "producer": "golden-server"
+    },
+    "schema_version": "1.0",
+    "snapshot_id": "snap_fae4e44324a040adbbe2259506a70aaf",
+    "status": "SUCCESS",
+    "target": {
+      "identifier": "C:\\evidence\\sample2.bin",
+      "type": "artifact_file"
+    },
+    "tool": "golden-server/sample"
+  }
+]

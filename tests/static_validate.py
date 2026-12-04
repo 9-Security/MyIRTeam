@@ -13,6 +13,7 @@ MCP_SERVER = ROOT / "mcp-server" / "autoruns_mcp.py"
 IR_MCP_SERVER = ROOT / "ir-collect-mcp" / "server.py"
 CORE_MCP_SERVER = ROOT / "core-mcp" / "server.py"
 ARTIFACT_MCP_SERVER = ROOT / "artifact-forensic-mcp" / "server.py"
+LEDGER_CORE_DIR = ROOT / "myirteam_common" / "mcp_evidence_ledger"
 AGENT_MANIFEST = ROOT / "agent-manifest.json"
 GENERIC_MCP_CONFIG = ROOT / "mcp-config.example.json"
 EXTERNAL_TOOL_MANIFEST = ROOT / "External Tools" / "external_tools_manifest.json"
@@ -66,6 +67,30 @@ def tools_calling_tools(server_path: Path) -> list[str]:
         for name in sorted(called & tools):
             offenders.append(f"{server_path.parent.name}/{node.name} -> {name}")
     return offenders
+
+
+def standalone_import_violations(package_dir: Path) -> list[str]:
+    """Imports that would stop a package from being moved out of the repository.
+
+    Allowed: the Python standard library and relative imports within the
+    package. Anything else (MyIRTeam modules, the MCP SDK, third-party
+    packages) is reported as "<file>:<line>: <module>".
+    """
+    stdlib = set(sys.stdlib_module_names) | {"__future__"}
+    violations: list[str] = []
+    for source_path in sorted(package_dir.rglob("*.py")):
+        tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                modules = [node.module or ""]
+            else:
+                continue
+            for module in modules:
+                if module.split(".")[0] not in stdlib:
+                    violations.append(f"{source_path.name}:{node.lineno}: {module}")
+    return violations
 
 
 def mcp_tool_parameters(server_path: Path) -> dict[str, set[str]]:
@@ -335,6 +360,15 @@ def main() -> int:
     check_legacy_retirement(
         policy, string_constants(ROOT / "myirteam_common" / "evidence.py")
     )
+
+    if not LEDGER_CORE_DIR.is_dir():
+        fail("Missing the standalone ledger core myirteam_common/mcp_evidence_ledger.")
+    core_violations = standalone_import_violations(LEDGER_CORE_DIR)
+    if core_violations:
+        fail(
+            "myirteam_common/mcp_evidence_ledger must import only the standard library "
+            f"and its own modules (relative imports): {core_violations}"
+        )
 
     routing = manifest.get("intent_routing", {})
     if routing.get("schema_version") != "1.0":
