@@ -87,7 +87,7 @@ def is_translated_diagram(source_block: str, translated_block: str) -> bool:
 def blocks_agree(source_blocks: list[str], translated_blocks: list[str]) -> bool:
     return len(source_blocks) == len(translated_blocks) and all(
         source == translated or is_translated_diagram(source, translated)
-        for source, translated in zip(source_blocks, translated_blocks)
+        for source, translated in zip(source_blocks, translated_blocks, strict=True)
     )
 
 
