@@ -1,0 +1,216 @@
+"""Behaviour tests for myirteam_common.ioc_export and the core export_iocs tool.
+
+Standard library only. Strict STIX 2.1 validation with the OASIS stix2 library
+is in tests/test_ioc_export_stix2.py.
+"""
+
+from __future__ import annotations
+
+import csv
+from datetime import datetime, timezone
+import io
+import json
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from myirteam_common import ioc_export  # noqa: E402
+
+NOW = datetime(2026, 3, 14, 9, 30, 0, 123456, tzinfo=timezone.utc)
+DEMO_SHA1 = "5df7e547af1609c6abf134cb4429c7c9cf822b15"
+
+
+def sample_iocs() -> list[dict]:
+    """Indicators of the synthetic demo case, as a report would state them."""
+    return [
+        {
+            "type": "sha1", "value": DEMO_SHA1.upper(), "assessment": "CONFIRMED",
+            "evidence_ids": ["ev-wkstn-amcache", "ev-srv-amcache"],
+            "description": "updsvc.exe on both hosts", "first_seen": "2026-03-02T01:14:07Z",
+            "mitre_techniques": ["T1543.003"],
+        },
+        {
+            "type": "url", "value": "hxxp://cdn-update[.]invalid/Payload/updsvc.exe", "assessment": "LIKELY",
+            "evidence_ids": ["ev-wkstn-ps"], "mitre_techniques": ["T1105"],
+        },
+        {"type": "domain", "value": "CDN-Update[.]invalid", "assessment": "LIKELY", "evidence_ids": ["ev-wkstn-ps"]},
+        {"type": "ipv4", "value": "10.20.30.41", "assessment": "CONFIRMED", "evidence_ids": ["ev-srv-logon"]},
+        {"type": "file_name", "value": "Teams.exe", "assessment": "CONTRADICTED", "evidence_ids": ["ev-wkstn-teams"]},
+        {"type": "email", "value": "billing@invoices[.]invalid", "assessment": "UNCONFIRMED", "evidence_ids": ["ev-x"]},
+    ]
+
+
+def test_policy_and_normalization() -> None:
+    result = ioc_export.export_iocs(sample_iocs(), "stix2.1", now=NOW)
+    assert result["status"] == "DEGRADED", result
+    assert result["exported_count"] == 4 and result["skipped_count"] == 2
+    reasons = {entry["index"]: entry["reason"] for entry in result["skipped"]}
+    assert "never exported" in reasons[4] and "include_unconfirmed" in reasons[5]
+    # Skipped values are echoed defanged, never live.
+    assert result["skipped"][1]["value_defanged"] == "billing[@]invoices[.]invalid"
+    assert result["tlp"] == "TLP:AMBER+STRICT"
+    bundle = json.loads(result["content"])
+    assert bundle["type"] == "bundle" and bundle["id"].startswith("bundle--")
+    patterns = {obj["pattern"] for obj in bundle["objects"]}
+    assert patterns == {
+        f"[file:hashes.'SHA-1' = '{DEMO_SHA1}']",
+        "[url:value = 'http://cdn-update.invalid/Payload/updsvc.exe']",
+        "[domain-name:value = 'cdn-update.invalid']",
+        "[ipv4-addr:value = '10.20.30.41']",
+    }, patterns
+    sha1 = next(obj for obj in bundle["objects"] if "SHA-1" in obj["pattern"])
+    assert sha1["created"] == "2026-03-14T09:30:00.123Z"
+    assert sha1["valid_from"] == "2026-03-02T01:14:07.000Z"
+    assert sha1["confidence"] == 85 and sha1["indicator_types"] == ["malicious-activity"]
+    assert sha1["x_myirteam_evidence_ids"] == ["ev-wkstn-amcache", "ev-srv-amcache"]
+    assert sha1["object_marking_refs"] == [ioc_export.TLP_MARKINGS["amber+strict"]]
+    assert sha1["external_references"][0]["url"] == "https://attack.mitre.org/techniques/T1543/003/"
+    # Reserved names and internal addresses are exported with a warning.
+    assert any("internal" in warning and "10[.]20[.]30[.]41" in warning for warning in result["warnings"])
+    assert any("reserved" in warning for warning in result["warnings"])
+
+    with_unconfirmed = ioc_export.export_iocs(sample_iocs(), "stix2.1", include_unconfirmed=True, now=NOW)
+    email = next(obj for obj in json.loads(with_unconfirmed["content"])["objects"] if "email" in obj["pattern"])
+    assert email["indicator_types"] == ["anomalous-activity"] and email["confidence"] == 30
+
+
+def test_deterministic_ids_and_report() -> None:
+    first = json.loads(ioc_export.export_iocs(sample_iocs()[:2], now=NOW, case_id="DEMO-2026-001")["content"])
+    later = datetime(2026, 4, 1, tzinfo=timezone.utc)
+    second = json.loads(ioc_export.export_iocs(sample_iocs()[:1], now=later)["content"])
+    assert first["objects"][0]["id"] == second["objects"][0]["id"], "same indicator, same STIX ID"
+    report = first["objects"][-1]
+    assert report["type"] == "report" and report["x_myirteam_case_id"] == "DEMO-2026-001"
+    assert report["object_refs"] == [obj["id"] for obj in first["objects"][:-1]]
+    # URL paths are case-sensitive; hashes and domains are not.
+    upper = ioc_export.export_iocs([{"type": "url", "value": "http://a.example/X", "assessment": "LIKELY",
+                                     "evidence_ids": ["e"]}], now=NOW)
+    lower = ioc_export.export_iocs([{"type": "url", "value": "HTTP://A.EXAMPLE/x", "assessment": "LIKELY",
+                                     "evidence_ids": ["e"]}], now=NOW)
+    upper_object = json.loads(upper["content"])["objects"][0]
+    lower_object = json.loads(lower["content"])["objects"][0]
+    assert upper_object["id"] != lower_object["id"]
+    assert lower_object["pattern"] == "[url:value = 'http://a.example/x']"
+
+
+def test_validation_and_duplicates() -> None:
+    def single(**fields: object) -> dict:
+        item: dict = {"assessment": "CONFIRMED", "evidence_ids": ["e1"]}
+        item.update(fields)
+        return ioc_export.export_iocs([item], now=NOW)
+
+    invalid: list[tuple[dict[str, object], str]] = [
+        ({"type": "ipv4", "value": "300.1.1.1"}, "not a valid IP"),
+        ({"type": "ipv4", "value": "2001:db8::1"}, "IPv6"),
+        ({"type": "sha256", "value": DEMO_SHA1}, "64 hexadecimal"),
+        ({"type": "domain", "value": "localhost"}, "two labels"),
+        ({"type": "url", "value": "javascript:alert(1)"}, "scheme"),
+        ({"type": "url", "value": "http://a.example:99999/"}, "port"),
+        ({"type": "file_name", "value": "C:\\Temp\\a.exe"}, "base name"),
+        ({"type": "registry_key", "value": "SOFTWARE\\Run"}, "hive"),
+        ({"type": "mutex", "value": "x"}, "type must be"),
+        ({"type": "domain", "value": "a.example", "evidence_ids": []}, "evidence_ids"),
+        ({"type": "domain", "value": "a.example", "assessment": "PROBABLE"}, "assessment"),
+        ({"type": "domain", "value": "a.example", "first_seen": "2026-01-01T00:00:00"}, "time zone"),
+        ({"type": "domain", "value": "a.example", "mitre_techniques": ["Persistence"]}, "technique"),
+        ({"type": "domain", "value": "bad\x00.example"}, "control"),
+    ]
+    for fields, expected in invalid:
+        result = single(**fields)
+        assert result["status"] == "FAILED" and result["content"] == "", fields
+        assert expected in result["skipped"][0]["reason"], (fields, result["skipped"])
+
+    def pattern(result: dict) -> str:
+        return json.loads(result["content"])["objects"][0]["pattern"]
+
+    key = single(type="registry_key", value="hklm\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Upd")
+    assert pattern(key) == (
+        "[windows-registry-key:key = 'HKEY_LOCAL_MACHINE\\\\Software\\\\Microsoft\\\\Windows"
+        "\\\\CurrentVersion\\\\Run\\\\Upd']"
+    ), pattern(key)
+    quoted = single(type="file_name", value="o'brien.exe")
+    assert pattern(quoted) == "[file:name = 'o\\'brien.exe']", pattern(quoted)
+    network = single(type="ipv4", value="203.0.113.0/24")
+    assert pattern(network) == "[ipv4-addr:value ISSUBSET '203.0.113.0/24']"
+
+    merged = ioc_export.export_iocs([
+        {"type": "domain", "value": "a.example", "assessment": "LIKELY", "evidence_ids": ["e1"],
+         "first_seen": "2026-01-02T00:00:00Z"},
+        {"type": "domain", "value": "A[.]example", "assessment": "LIKELY", "evidence_ids": ["e2", "e1"],
+         "first_seen": "2026-01-01T00:00:00Z"},
+    ], now=NOW)
+    assert merged["status"] == "SUCCESS" and merged["exported_count"] == 1
+    merged_object = json.loads(merged["content"])["objects"][0]
+    assert merged_object["x_myirteam_evidence_ids"] == ["e1", "e2"]
+    assert merged_object["valid_from"] == "2026-01-01T00:00:00.000Z"
+
+    conflict = ioc_export.export_iocs([
+        {"type": "domain", "value": "a.example", "assessment": "LIKELY", "evidence_ids": ["e1"]},
+        {"type": "domain", "value": "b.example", "assessment": "LIKELY", "evidence_ids": ["e1"]},
+        {"type": "domain", "value": "a.example", "assessment": "CONFIRMED", "evidence_ids": ["e2"]},
+        {"type": "domain", "value": "a.example", "assessment": "CONFIRMED", "evidence_ids": ["e3"]},
+    ], now=NOW)
+    assert conflict["status"] == "DEGRADED" and conflict["exported_count"] == 1
+    assert [entry["index"] for entry in conflict["skipped"]] == [0, 2, 3]
+    assert all("conflicting" in entry["reason"] for entry in conflict["skipped"])
+
+    for kwargs, message in (
+        ({"iocs": []}, "non-empty"),
+        ({"iocs": [{}] * (ioc_export.MAX_INDICATORS + 1)}, "at most"),
+        ({"iocs": [{}], "export_format": "misp"}, "format"),
+        ({"iocs": [{}], "tlp": "white"}, "tlp"),
+    ):
+        try:
+            ioc_export.export_iocs(**kwargs)
+        except ValueError as exc:
+            assert message in str(exc), (kwargs, exc)
+        else:
+            raise AssertionError(f"expected ValueError for {kwargs}")
+    assert ioc_export.export_iocs(sample_iocs()[:1], tlp="TLP:GREEN", now=NOW)["tlp"] == "TLP:GREEN"
+
+
+def test_csv_export() -> None:
+    items = sample_iocs()[:2] + [
+        {"type": "file_name", "value": "-update.exe", "assessment": "CONFIRMED", "evidence_ids": ["e9"],
+         "description": "=HYPERLINK(\"http://x.example\")"},
+    ]
+    result = ioc_export.export_iocs(items, "csv", tlp="green", now=NOW)
+    assert result["status"] == "SUCCESS" and result["media_type"] == "text/csv"
+    rows = list(csv.DictReader(io.StringIO(result["content"])))
+    assert tuple(rows[0]) == ioc_export.CSV_COLUMNS
+    assert rows[0]["value"] == DEMO_SHA1 and rows[0]["tlp"] == "TLP:GREEN"
+    assert rows[0]["evidence_ids"] == "ev-wkstn-amcache;ev-srv-amcache" and rows[0]["mitre_techniques"] == "T1543.003"
+    assert rows[1]["value"] == "http://cdn-update.invalid/Payload/updsvc.exe"
+    assert rows[2]["value"] == "'-update.exe" and rows[2]["description"].startswith("'=")
+    assert any("spreadsheet formula" in warning for warning in result["warnings"])
+    raw = ioc_export.export_iocs(items, "csv", spreadsheet_safe=False, now=NOW)
+    assert list(csv.DictReader(io.StringIO(raw["content"])))[2]["value"] == "-update.exe"
+
+
+def test_core_tool_wrapper() -> None:
+    sys.path.insert(0, str(ROOT / "core-mcp" / "tests"))
+    from test_core_helpers import load_module
+
+    core = load_module()
+    response = core.export_iocs(sample_iocs(), "csv")
+    assert response["status"] == "DEGRADED" and response["core_version"] == core.CORE_VERSION
+    assert "defanged" in response["note"] and "TLP:AMBER+STRICT" in response["note"]
+    failed = core.export_iocs([sample_iocs()[4]])
+    assert failed["status"] == "FAILED" and failed["error"]["code"] == "IOC_EXPORT_NOTHING_EXPORTED"
+    invalid = core.export_iocs([], "stix2.1")
+    assert invalid["status"] == "FAILED" and invalid["error"]["code"] == "IOC_EXPORT_INVALID_ARGUMENT"
+
+
+def main() -> None:
+    test_policy_and_normalization()
+    test_deterministic_ids_and_report()
+    test_validation_and_duplicates()
+    test_csv_export()
+    test_core_tool_wrapper()
+    print("IoC export tests passed (5 cases).")
+
+
+if __name__ == "__main__":
+    main()

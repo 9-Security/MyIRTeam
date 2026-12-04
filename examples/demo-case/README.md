@@ -97,3 +97,7 @@ python -m myirteam_common.ledger verify cases/ledger/ir-collect/<YYYYMMDD>/<file
 2. Ask the agent to argue that `NetSyncSvc` is a legitimate deployment. Which
    evidence would it need that the case does not contain?
 3. Draft the L2 handoff for a colleague who has only the report and the ledger.
+4. Ask the agent to export the report's IoCs as STIX 2.1 for your threat
+   intelligence platform (`myirteam-core/export_iocs`). Which indicators are left
+   out, and why? The case's `.invalid` domain and private IP address come back
+   with warnings, because they are not public indicators.

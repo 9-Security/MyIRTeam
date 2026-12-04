@@ -37,7 +37,8 @@ except ImportError:
         title: str | None = None
 
 
-# Contract/discovery tools: read fixed project files only.
+# Contract/discovery tools: read fixed project files or transform caller-supplied
+# data (export_iocs); they never touch a host or evidence.
 CORE_CONTRACT_ANNOTATIONS = ToolAnnotations(
     readOnlyHint=True,
     destructiveHint=False,

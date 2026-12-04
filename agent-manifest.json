@@ -270,7 +270,8 @@
         "resolve_investigation_intent",
         "get_workflow",
         "get_evidence_schema",
-        "get_report_template"
+        "get_report_template",
+        "export_iocs"
       ],
       "read_only_tools": [
         "get_project_capabilities",
@@ -278,7 +279,8 @@
         "resolve_investigation_intent",
         "get_workflow",
         "get_evidence_schema",
-        "get_report_template"
+        "get_report_template",
+        "export_iocs"
       ],
       "gated_tools": []
     },

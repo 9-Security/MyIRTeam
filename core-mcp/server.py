@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from myirteam_common.annotations import CORE_CONTRACT_ANNOTATIONS  # noqa: E402
+from myirteam_common import ioc_export  # noqa: E402
 
 
 CORE_SERVER_INSTRUCTIONS = (
@@ -349,6 +350,46 @@ def report_template_impl() -> dict[str, Any]:
     }
 
 
+def export_iocs_impl(
+    iocs: Any,
+    export_format: str = "stix2.1",
+    tlp: str = ioc_export.DEFAULT_TLP,
+    case_id: str | None = None,
+    include_unconfirmed: bool = False,
+    spreadsheet_safe: bool = True,
+) -> dict[str, Any]:
+    """Serialize analyst-assessed indicators; no evidence or host is accessed."""
+    try:
+        result = ioc_export.export_iocs(
+            iocs,
+            export_format=export_format,
+            tlp=tlp,
+            case_id=case_id,
+            include_unconfirmed=include_unconfirmed,
+            spreadsheet_safe=spreadsheet_safe,
+        )
+    except ValueError as exc:
+        return error_response("IOC_EXPORT_INVALID_ARGUMENT", str(exc))
+    response: dict[str, Any] = {
+        "schema_version": SERVER_SCHEMA_VERSION,
+        "collected_at_utc": utc_now(),
+        "core_version": CORE_VERSION,
+        **result,
+        "note": (
+            "Exported values are live (refanged) for machine import; keep the dialog report "
+            "defanged. Assessment states are the analyst's, carried over unchanged. Share only "
+            f"under {result['tlp']}. Return the content in the chat; write a file only if the "
+            "user explicitly asks for one."
+        ),
+    }
+    if result["status"] == "FAILED":
+        response["error"] = {
+            "code": "IOC_EXPORT_NOTHING_EXPORTED",
+            "message": "No indicator passed validation and the export policy; see skipped.",
+        }
+    return response
+
+
 @mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
 def get_project_capabilities() -> dict[str, Any]:
     """Return MyIRTeam's agent-neutral capability manifest: MCP servers, tool
@@ -423,6 +464,33 @@ def get_report_template() -> dict[str, Any]:
     project document and never accesses evidence.
     """
     return report_template_impl()
+
+
+@mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
+def export_iocs(
+    iocs: list[dict[str, Any]],
+    format: str = "stix2.1",
+    tlp: str = ioc_export.DEFAULT_TLP,
+    case_id: str | None = None,
+    include_unconfirmed: bool = False,
+    spreadsheet_safe: bool = True,
+) -> dict[str, Any]:
+    """Convert the report's assessed IoCs into STIX 2.1 JSON or CSV for a SIEM or TIP.
+
+    Call it only after the analysis, with the indicators the report states. Each
+    item: type (ipv4, ipv6, domain, url, email, md5, sha1, sha256, file_name,
+    registry_key), value (defanged input is accepted), assessment (CONFIRMED,
+    LIKELY, UNCONFIRMED, CONTRADICTED, NOT_OBSERVED), evidence_ids (non-empty list
+    of the evidence_id values that support it), and optional description,
+    first_seen, last_seen (ISO 8601 with a time zone), and mitre_techniques.
+
+    Only CONFIRMED and LIKELY are exported unless include_unconfirmed is true;
+    CONTRADICTED and NOT_OBSERVED are never exported. format is stix2.1 or csv; tlp
+    is clear, green, amber, amber+strict (default), or red; case_id adds a STIX
+    Report that groups the indicators. The content is returned, not written to a
+    file. This tool does not judge indicators and never accesses evidence.
+    """
+    return export_iocs_impl(iocs, format, tlp, case_id, include_unconfirmed, spreadsheet_safe)
 
 
 # --------------------------------------------------------------------------- #

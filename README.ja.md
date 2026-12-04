@@ -83,7 +83,9 @@ EDR でもウイルス対策ソフトでも、結論を自動で出すエンジ�
 `myirteam-core` はクロスプラットフォームの読み取り専用ディスカバリーサーバーで、
 `get_bootstrap_instructions`、`resolve_investigation_intent`、
 `get_project_capabilities`、`get_workflow`、`get_evidence_schema`、`get_report_template`
-（全ワークフローの最終レポートが使う[調査レポートテンプレート](templates/report-template.md)）を提供します。ライブ
+（全ワークフローの最終レポートが使う[調査レポートテンプレート](templates/report-template.md)）、
+レポートで評価済みの IoC を TLP 付きの STIX 2.1 バンドルまたは CSV に変換して SIEM や脅威インテリジェンス
+プラットフォームへ渡す `export_iocs` を提供します。ライブ
 ホストや証拠パスは読みません。リゾルバーは manifest とパラメータの有無だけでワークフローを選び、
 パスを開くことはありません。プロジェクトファイルを直接読めないエージェントでも、MCP 経由で
 同じ契約を取得できます。

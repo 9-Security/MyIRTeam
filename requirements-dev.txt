@@ -5,3 +5,4 @@ ruff>=0.6
 mypy>=1.10
 jsonschema>=4.20
 coverage>=7.6
+stix2>=3.0

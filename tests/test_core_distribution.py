@@ -36,6 +36,7 @@ CORE_FILES = (
     "myirteam_common/ledger.py",
     "myirteam_common/transport.py",
     "myirteam_common/autoruns.py",
+    "myirteam_common/ioc_export.py",
     "schemas/evidence-envelope-v1.schema.json",
     "schemas/workflow-v1.schema.json",
     "templates/report-template.md",

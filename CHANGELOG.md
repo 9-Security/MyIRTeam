@@ -22,6 +22,14 @@ development versions on the same branch and were never released.
   MITRE ATT&CK, defanged IoCs, coverage and limitations, the SOC L1 to L2
   escalation decision, and chain of custody. Every workflow's dialog report
   uses it.
+- **IoC export.** `myirteam-core/export_iocs` turns the report's assessed
+  indicators into a STIX 2.1 bundle (Indicators, an optional Report, TLP 2.0
+  marking) or CSV for a SIEM or threat intelligence platform. Only `CONFIRMED`
+  and `LIKELY` indicators are exported by default, each must cite evidence IDs,
+  defanged input is refanged, the default marking is `TLP:AMBER+STRICT`, STIX
+  IDs are deterministic so platforms merge re-exports, and CSV cells are
+  protected against spreadsheet formulas. The content is returned in the chat,
+  not written to a file.
 - **Synthetic demo case** (`examples/demo-case`): a two-host intrusion as
   IR_Collect reports, a five-minute quickstart, an example report, and
   exercises. Runs on any operating system without `IR_Collect.exe`.

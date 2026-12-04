@@ -86,3 +86,5 @@ python -m myirteam_common.ledger verify cases/ledger/ir-collect/<YYYYMMDD>/<file
 1. 請求中拿掉 `graph-updsvc-hash.json`，哪些發現失去支撐？結論會改變嗎？
 2. 要求 agent 論證 `NetSyncSvc` 是合法部署。它需要哪些本案例沒有的證據？
 3. 為只拿到報告與 ledger 的同事寫一份 L2 交接說明。
+4. 請 agent 把報告中的 IoC 匯出成 STIX 2.1，供威脅情資平台使用（`myirteam-core/export_iocs`）。
+   哪些指標沒有被匯出？為什麼？案例中的 `.invalid` 網域與私有 IP 會附帶警告，因為它們不是公開指標。

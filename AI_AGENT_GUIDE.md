@@ -29,7 +29,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - 目標：讓任何 agent 發現專案能力、schema 與工作流。
 - 入口：`core-mcp/server.py`。
 - 性質：跨平台、唯讀,不碰 live 主機或 evidence path。
-- 能力：`get_project_capabilities`、`get_bootstrap_instructions`、`resolve_investigation_intent`、`get_workflow`、`get_evidence_schema`、`get_report_template`（[調查報告範本](templates/report-template.md)：摘要與處置、案件欄位、帶評估狀態的發現、時間軸、反證、ATT&CK、去武裝化 IoC、覆蓋與限制、L1→L2 升級判斷、建議行動、保管鏈錨點）。
+- 能力：`get_project_capabilities`、`get_bootstrap_instructions`、`resolve_investigation_intent`、`get_workflow`、`get_evidence_schema`、`get_report_template`（[調查報告範本](templates/report-template.md)：摘要與處置、案件欄位、帶評估狀態的發現、時間軸、反證、ATT&CK、去武裝化 IoC、覆蓋與限制、L1→L2 升級判斷、建議行動、保管鏈錨點）、`export_iocs`（把報告中已評估的 IoC 轉成 STIX 2.1 或 CSV；預設只匯出 `CONFIRMED`／`LIKELY`，每筆須附 evidence ID，TLP 預設 `AMBER+STRICT`，內容回傳於對話，不寫檔）。
 - MCP initialization `instructions` 也會傳送最小入口與禁止繞過規則；client 是否自動採用仍取決於 runtime。
 - 若 runtime 不會自動載入 workspace 指令，先匯入 `BOOTSTRAP.md`，或在 MCP 可用後先呼叫 `get_bootstrap_instructions`。
 - 每個新調查對話先呼叫 `resolve_investigation_intent`；resolver 已取得必要輸入時，依其 workflow ID 呼叫 `get_workflow` 並直接執行。需要完整能力清單時再呼叫 `get_project_capabilities`。

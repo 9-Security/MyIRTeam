@@ -50,7 +50,7 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 - `@shar` 是 AGY adapter 沿用的 SOC 因果分析別名；其他 agent 直接執行同一推理階段即可。
 - Adapter 可以改變 UI 與命令名稱,不能改變 MCP 證據邊界及「線索不是判決」原則。
 
-`myirteam-core` 是跨平台、唯讀的 discovery server,提供 `get_bootstrap_instructions`、`resolve_investigation_intent`、`get_project_capabilities`、`get_workflow`、`get_evidence_schema`、`get_report_template`（所有 workflow 最終報告共用的[調查報告範本](templates/report-template.md)）;它不讀 live 主機或 evidence path。resolver 只依 manifest 與參數是否存在決定 workflow，不會開啟路徑。即使 agent 無法直接讀取專案檔案,也能透過 MCP 取得相同契約。
+`myirteam-core` 是跨平台、唯讀的 discovery server,提供 `get_bootstrap_instructions`、`resolve_investigation_intent`、`get_project_capabilities`、`get_workflow`、`get_evidence_schema`、`get_report_template`（所有 workflow 最終報告共用的[調查報告範本](templates/report-template.md)），以及 `export_iocs`（把報告中已評估的 IoC 轉成附 TLP 標記的 STIX 2.1 bundle 或 CSV，供 SIEM 或威脅情資平台匯入）;它不讀 live 主機或 evidence path。resolver 只依 manifest 與參數是否存在決定 workflow，不會開啟路徑。即使 agent 無法直接讀取專案檔案,也能透過 MCP 取得相同契約。
 
 四個 server 都透過 MCP initialization `instructions` 宣告共通入口與禁止繞過規則，
 讓不會自動讀取 workspace 文件的 client 也能取得最低限度的執行提示。

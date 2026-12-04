@@ -128,6 +128,17 @@ async def check_core(core) -> None:
         tool_template = (await client.call_tool("get_report_template", {})).structuredContent
         assert tool_template["status"] == "SUCCESS" and tool_template["template"] == template.text
 
+        # export_iocs through the real SDK: list-of-object arguments and the reserved
+        # name "format" must survive FastMCP's argument model.
+        exported = (await client.call_tool("export_iocs", {
+            "iocs": [{"type": "domain", "value": "cdn-update[.]invalid", "assessment": "LIKELY",
+                      "evidence_ids": ["ev-1"]}],
+            "format": "csv",
+            "tlp": "green",
+        })).structuredContent
+        assert exported["status"] == "SUCCESS" and exported["format"] == "csv", exported
+        assert exported["content"].splitlines()[1].startswith("domain,cdn-update.invalid,LIKELY,60,TLP:GREEN")
+
 
 async def check_local_forensic(local, ledger_root: Path) -> None:
     from mcp.shared.memory import create_connected_server_and_client_session

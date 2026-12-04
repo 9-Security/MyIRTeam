@@ -38,6 +38,9 @@ vendor, role system, or slash-command support.
 - Structure the dialog report with the report template
   (`myirteam-core/get_report_template`, `myirteam://report-template`, or
   `templates/report-template.md`) in the user's language.
+- When the user asks for machine-readable IoCs, call `myirteam-core/export_iocs` with
+  the report's assessed indicators and their evidence IDs; return the content in the
+  chat and keep the report itself defanged.
 - Tool matches and Guided Hunt leads are not verdicts. Distinguish observed evidence,
   inference, uncertainty, contradiction, missing evidence, and tool limitations.
 - Never claim a host is safe when a required baseline is unavailable.

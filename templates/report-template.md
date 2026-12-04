@@ -89,6 +89,10 @@ checked, and the result.
 | Type | Value (defanged) | Context | First seen (UTC) | Evidence | State |
 |---|---|---|---|---|---|
 
+If the user wants these indicators for a SIEM or threat intelligence platform,
+pass the same rows to `myirteam-core/export_iocs` (STIX 2.1 or CSV, with TLP).
+Only `CONFIRMED` and `LIKELY` rows are exported by default.
+
 ## 8. Coverage and limitations
 
 - Artifacts covered, missing, or unavailable.

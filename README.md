@@ -88,7 +88,9 @@ Any MCP-capable AI agent
 `get_bootstrap_instructions`, `resolve_investigation_intent`,
 `get_project_capabilities`, `get_workflow`, `get_evidence_schema`, and
 `get_report_template` (the [investigation report template](templates/report-template.md)
-every workflow uses for its final report). It never
+every workflow uses for its final report), and `export_iocs`, which turns the report's
+assessed IoCs into a STIX 2.1 bundle or CSV with a TLP marking for a SIEM or threat
+intelligence platform. It never
 reads the live host or an evidence path. The resolver selects a workflow from the
 manifest and from which parameters are present; it does not open paths. Agents that
 cannot read project files directly still receive the same contract through MCP.

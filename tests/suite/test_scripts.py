@@ -46,6 +46,7 @@ SOURCE_SCRIPTS = (
     "tests/test_vendor_lock.py",
     "tests/test_demo_case.py",
     "tests/test_community_files.py",
+    "tests/test_ioc_export.py",
     "tests/test_claude_guard.py",
     "tests/test_autoruns_summary.py",
 )
@@ -53,6 +54,7 @@ SDK_SCRIPTS = (
     "ir-collect-mcp/tests/test_elicitation_sdk.py",
     "tests/test_mcp_sdk_contract.py",
     "tests/test_contract_schemas.py",
+    "tests/test_ioc_export_stix2.py",
 )
 ALL_SCRIPTS = SOURCE_SCRIPTS + SDK_SCRIPTS
 SCRIPT_TIMEOUT_SECONDS = 600
