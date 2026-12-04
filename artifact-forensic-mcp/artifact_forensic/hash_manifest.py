@@ -112,12 +112,15 @@ def verify_sha256_manifest_impl(
                 status_counts["INVALID"] += 1
                 continue
             implicit_target_used = True
-            candidate = manifest.with_suffix("")
-        else:
-            candidate = manifest_target_candidate(manifest, str(target_text))
+        # The manifest is untrusted evidence: a malformed target (for example one
+        # containing a NUL character) marks only that entry INVALID.
         try:
+            if target_text is None:
+                candidate = manifest.with_suffix("")
+            else:
+                candidate = manifest_target_candidate(manifest, str(target_text))
             target = candidate.resolve()
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             results.append({**entry, "status": "INVALID", "error": str(exc)})
             status_counts["INVALID"] += 1
             continue

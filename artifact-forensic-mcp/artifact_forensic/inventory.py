@@ -51,6 +51,8 @@ def inventory_evidence_path_impl(
     candidates: list[Path] = []
     skipped_links = 0
     skipped_outside = 0
+    # Entries that could not be examined are evidence gaps: count and report them.
+    skipped_unreadable = 0
     if source.is_file():
         candidates = [source]
     elif not recursive:
@@ -68,6 +70,7 @@ def inventory_evidence_path_impl(
                     continue
                 candidates.append(resolved)
             except OSError:
+                skipped_unreadable += 1
                 continue
     else:
         for current, directory_names, file_names in os.walk(source, followlinks=False):
@@ -89,6 +92,7 @@ def inventory_evidence_path_impl(
                         continue
                     safe_directories.append(name)
                 except OSError:
+                    skipped_unreadable += 1
                     continue
             directory_names[:] = safe_directories
             for name in file_names:
@@ -104,6 +108,7 @@ def inventory_evidence_path_impl(
                     if resolved.is_file():
                         candidates.append(resolved)
                 except OSError:
+                    skipped_unreadable += 1
                     continue
     candidates.sort(key=lambda item: str(item).lower())
 
@@ -112,10 +117,12 @@ def inventory_evidence_path_impl(
     total_bytes = 0
     hashed_bytes = 0
     hash_budget_exhausted = False
+    hash_errors = 0
     for path in candidates[:file_limit]:
         try:
             stat = path.stat()
         except OSError:
+            skipped_unreadable += 1
             continue
         size = stat.st_size
         total_bytes += size
@@ -128,6 +135,7 @@ def inventory_evidence_path_impl(
                 hashed_bytes += size
             except OSError:
                 digest = None
+                hash_errors += 1
         elif include_sha256:
             hash_budget_exhausted = True
         relative = path.name if source.is_file() else str(path.relative_to(source))
@@ -152,6 +160,16 @@ def inventory_evidence_path_impl(
         warnings.append(f"Skipped {skipped_links} symbolic-link entries.")
     if skipped_outside:
         warnings.append(f"Skipped {skipped_outside} entries resolving outside evidence roots.")
+    if skipped_unreadable:
+        warnings.append(
+            f"Skipped {skipped_unreadable} entries that could not be read; the inventory is incomplete."
+        )
+    if hash_errors:
+        warnings.append(f"SHA-256 could not be computed for {hash_errors} readable files.")
+    evidence_digest = None
+    if source.is_file() and include_sha256:
+        # Reuse the digest already computed for the single record when available.
+        evidence_digest = records[0]["sha256"] if records else None
     return {
         "schema_version": "1.0",
         "status": "DEGRADED" if warnings else "SUCCESS",
@@ -165,13 +183,14 @@ def inventory_evidence_path_impl(
         "hashed_bytes": hashed_bytes,
         "extension_counts": dict(sorted(extension_counts.items())),
         "files": records,
-        "truncated": len(candidates) > len(records),
+        "truncated": len(candidates) > file_limit,
+        "skipped_unreadable_count": skipped_unreadable,
         "warnings": warnings,
         "note": "; ".join(warnings) if warnings else None,
         "provenance": {
             "tool_name": "artifact-forensic-inventory",
             "tool_version": "1.0.0",
-            "evidence_digest": sha256_file(source) if source.is_file() and include_sha256 else None,
+            "evidence_digest": evidence_digest,
             "source_folder": str(source.parent if source.is_file() else source),
             "analyzed_copy": False,
         },

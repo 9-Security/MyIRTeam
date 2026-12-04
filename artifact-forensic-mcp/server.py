@@ -1203,12 +1203,16 @@ def inventory_evidence_path(
         include_sha256,
         max_files,
     )
-    resolved_input = _resolve(input_path)
+    try:
+        target_type = "artifact_file" if _resolve(input_path).is_file() else "artifact_folder"
+    except (OSError, ValueError):
+        # The impl already reported the invalid path; only the target label is unknown.
+        target_type = "artifact_folder"
     return artifact_response(
         response_format,
         "inventory_evidence_path",
         data,
-        "artifact_file" if resolved_input.is_file() else "artifact_folder",
+        target_type,
         input_path,
     )
 
