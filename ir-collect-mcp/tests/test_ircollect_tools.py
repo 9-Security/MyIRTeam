@@ -415,9 +415,8 @@ def check_engine_lock_windows(m: types.ModuleType, temp: Path) -> None:
         return
     system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
     source = system_root / "System32" / "hostname.exe"
-    if not source.is_file():
-        print(f"note: {source} not found; skipping the engine file-lock check.")
-        return
+    # Fail rather than skip: a silently skipped lock check would hide a broken lock.
+    assert source.is_file(), f"{source} is required for the Windows engine file-lock check"
     lock_dir = temp / "lock"
     lock_dir.mkdir()
     exe = lock_dir / "IR_Collect.exe"
