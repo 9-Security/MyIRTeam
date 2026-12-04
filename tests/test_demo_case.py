@@ -1,6 +1,6 @@
 """Checks for the synthetic demo case under examples/demo-case.
 
-1. Every report ingests through ir-collect's report path without IR_Collect.exe,
+1. Every report ingests through ir-collect's report path without 9SEC_EvidW.exe,
    and the case's key facts are present (rules, shared hash, graph).
 2. Safety: the case contains only private or documentation IP addresses and
    reserved domain names, so no real infrastructure can be implied.
@@ -47,7 +47,7 @@ def case_text_files() -> list[Path]:
 
 
 def test_reports_ingest_without_engine() -> None:
-    config = Config(exe_path=ROOT / "does-not-exist" / "IR_Collect.exe", evidence_roots=(EVIDENCE_DIR.resolve(),))
+    config = Config(exe_path=ROOT / "does-not-exist" / "9SEC_EvidW.exe", evidence_roots=(EVIDENCE_DIR.resolve(),))
     assert sorted(path.name for path in EVIDENCE_DIR.iterdir()) == sorted(REPORTS)
     results = {}
     for name, schema in REPORTS.items():

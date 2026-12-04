@@ -14,7 +14,7 @@ English | [繁體中文](MANUAL.zh-TW.md)
 
 | Principle | How the kit implements it |
 |---|---|
-| Minimal footprint | The victim side runs **one** collector, `IR_Collect.exe`, and no AI / MCP |
+| Minimal footprint | The victim side runs **one** collector, `9SEC_EvidW.exe`, and no AI / MCP |
 | Do not contaminate the suspect disk | The output ZIP is **written back to the USB drive**, not to the endpoint's C: |
 | Admissibility / chain of custody | The ZIP comes with a `.sha256` sidecar + `evidence_digest` (per-file hashes) + tool versions; `collection_log.txt` records the operator / time / host |
 | Analysis separated from collection | Collection side = this USB drive; analysis side = the lab's `ir-collect` toolchain |
@@ -25,10 +25,10 @@ English | [繁體中文](MANUAL.zh-TW.md)
 
 ```text
 usb-collect\
-  IR_Collect.exe        The collector (single exe, .NET Framework 4.5+, no installation)
+  9SEC_EvidW.exe        The collector (single exe, .NET Framework 4.5+, no installation)
   config.ini            Forensic settings (ForensicStrict + Fastest packaging + time budget)
   COLLECT.bat           One-step collection (requires elevation, output to USB, custody log)
-  CHECKSUMS.txt         SHA-256 of IR_Collect.exe (verify before deployment)
+  CHECKSUMS.txt         SHA-256 of 9SEC_EvidW.exe (verify before deployment)
   MANUAL.md             This manual
   FIELD_SOP.md          One-page field quick reference card
   README.md             Quick overview
@@ -44,9 +44,9 @@ usb-collect\
 ## 3. Preparation (once, on your own machine)
 
 1. Copy the whole `usb-collect\` folder to the root of the USB drive.
-2. **Verify the collector's integrity**: compute the SHA-256 of `IR_Collect.exe` on the drive and compare it with `CHECKSUMS.txt`.
+2. **Verify the collector's integrity**: compute the SHA-256 of `9SEC_EvidW.exe` on the drive and compare it with `CHECKSUMS.txt`.
    ```powershell
-   Get-FileHash .\IR_Collect.exe -Algorithm SHA256
+   Get-FileHash .\9SEC_EvidW.exe -Algorithm SHA256
    ```
    Take the drive out only if they match. Expected value: `28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00`.
 3. Confirm the drive is **writable** and has **enough space** (a collection ZIP is often several hundred MB; a large $MFT can make it bigger).
@@ -75,7 +75,7 @@ usb-collect\
 
 ## 5. Chain of custody and integrity
 
-- **Tool integrity**: verify the SHA-256 of `IR_Collect.exe` (against `CHECKSUMS.txt`) before and after collection.
+- **Tool integrity**: verify the SHA-256 of `9SEC_EvidW.exe` (against `CHECKSUMS.txt`) before and after collection.
 - **Evidence integrity**: `<zip>.sha256` is the hash of the whole package; the `summary`/coverage inside the ZIP carries `evidence_digest` (a rollup of per-file hashes) and `tool_version`.
 - **Records**: each collection appends `UTC | host | operator | evidence | exit` to `collection_log.txt`. The operator should also record the on-site time, authorization basis, and USB serial number in the case notes.
 - **Several hosts**: run COLLECT.bat once on each host; file names are distinguished by host name, so the lab can correlate across hosts.
@@ -118,7 +118,7 @@ usb-collect\
 | `exit=4` in `collection_log.txt` | The collection finished with coverage gaps; keep the ZIP and note the gaps listed in `collection_coverage.json` |
 | The ZIP hash does not match `.sha256` | Treat its integrity as doubtful and collect again; never draw conclusions from doubtful evidence |
 | Analysis returns "outside evidence roots" | Point `IRCOLLECT_EVIDENCE_ROOTS` at the folder holding the ZIP |
-| Analysis returns "no summary JSON" | Confirm that `IRCOLLECT_EXE` points to a valid IR_Collect.exe (the lab needs a copy too) |
+| Analysis returns "no summary JSON" | Confirm that `IRCOLLECT_EXE` points to a valid 9SEC_EvidW.exe (the lab needs a copy too) |
 | The certutil hash output looks wrong | Use PowerShell `Get-FileHash` instead; it does not affect the collection result |
 
 ---
@@ -126,7 +126,7 @@ usb-collect\
 ## 9. One-page flow
 
 ```text
-[Before]  Copy the kit to the USB drive -> verify the IR_Collect.exe SHA-256
+[Before]  Copy the kit to the USB drive -> verify the 9SEC_EvidW.exe SHA-256
    |
 [Field]   Run COLLECT.bat elevated -> <HOST>-<UTC>.zip (+.sha256) on the USB drive -> note hash/log -> eject safely
    |

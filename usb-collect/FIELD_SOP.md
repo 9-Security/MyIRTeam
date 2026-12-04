@@ -11,7 +11,7 @@ English | [繁體中文](FIELD_SOP.zh-TW.md)
 
 1. [ ] Confirm the **authorization** scope.
 2. [ ] The USB drive is writable, has enough space, and is dedicated to this task.
-3. [ ] (Recommended) The `IR_Collect.exe` SHA-256 has been checked against `CHECKSUMS.txt`.
+3. [ ] (Recommended) The `9SEC_EvidW.exe` SHA-256 has been checked against `CHECKSUMS.txt`.
 
 ## Collection (on the endpoint)
 

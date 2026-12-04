@@ -1,14 +1,14 @@
 """ir-collect MCP server (M1).
 
 A standalone, AI-agnostic MCP server that wraps IR_Collect's *offline* analysis
-engine (`IR_Collect.exe -analyze/-correlate/-graph`) and exposes it as read-only
+engine (`9SEC_EvidW.exe -analyze/-correlate/-graph`) and exposes it as read-only
 MCP tools any client can consume (Claude Code, Codex, Cursor, MyIRTeam/AGY, ...).
 
 M1 scope: `get_ircollect_info` + `analyze_artifact_folder`. See DESIGN.md.
 
 Design invariants (baked in here, not reliant on any external agent's rules):
   * Read-only vs a live host — only reads an already-collected artifact folder.
-  * winexe caveat — IR_Collect.exe is a WinForms winexe whose stdout is unreliable
+  * winexe caveat — 9SEC_EvidW.exe is a WinForms winexe whose stdout is unreliable
     when run headless, so every tool passes an explicit out.json and reads the FILE,
     never stdout.
   * Forensic soundness — `-analyze` writes derived CSVs into the folder, so by
@@ -220,7 +220,7 @@ CONFIG = load_config()
 
 def run_ircollect(cfg: Config, args: list[str], cwd: Path | None = None,
                   timeout: int | None = None) -> tuple[int, str, str]:
-    """Run IR_Collect.exe with args. Returns (exit_code, stdout_text, stderr_text).
+    """Run 9SEC_EvidW.exe with args. Returns (exit_code, stdout_text, stderr_text).
     stdout is unreliable for winexe — callers read the output FILE, not this.
 
     This is the only place the engine is launched, and it verifies the pin itself:
@@ -605,7 +605,7 @@ def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
 @mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
 @audited(LEDGER)
 def get_ircollect_info(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
-    """Report the wrapped IR_Collect.exe: path, existence, size, SHA-256, PE file
+    """Report the wrapped 9SEC_EvidW.exe: path, existence, size, SHA-256, PE file
     version, integrity vs the configured expected hash, the output schemas this
     server understands, and the configured evidence roots. Call this first to
     confirm the analysis engine is present and trusted. Set
@@ -675,7 +675,7 @@ def ingest_analysis_report(
     """Ingest an EXISTING IR_Collect JSON report (summary_v3 / correlation_v1 /
     graph_v1) produced elsewhere, as one evidence source. Detects the schema,
     validates it, caps size, and returns it normalized. Pure read — does not run
-    the engine, so it works cross-platform without IR_Collect.exe. The report path
+    the engine, so it works cross-platform without 9SEC_EvidW.exe. The report path
     must resolve under the configured evidence roots. Set response_format='evidence_v1'
     for the common Evidence Envelope."""
     result = ingest_analysis_report_impl(CONFIG, report_path)
@@ -759,7 +759,7 @@ async def collect_triage_package(
     import anyio  # MCP SDK dependency; imported lazily for source-only tests.
 
     target = evidence_id or "CURRENT_HOST"
-    # Gate evaluation hashes IR_Collect.exe and the prompt queries elevation;
+    # Gate evaluation hashes 9SEC_EvidW.exe and the prompt queries elevation;
     # both block, so keep them off the MCP event loop.
     gates = await anyio.to_thread.run_sync(
         lambda: collect_triage_package_gates(CONFIG, evidence_id, acknowledge_live_response)

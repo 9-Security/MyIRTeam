@@ -68,9 +68,13 @@ Changes to the standalone ledger package are listed in
   from the verified v0.26.0 release ZIP). This updates the `BUNDLED_IRCOLLECT_SHA256`
   pin, `mcp-config.example.json`, `.agents/mcp_config.json`, the external-tools
   manifest, `usb-collect/CHECKSUMS.txt`, and the deployment checklists.
-  Replace `External Tools/IR_Collect/IR_Collect.exe` and
-  `usb-collect/IR_Collect.exe` with the v0.26.0 release binary: the old binary
-  no longer matches the pin, so the server refuses to run it.
+- The engine executable keeps the release file name `9SEC_EvidW.exe`, which
+  IR_Collect has used since 0.25.1, instead of being renamed to
+  `IR_Collect.exe`. The default engine path is now
+  `External Tools/IR_Collect/9SEC_EvidW.exe`, and the USB kit runs
+  `usb-collect/9SEC_EvidW.exe`. Put the v0.26.0 release binary there unchanged;
+  an old `IR_Collect.exe` is no longer used, and an `IRCOLLECT_EXE` override
+  must point at the new file.
 - The USB field docs (`usb-collect/` manual, SOP, and README in both languages)
   now describe the two ForensicStrict confirmations that `COLLECT.bat` shows
   since IR_Collect 0.25.0: type `YES`, then `FORENSIC-STRICT`. Any other answer

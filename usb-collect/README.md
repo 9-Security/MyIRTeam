@@ -5,7 +5,7 @@ English | [繁體中文](README.zh-TW.md)
 > This English version is authoritative. Update both versions together
 > (`tests/test_translations.py` checks that they agree).
 
-> The public source repository does not include `IR_Collect.exe`. Before building a field USB drive, get the collector from a build / release you are entitled to use and distribute, put it in this directory, and verify its SHA-256 against `CHECKSUMS.txt`.
+> The public source repository does not include `9SEC_EvidW.exe`. Before building a field USB drive, get the collector from a build / release you are entitled to use and distribute, put it in this directory, and verify its SHA-256 against `CHECKSUMS.txt`.
 
 Take it to the **compromised endpoint for collection only**, then analyze back in the **forensic lab** with the `ir-collect` MCP server and AI (Model A).
 No AI / MCP runs on the victim host, keeping the footprint minimal.
@@ -21,7 +21,7 @@ Full instructions: [`MANUAL.md`](MANUAL.md).
 
 | File | Purpose |
 |---|---|
-| `IR_Collect.exe` | The collector (a single exe, no installation) |
+| `9SEC_EvidW.exe` | The collector (a single exe, no installation) |
 | `config.ini` | Forensic settings (ForensicStrict + Fastest packaging) |
 | `COLLECT.bat` | One-step collection (elevation, output to the USB drive, custody log) |
 | `CHECKSUMS.txt` | The collector's SHA-256 (verify before deployment) |

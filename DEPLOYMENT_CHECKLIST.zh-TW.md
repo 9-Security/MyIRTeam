@@ -71,7 +71,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 
 | # | 工具 | 版本 | 放置路徑（相對專案根目錄） | Pin 環境變數 | ☐ |
 |---|---|---|---|---|---|
-| 3.1 | IR_Collect（實驗室也需要一份） | 0.26.0 | `External Tools/IR_Collect/IR_Collect.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
+| 3.1 | IR_Collect（實驗室也需要一份） | 0.26.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
 | 3.2 | Hayabusa | 3.10.0 | `External Tools/Hayabusa/hayabusa.exe` | `HAYABUSA_EXPECTED_SHA256` | ☐ |
 | 3.3 | EvtxECmd | 2026.5.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
 | 3.4 | PECmd | 2026.5.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |

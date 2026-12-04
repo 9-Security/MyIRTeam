@@ -1,6 +1,6 @@
 """Tool-level tests for the ir-collect MCP server (ir-collect-mcp/server.py).
 
-IR_Collect.exe is never executed: run_ircollect is replaced by a fake engine
+9SEC_EvidW.exe is never executed: run_ircollect is replaced by a fake engine
 that writes the output JSON IR_Collect would write. The tests check that:
 - every offline tool refuses paths outside the evidence roots and a missing or
   tampered engine before running it;
@@ -140,7 +140,7 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
         archive.writestr("WKSTN-07/csv/prefetch.csv", "name\nx.exe\n")
     outside = temp / "outside"
     outside.mkdir()
-    exe = temp / "IR_Collect.exe"
+    exe = temp / "9SEC_EvidW.exe"
     exe.write_bytes(b"engine")
     work_dir = temp / "work"
     cfg = m.Config(
@@ -348,7 +348,7 @@ class FakeCompleted:
 
 
 def check_run_ircollect(m: types.ModuleType, temp: Path) -> None:
-    exe = temp / "run" / "IR_Collect.exe"
+    exe = temp / "run" / "9SEC_EvidW.exe"
     exe.parent.mkdir()
     exe.write_bytes(b"pinned-engine")
     pin = hashlib.sha256(b"pinned-engine").hexdigest()
@@ -419,7 +419,7 @@ def check_engine_lock_windows(m: types.ModuleType, temp: Path) -> None:
     assert source.is_file(), f"{source} is required for the Windows engine file-lock check"
     lock_dir = temp / "lock"
     lock_dir.mkdir()
-    exe = lock_dir / "IR_Collect.exe"
+    exe = lock_dir / "9SEC_EvidW.exe"
     exe.write_bytes(source.read_bytes())
     other = lock_dir / "other.exe"
     other.write_bytes(b"replacement")

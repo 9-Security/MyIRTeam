@@ -11,7 +11,7 @@
 
 1. [ ] 確認**授權**範圍。
 2. [ ] USB 可寫、空間足夠、專用於本任務。
-3. [ ] （建議）已驗過 `IR_Collect.exe` SHA-256 對上 `CHECKSUMS.txt`。
+3. [ ] （建議）已驗過 `9SEC_EvidW.exe` SHA-256 對上 `CHECKSUMS.txt`。
 
 ## 採集（在端點上）
 

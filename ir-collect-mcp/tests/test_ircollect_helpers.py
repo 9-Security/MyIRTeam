@@ -1,4 +1,4 @@
-"""Helper unit tests for the ir-collect MCP server. No IR_Collect.exe required."""
+"""Helper unit tests for the ir-collect MCP server. No 9SEC_EvidW.exe required."""
 from __future__ import annotations
 
 import contextlib
@@ -79,7 +79,7 @@ def check_exe_swap_after_integrity_check(m) -> None:
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td).resolve()
-        exe = root / "IR_Collect.exe"
+        exe = root / "9SEC_EvidW.exe"
         host_a = root / "evidence" / "HOST-A"
         host_b = root / "evidence" / "HOST-B"
         for host in (host_a, host_b):
@@ -183,7 +183,7 @@ def main() -> None:
     assert m.PROJECT_ROOT.resolve() == sys.modules["ir_collect.config"].PROJECT_ROOT.resolve()
     assert m._resolve("evidence") == (m.PROJECT_ROOT / "evidence").resolve()
     assert m.DEFAULT_IRCOLLECT_EXE == (
-        m.PROJECT_ROOT / "External Tools" / "IR_Collect" / "IR_Collect.exe"
+        m.PROJECT_ROOT / "External Tools" / "IR_Collect" / "9SEC_EvidW.exe"
     )
     # decode_output: utf-16 and utf-8
     assert m.decode_output("測試".encode("utf-16")) == "測試"
@@ -351,7 +351,7 @@ def main() -> None:
     # collection tool: evidence-id validation + double-gate + result shaping (mocked run, NO real -c)
     with tempfile.TemporaryDirectory() as td:
         root = Path(td).resolve()
-        dummy_exe = root / "IR_Collect.exe"
+        dummy_exe = root / "9SEC_EvidW.exe"
         dummy_exe.write_text("x")
         verified_integrity = m.ircollect_integrity_status(
             m.Config(
@@ -408,7 +408,7 @@ def main() -> None:
             unreadable_gate = m.ircollect_integrity_status(m.Config(exe_path=dummy_exe, expected_sha256=x_digest))
         finally:
             integrity_module.sha256_file = original_hash
-        assert "could not read IR_Collect.exe" in unreadable_info["error"], unreadable_info
+        assert "could not read 9SEC_EvidW.exe" in unreadable_info["error"], unreadable_info
         assert unreadable_info["integrity"] == {"expected_sha256": x_digest, "match": None}
         assert unreadable_gate["status"] == "FAILED" and unreadable_gate["code"] == "IRCOLLECT_HASH_FAILED"
 
@@ -548,7 +548,7 @@ def main() -> None:
         else:
             raise AssertionError("oversized ZIP member was not rejected")
 
-        dummy_exe = root / "IR_Collect.exe"
+        dummy_exe = root / "9SEC_EvidW.exe"
         dummy_exe.write_bytes(b"fake")
         cfg = m.Config(
             exe_path=dummy_exe,

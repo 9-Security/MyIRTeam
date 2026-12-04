@@ -17,7 +17,7 @@ from ir_collect.limits import (
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-DEFAULT_IRCOLLECT_EXE = PROJECT_ROOT / "External Tools" / "IR_Collect" / "IR_Collect.exe"
+DEFAULT_IRCOLLECT_EXE = PROJECT_ROOT / "External Tools" / "IR_Collect" / "9SEC_EvidW.exe"
 
 
 # --------------------------------------------------------------------------- #

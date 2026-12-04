@@ -149,7 +149,7 @@
     },
     {
       "id": "ir_collect",
-      "stable_relative_path": "External Tools/IR_Collect/IR_Collect.exe",
+      "stable_relative_path": "External Tools/IR_Collect/9SEC_EvidW.exe",
       "risk": "LOW",
       "sha256": "28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00",
       "purpose": "Offline analysis of an already-collected artifact folder (facts + ATT&CK Guided Hunt leads + cross-host correlation + investigation graph). Read-only; never collects from a live host. Wrapped by the ir-collect MCP server.",

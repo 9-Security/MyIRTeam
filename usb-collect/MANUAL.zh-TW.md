@@ -14,7 +14,7 @@
 
 | 原則 | 這套件怎麼落實 |
 |---|---|
-| 最小足跡 | 受害端只跑**一支**採集器 `IR_Collect.exe`,不跑 AI／MCP |
+| 最小足跡 | 受害端只跑**一支**採集器 `9SEC_EvidW.exe`,不跑 AI／MCP |
 | 不污染嫌疑碟 | 輸出 ZIP **寫回 USB**,不寫端點的 C: |
 | 可呈堂 / 保管鏈 | ZIP 帶 `.sha256` sidecar + `evidence_digest`(逐檔雜湊)+ 工具版本;`collection_log.txt` 記錄操作者／時間／主機 |
 | 分析與採集分離 | 採集端 = 這顆 USB;分析端 = 實驗室的 `ir-collect` 工具鏈 |
@@ -25,10 +25,10 @@
 
 ```text
 usb-collect\
-  IR_Collect.exe        採集器（單一 exe，.NET Framework 4.5+，免安裝）
+  9SEC_EvidW.exe        採集器（單一 exe，.NET Framework 4.5+，免安裝）
   config.ini            鑑識用設定（ForensicStrict + Fastest 打包 + 時間預算）
   COLLECT.bat           一鍵採集器（要求提權、輸出寫 USB、記保管鏈）
-  CHECKSUMS.txt         IR_Collect.exe 的 SHA-256（部署前先驗）
+  CHECKSUMS.txt         9SEC_EvidW.exe 的 SHA-256（部署前先驗）
   MANUAL.md             本手冊
   FIELD_SOP.md          現場一頁速查卡
   README.md             快速說明
@@ -44,9 +44,9 @@ usb-collect\
 ## 3. 事前準備（在你自己的機器上做一次）
 
 1. 把整個 `usb-collect\` 資料夾複製到 USB 根目錄。
-2. **驗證採集器完整性**:對 USB 上的 `IR_Collect.exe` 算 SHA-256,和 `CHECKSUMS.txt` 對照。
+2. **驗證採集器完整性**:對 USB 上的 `9SEC_EvidW.exe` 算 SHA-256,和 `CHECKSUMS.txt` 對照。
    ```powershell
-   Get-FileHash .\IR_Collect.exe -Algorithm SHA256
+   Get-FileHash .\9SEC_EvidW.exe -Algorithm SHA256
    ```
    對得上才帶出門。期望值:`28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00`。
 3. 確認 USB **可寫**且**空間充足**(採集 ZIP 常為數百 MB;含大型 $MFT 可能更大)。
@@ -75,7 +75,7 @@ usb-collect\
 
 ## 5. 保管鏈與完整性
 
-- **工具完整性**:採集前後都可對 `IR_Collect.exe` 驗 SHA-256(對 `CHECKSUMS.txt`)。
+- **工具完整性**:採集前後都可對 `9SEC_EvidW.exe` 驗 SHA-256(對 `CHECKSUMS.txt`)。
 - **證據完整性**:`<zip>.sha256` 是整包雜湊;ZIP 內的 `summary`/coverage 帶 `evidence_digest`(逐檔雜湊 rollup)與 `tool_version`。
 - **記錄**:`collection_log.txt` 每次追加 `UTC | host | operator | evidence | exit`。建議操作者另在案件筆記記下現場時間、授權依據、USB 序號。
 - **多台主機**:每台各跑一次 COLLECT.bat;檔名以主機名區分,回實驗室可做跨主機關聯。
@@ -118,7 +118,7 @@ usb-collect\
 | `collection_log.txt` 顯示 `exit=4` | 採集完成但有涵蓋缺口;保留 ZIP,並記下 `collection_coverage.json` 列出的缺口 |
 | ZIP 雜湊對不上 `.sha256` | 視為完整性存疑,重新採集;不要用存疑證據下結論 |
 | 分析時工具回「outside evidence roots」 | 把 `IRCOLLECT_EVIDENCE_ROOTS` 指到 ZIP 所在資料夾 |
-| 分析時回「no summary JSON」 | 確認 `IRCOLLECT_EXE` 指向有效的 IR_Collect.exe(實驗室端也要有一份) |
+| 分析時回「no summary JSON」 | 確認 `IRCOLLECT_EXE` 指向有效的 9SEC_EvidW.exe(實驗室端也要有一份) |
 | certutil 雜湊顯示異常 | 改用 PowerShell `Get-FileHash`;不影響採集結果 |
 
 ---
@@ -126,7 +126,7 @@ usb-collect\
 ## 9. 一頁流程
 
 ```text
-[事前] 複製套件到 USB -> 驗 IR_Collect.exe SHA-256
+[事前] 複製套件到 USB -> 驗 9SEC_EvidW.exe SHA-256
    |
 [現場] 提權跑 COLLECT.bat -> <HOST>-<UTC>.zip (+.sha256) 落在 USB -> 記 hash/log -> 安全退出
    |

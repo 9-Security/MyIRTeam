@@ -303,7 +303,7 @@ def main() -> int:
         "/.codex/",
         "/External Tools/*",
         "/Sysinternals Suite/",
-        "/usb-collect/IR_Collect.exe",
+        "/usb-collect/9SEC_EvidW.exe",
         "*.exe",
         "*.dll",
     ):

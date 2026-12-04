@@ -73,7 +73,7 @@ HTML_REPORT_COMPLETE
 | 狀況 | 處理方式 |
 |---|---|
 | ir-collect 未註冊 | 停止並回報 client/server 未載入；不得在調查中自行改設定，維護完成後開始新調查 |
-| IR_Collect.exe 缺失、pin 未設定或 SHA-256 不符 | 標為引擎不可用／完整性未通過，不宣稱重啟可修復 |
+| 9SEC_EvidW.exe 缺失、pin 未設定或 SHA-256 不符 | 標為引擎不可用／完整性未通過，不宣稱重啟可修復 |
 | ZIP 父目錄盤點不完整 | 立即停止，不得用 Shell 補看 sidecar。操作者可把 ZIP 與 sidecar 移到獨立資料夾後開始新調查 |
 | ZIP sidecar 不符或無法完整驗證 | 立即停止，不分析該 ZIP；保留驗證結果與限制 |
 | 資料夾或 ZIP 在 evidence roots 之外 | 回報設定限制，請使用者調整 `IRCOLLECT_EVIDENCE_ROOTS`；ZIP 的父目錄也必須位於 `ARTIFACT_EVIDENCE_ROOTS` 之下 |

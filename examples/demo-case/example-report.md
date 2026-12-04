@@ -27,7 +27,7 @@
 |---|---|
 | Case / ticket ID | DEMO-2026-001 |
 | Report time (UTC) | NOT AVAILABLE (example) |
-| Workflow | `deep-analysis` (report-only path: `IR_Collect.exe` not installed) |
+| Workflow | `deep-analysis` (report-only path: `9SEC_EvidW.exe` not installed) |
 | Event type | Suspected malware execution with persistence and lateral movement |
 | Detection source and time (UTC) | NOT AVAILABLE (reports were supplied without the originating alert) |
 | First / last observed activity (UTC) | 2026-11-18 01:12:05 / 2026-11-18 04:27:21 |
@@ -113,7 +113,7 @@
 
 ## 8. Coverage and limitations
 
-- `IR_Collect.exe` was not installed: `get_ircollect_info` returned `FAILED`, so
+- `9SEC_EvidW.exe` was not installed: `get_ircollect_info` returned `FAILED`, so
   the workflow took the report-only path. The reports were ingested as
   supplied; the raw artifacts behind them were not re-analyzed.
 - WKSTN-DEMO-01: SRUM was locked during collection, so network usage is

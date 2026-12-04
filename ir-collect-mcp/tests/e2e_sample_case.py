@@ -1,4 +1,4 @@
-"""Real end-to-end test: drive the actual IR_Collect.exe through the ir-collect
+"""Real end-to-end test: drive the actual 9SEC_EvidW.exe through the ir-collect
 server tools over an optional synthetic sample-case fixture.
 
 No live host, no elevation, no real evidence. Asserts the documented Guided Hunt
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = ROOT.parent
 MODULE_PATH = ROOT / "server.py"
 
-DEFAULT_EXE = PROJECT_ROOT / "External Tools" / "IR_Collect" / "IR_Collect.exe"
+DEFAULT_EXE = PROJECT_ROOT / "External Tools" / "IR_Collect" / "9SEC_EvidW.exe"
 DEFAULT_SAMPLE = ROOT / "tests" / "fixtures" / "sample-case"
 
 EXPECTED = {
@@ -109,7 +109,7 @@ def _run_minimal_smoke(m, exe: Path) -> int:
         assert provenance["source_zip_sha256_before"] == provenance["source_zip_sha256_after"]
         assert zip_result["archive_extraction"]["extracted_file_count"] == 1
     print(
-        "ir-collect minimal end-to-end smoke passed (real IR_Collect.exe over an "
+        "ir-collect minimal end-to-end smoke passed (real 9SEC_EvidW.exe over an "
         "anonymous synthetic folder and ZIP); richer correlation/graph drift assertions "
         "remain conditional on tests/fixtures/sample-case."
     )
@@ -122,7 +122,7 @@ def main() -> int:
     exe = Path(os.environ.get("IRCOLLECT_EXE", DEFAULT_EXE))
     sample = Path(os.environ.get("IRCOLLECT_SAMPLE_CASE", DEFAULT_SAMPLE)).resolve()
     if not exe.is_file():
-        print(f"SKIP: IR_Collect.exe not found at {exe} (set IRCOLLECT_EXE).")
+        print(f"SKIP: 9SEC_EvidW.exe not found at {exe} (set IRCOLLECT_EXE).")
         return 0
     integrity = m.ircollect_integrity_status(m.Config(exe_path=exe.resolve(), expected_sha256=_pin(m, exe)))
     if integrity["status"] != "SUCCESS":
@@ -224,7 +224,7 @@ def main() -> int:
               f"rules={sorted(zrules)}")
         assert EXPECTED["WKSTN-07"].issubset(zrules)
 
-    print("\nir-collect end-to-end test passed (real IR_Collect.exe over sample-case): "
+    print("\nir-collect end-to-end test passed (real 9SEC_EvidW.exe over sample-case): "
           "info + analyze + correlate + graph + ingest + triage-zip.")
     return 0
 

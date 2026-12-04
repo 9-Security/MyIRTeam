@@ -43,7 +43,7 @@ together.
   `Sysinternals Suite/` at the project root.
 - Put other analyzers at the `stable_relative_path` declared in
   `external_tools_manifest.json`.
-- Put the separately obtained field collector at `usb-collect/IR_Collect.exe` only when
+- Put the separately obtained field collector at `usb-collect/9SEC_EvidW.exe` only when
   building an authorized USB collection kit.
 
 Never commit the installed tool directories. Their presence is local deployment state,
