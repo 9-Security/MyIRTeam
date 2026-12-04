@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import logging
 import os
 from typing import Any
 import uuid
@@ -32,6 +33,11 @@ LEGACY_RESPONSE_FORMAT_DEFAULT = "off"
 _LEGACY_ENABLED_VALUES = frozenset({"on", "1", "true", "yes", "enabled"})
 
 
+_LEGACY_DISABLED_VALUES = frozenset({"off", "0", "false", "no", "disabled"})
+_LOGGER = logging.getLogger("myirteam.evidence")
+_legacy_enabled_warning_logged = False
+
+
 def legacy_response_format_enabled() -> bool:
     """True only when the operator explicitly enabled legacy output.
 
@@ -39,6 +45,32 @@ def legacy_response_format_enabled() -> bool:
     """
     value = os.environ.get(ENV_LEGACY_RESPONSE_FORMAT, LEGACY_RESPONSE_FORMAT_DEFAULT)
     return value.strip().lower() in _LEGACY_ENABLED_VALUES
+
+
+def _legacy_switch_explanation() -> str:
+    """Why legacy is refused, naming an unrecognised switch value if one was set."""
+    raw = os.environ.get(ENV_LEGACY_RESPONSE_FORMAT)
+    value = "" if raw is None else raw.strip().lower()
+    if value and value not in _LEGACY_DISABLED_VALUES:
+        accepted = "/".join(sorted(_LEGACY_ENABLED_VALUES))
+        return (
+            f"{ENV_LEGACY_RESPONSE_FORMAT}={raw!r} is not a recognised value and keeps "
+            f"legacy off; accepted enabling values: {accepted}"
+        )
+    return f"off by default; {ENV_LEGACY_RESPONSE_FORMAT}=on re-enables it until removal"
+
+
+def _warn_legacy_enabled_once() -> None:
+    """Log once per process that the temporary legacy switch is in use (stderr only)."""
+    global _legacy_enabled_warning_logged
+    if _legacy_enabled_warning_logged:
+        return
+    _legacy_enabled_warning_logged = True
+    _LOGGER.warning(
+        'response_format="legacy" is being served because %s is on. Legacy output is '
+        "retired and will be removed; migrate integrations to evidence_v1.",
+        ENV_LEGACY_RESPONSE_FORMAT,
+    )
 
 
 def utc_now() -> str:
@@ -296,8 +328,8 @@ def legacy_disabled_envelope(
         target_identifier=target_identifier,
         data={
             "error": (
-                f'response_format="legacy" is disabled on this server (off by default; '
-                f'{ENV_LEGACY_RESPONSE_FORMAT}=on re-enables it until removal). '
+                f'response_format="legacy" is disabled on this server '
+                f"({_legacy_switch_explanation()}). "
                 'Use response_format="evidence_v1". The tool was not run.'
             ),
             "code": LEGACY_DISABLED_CODE,
@@ -323,6 +355,7 @@ def format_tool_response(
         }
     if normalized == LEGACY_RESPONSE_FORMAT:
         if legacy_response_format_enabled():
+            _warn_legacy_enabled_once()
             return data
         # Defence in depth: audited tools refuse before running (see ledger.audited).
         return legacy_disabled_envelope(

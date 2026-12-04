@@ -179,16 +179,46 @@ def mcp_audited_tools(server_path: Path) -> set[str]:
 
 
 def string_constants(source_path: Path) -> dict[str, str]:
+    """Module-level ``NAME = "text"`` and ``NAME: str = "text"`` constants."""
     tree = ast.parse(source_path.read_text(encoding="utf-8"))
     constants: dict[str, str] = {}
     for node in tree.body:
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        else:
             continue
-        target = node.targets[0]
-        if isinstance(target, ast.Name) and isinstance(node.value, ast.Constant):
-            if isinstance(node.value.value, str):
-                constants[target.id] = node.value.value
+        if isinstance(target, ast.Name) and isinstance(value, ast.Constant):
+            if isinstance(value.value, str):
+                constants[target.id] = value.value
     return constants
+
+
+def check_legacy_retirement(policy: dict, evidence_constants: dict[str, str]) -> None:
+    """The manifest retirement phase must match the switch, error code, and code default."""
+    retirement = policy.get("legacy_response_retirement", {})
+    if (
+        not isinstance(retirement, dict)
+        or retirement.get("switch_env") != "MYIRTEAM_LEGACY_RESPONSE_FORMAT"
+        or retirement.get("disabled_error_code") != "LEGACY_RESPONSE_FORMAT_DISABLED"
+        or retirement.get("status") not in {"deprecated", "default_off", "removed"}
+    ):
+        fail("policy.legacy_response_retirement must declare the switch, error code, and status.")
+    if (
+        evidence_constants.get("ENV_LEGACY_RESPONSE_FORMAT") != retirement.get("switch_env")
+        or evidence_constants.get("LEGACY_DISABLED_CODE") != retirement.get("disabled_error_code")
+    ):
+        fail("Legacy retirement policy does not match myirteam_common/evidence.py.")
+    # The code default must match the declared phase: on while deprecated, off afterwards.
+    expected_default = "on" if retirement.get("status") == "deprecated" else "off"
+    if evidence_constants.get("LEGACY_RESPONSE_FORMAT_DEFAULT") != expected_default:
+        fail(
+            "LEGACY_RESPONSE_FORMAT_DEFAULT in myirteam_common/evidence.py must be "
+            f"{expected_default!r} for retirement status {retirement.get('status')!r}."
+        )
+    if (retirement.get("status") == "removed") != (policy.get("legacy_response_available") is False):
+        fail("legacy_response_available must be false exactly when legacy is removed.")
 
 
 def main() -> int:
@@ -274,29 +304,9 @@ def main() -> int:
         if policy.get(policy_name) != expected:
             fail(f"Unexpected policy value for {policy_name}.")
 
-    retirement = policy.get("legacy_response_retirement", {})
-    if (
-        not isinstance(retirement, dict)
-        or retirement.get("switch_env") != "MYIRTEAM_LEGACY_RESPONSE_FORMAT"
-        or retirement.get("disabled_error_code") != "LEGACY_RESPONSE_FORMAT_DISABLED"
-        or retirement.get("status") not in {"deprecated", "default_off", "removed"}
-    ):
-        fail("policy.legacy_response_retirement must declare the switch, error code, and status.")
-    evidence_constants = string_constants(ROOT / "myirteam_common" / "evidence.py")
-    if (
-        evidence_constants.get("ENV_LEGACY_RESPONSE_FORMAT") != retirement.get("switch_env")
-        or evidence_constants.get("LEGACY_DISABLED_CODE") != retirement.get("disabled_error_code")
-    ):
-        fail("Legacy retirement policy does not match myirteam_common/evidence.py.")
-    # The code default must match the declared phase: on while deprecated, off afterwards.
-    expected_default = "on" if retirement.get("status") == "deprecated" else "off"
-    if evidence_constants.get("LEGACY_RESPONSE_FORMAT_DEFAULT") != expected_default:
-        fail(
-            "LEGACY_RESPONSE_FORMAT_DEFAULT in myirteam_common/evidence.py must be "
-            f"{expected_default!r} for retirement status {retirement.get('status')!r}."
-        )
-    if (retirement.get("status") == "removed") != (policy.get("legacy_response_available") is False):
-        fail("legacy_response_available must be false exactly when legacy is removed.")
+    check_legacy_retirement(
+        policy, string_constants(ROOT / "myirteam_common" / "evidence.py")
+    )
 
     routing = manifest.get("intent_routing", {})
     if routing.get("schema_version") != "1.0":
