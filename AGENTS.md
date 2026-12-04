@@ -96,8 +96,8 @@ Available workflow IDs (the AGY adapter also provides slash aliases):
   allowlisted offline file: hashes, format, entropy, PE/overlay/strings, capa,
   and optional YARA, without executing the sample.
 
-When the user only asks "Is my computer infected?" or "Check my computer for
-anything abnormal", the resolver always returns `infection-investigation` and by
+When the user only asks "Is my computer infected?" or "Check this computer for
+suspicious activity" (or the Chinese 「我電腦有中毒嗎？」 or 「幫我分析電腦有沒有異常」), the resolver always returns `infection-investigation` and by
 default investigates the Windows host that runs the `local-forensic` MCP server,
 without first asking for a target. This is read-only live-host triage;
 `default_live_collection=false` still forbids automatically creating a collection
