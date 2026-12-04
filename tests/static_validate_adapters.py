@@ -52,6 +52,7 @@ def main() -> int:
 
     runtime_contracts = {
         "AGENTS.md": ROOT / "AGENTS.md",
+        "AGENTS.zh-TW.md": ROOT / "AGENTS.zh-TW.md",
         "CLAUDE.md": ROOT / "CLAUDE.md",
         ".agents/agents.md": AGENTS_DIR / "agents.md",
     }

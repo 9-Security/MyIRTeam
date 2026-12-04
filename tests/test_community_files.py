@@ -25,6 +25,8 @@ LINKED_DOCUMENTS = (
     "README.ja.md",
     "AI_AGENT_GUIDE.md",
     "AI_AGENT_GUIDE.zh-TW.md",
+    "AGENTS.md",
+    "AGENTS.zh-TW.md",
     "CONTRIBUTING.md",
     "CODE_OF_CONDUCT.md",
     "CHANGELOG.md",

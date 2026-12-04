@@ -20,7 +20,10 @@ import re
 
 ROOT = Path(__file__).resolve().parent.parent
 # (authoritative, translation)
-PAIRS = (("AI_AGENT_GUIDE.md", "AI_AGENT_GUIDE.zh-TW.md"),)
+PAIRS = (
+    ("AI_AGENT_GUIDE.md", "AI_AGENT_GUIDE.zh-TW.md"),
+    ("AGENTS.md", "AGENTS.zh-TW.md"),
+)
 FENCED_BLOCK = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
 
 
@@ -68,7 +71,7 @@ def test_pairs_agree() -> None:
 
 def main() -> None:
     test_pairs_agree()
-    print(f"translation tests passed ({len(PAIRS)} document pair).")
+    print(f"translation tests passed ({len(PAIRS)} document pairs).")
 
 
 if __name__ == "__main__":
