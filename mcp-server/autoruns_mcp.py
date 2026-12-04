@@ -379,7 +379,16 @@ def collect_autoruns(
                 "parsed": parsed,
             }
         )
-        if parsed["parse_errors"]:
+        if parsed.get("truncated"):
+            # The snapshot holds only the first row_limit rows: counts and pages
+            # are partial, so this summary is not a complete baseline.
+            summary["status"] = "DEGRADED"
+            summary["message"] = (
+                f"Autoruns output exceeded the {autoruns_view.MAX_SNAPSHOT_ROWS}-row snapshot "
+                "limit; later rows were not parsed, so counts and pages are incomplete. "
+                "Re-collect per official category selector for a complete baseline."
+            )
+        elif parsed["parse_errors"]:
             summary["status"] = "DEGRADED"
             summary["message"] = (
                 f"{len(parsed['parse_errors'])} Autoruns line(s) did not match the header; "
@@ -406,8 +415,8 @@ def read_autoruns_snapshot(
     """Page rows of an Autoruns snapshot previously collected with
     collect_autoruns(view='summary'). Does NOT run Autorunsc again: every page
     belongs to the same point-in-time snapshot and carries its original
-    collection time. Filter by Category substring (case-insensitive) and/or
-    flagged_only. limit is 1-500. Snapshots are kept in this server process only
+    collection time. Filter by exact Category name (case-insensitive, as listed
+    in counts_by_category) and/or flagged_only. limit is 1-500. Snapshots are kept in this server process only
     (the 8 most recent, at most 100,000 rows in total); if one is gone, collect
     a new summary. Set
     response_format='evidence_v1' for the common Evidence Envelope."""

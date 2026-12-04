@@ -135,6 +135,23 @@ def test_summary_and_pages(raw: str) -> None:
     assert page["collected_at_utc"] == "2026-01-01T00:00:00+00:00"
     last = autoruns.build_page(snapshot, offset=1, limit=1, category="services")
     assert last["next_offset"] is None
+    # Category filtering is an exact (case-insensitive) match, not a substring:
+    # "Logon" must not also return "Winlogon" rows.
+    logon_source = parsed["rows"][1]
+    winlogon_row = {
+        **logon_source,
+        "row_index": len(parsed["rows"]),
+        "category": "Winlogon",
+        "values": {**logon_source["values"], "Category": "Winlogon"},
+    }
+    mixed = {**snapshot, "parsed": {**parsed, "rows": [*parsed["rows"], winlogon_row]}}
+    logon = autoruns.build_page(mixed, offset=0, limit=50, category="LOGON")
+    assert logon["total_matching"] == 2
+    assert {row["values"]["Category"] for row in logon["rows"]} == {"Logon"}
+    assert autoruns.build_page(mixed, offset=0, limit=50, category="winlogon")["total_matching"] == 1
+    assert autoruns.build_page(mixed, offset=0, limit=50, category="log")["total_matching"] == 0
+    assert autoruns.build_page(snapshot, offset=0, limit=50, category="(no category)")["total_matching"] == 1
+    assert page["rows_truncated"] is False
     flagged = autoruns.build_page(snapshot, offset=0, limit=50, flagged_only=True)
     assert flagged["total_matching"] == 5
     assert all(row["values"] for row in flagged["rows"])
@@ -152,6 +169,8 @@ def test_summary_and_pages(raw: str) -> None:
     small.put({**snapshot, "snapshot_id": second})
     assert small.get(first) is None and small.get(second) is not None
     assert summary["summary_available"] is True
+    assert summary["rows_truncated"] is False
+    assert summary["row_limit"] == autoruns.MAX_SNAPSHOT_ROWS
     assert "UTF-8" in summary["output_text_sha256_basis"]
 
 
@@ -202,6 +221,22 @@ def test_server_tools(raw: str) -> None:
         assert headerless["data"]["fallback"]["view"] == "full"
         assert headerless["data"]["autoruns_snapshot_id"] is None and headerless["data"]["drilldown"] is None
         assert not headerless["snapshot_id"].startswith("ars_"), "no Autoruns snapshot is advertised"
+
+        # Hitting the row limit leaves a partial snapshot: DEGRADED, flagged as
+        # truncated, and the message says to re-collect per category selector.
+        module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: raw
+        original_limit = module.autoruns_view.MAX_SNAPSHOT_ROWS
+        module.autoruns_view.MAX_SNAPSHOT_ROWS = 3
+        try:
+            capped = module.collect_autoruns("*", view="summary")
+        finally:
+            module.autoruns_view.MAX_SNAPSHOT_ROWS = original_limit
+        assert capped["status"] == "DEGRADED"
+        assert capped["data"]["rows_truncated"] is True
+        assert capped["data"]["row_count"] == 3
+        assert "category selector" in capped["data"]["message"]
+        capped_page = module.read_autoruns_snapshot(capped["data"]["autoruns_snapshot_id"])
+        assert capped_page["data"]["rows_truncated"] is True
     finally:
         module.run_sysinternals_tool = original
 

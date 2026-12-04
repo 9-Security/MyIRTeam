@@ -146,10 +146,12 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
 
     rows: list[dict[str, Any]] = []
     parse_errors: list[str] = []
+    truncated = False
     for line_number, line in enumerate(lines[header_index + 1:], start=header_index + 2):
         if not line.strip():
             continue
         if len(rows) >= MAX_SNAPSHOT_ROWS:
+            truncated = True
             parse_errors.append(f"Row limit {MAX_SNAPSHOT_ROWS} reached; later rows were not parsed.")
             break
         fields = line.split("\t")
@@ -177,7 +179,13 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
         }
         row["flags"] = row_flags(row)
         rows.append(row)
-    return {"columns": columns, "rows": rows, "quoted_fields": quoted, "parse_errors": parse_errors}
+    return {
+        "columns": columns,
+        "rows": rows,
+        "quoted_fields": quoted,
+        "parse_errors": parse_errors,
+        "truncated": truncated,
+    }
 
 
 def row_flags(row: dict[str, Any]) -> list[str]:
@@ -263,6 +271,8 @@ def build_summary(
         ),
         "columns": parsed["columns"],
         "row_count": len(rows),
+        "rows_truncated": bool(parsed.get("truncated")),
+        "row_limit": MAX_SNAPSHOT_ROWS,
         "counts_by_category": dict(sorted(counts_by_category.items())),
         "enabled_counts": dict(sorted(enabled_counts.items())),
         "flag_counts": dict(sorted(flag_counts.items())),
@@ -295,11 +305,13 @@ def build_page(
     flagged_only: bool = False,
 ) -> dict[str, Any]:
     rows = snapshot["parsed"]["rows"]
+    # Exact (case-insensitive) match on the Category value: a substring match
+    # would let "Logon" also return "Winlogon" rows and mix persistence classes.
     wanted = category.strip().casefold()
     matching = [
         row
         for row in rows
-        if (not wanted or wanted in _category(row).casefold())
+        if (not wanted or wanted == _category(row).casefold())
         and (not flagged_only or review_flags(row))
     ]
     page = matching[offset: offset + limit]
@@ -313,6 +325,7 @@ def build_page(
         "output_text_sha256": snapshot["output_text_sha256"],
         "filter": {"category": category, "flagged_only": flagged_only},
         "total_rows": len(rows),
+        "rows_truncated": bool(snapshot["parsed"].get("truncated")),
         "total_matching": len(matching),
         "offset": offset,
         "limit": limit,
