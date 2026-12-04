@@ -33,7 +33,12 @@ from pathlib import Path
 import sys
 from typing import Any, Callable
 
-from myirteam_common.evidence import is_disabled_legacy_request, legacy_disabled_envelope
+from myirteam_common.evidence import (
+    is_disabled_legacy_request,
+    is_unsupported_response_format,
+    legacy_disabled_envelope,
+    unsupported_response_format_envelope,
+)
 from mcp_evidence_ledger import (
     GENESIS_PREV_HASH,
     LEDGER_SCHEMA_VERSION,
@@ -156,18 +161,24 @@ class EvidenceLedger(Ledger):
         )
 
 
-def _legacy_refusal(
+def _response_format_refusal(
     ledger: Ledger, tool_name: str, arguments: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """Refuse a legacy request before the tool runs unless legacy is enabled.
+    """Refuse an unusable response_format before the tool runs.
 
-    No host or evidence access happens for a refused request.
+    An unknown format, or legacy while legacy is disabled, would only be
+    rejected after the tool had collected; refusing first means no host or
+    evidence access happens for a request whose result would be discarded.
     """
     if "response_format" not in arguments:
         return None
-    if not is_disabled_legacy_request(arguments["response_format"]):
-        return None
-    return legacy_disabled_envelope(tool=f"{ledger.server_id}/{tool_name}")
+    response_format = arguments["response_format"]
+    tool = f"{ledger.server_id}/{tool_name}"
+    if is_unsupported_response_format(response_format):
+        return unsupported_response_format_envelope(tool=tool, response_format=response_format)
+    if is_disabled_legacy_request(response_format):
+        return legacy_disabled_envelope(tool=tool)
+    return None
 
 
 def audited(ledger: Ledger) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
@@ -180,11 +191,12 @@ def audited(ledger: Ledger) -> Callable[[Callable[..., Any]], Callable[..., Any]
     A ``response_format="legacy"`` request is refused before the tool runs
     unless the operator explicitly enabled legacy output
     (``MYIRTEAM_LEGACY_RESPONSE_FORMAT=on``); the refusal is sealed like any
-    other call.
+    other call. An unknown ``response_format`` is refused the same way, with
+    ``UNSUPPORTED_RESPONSE_FORMAT``.
 
     Apply it below ``@mcp.tool(...)`` so FastMCP registers the audited wrapper.
     """
-    return _core_audited(ledger, before_call=_legacy_refusal, wrap_result=to_tool_result)
+    return _core_audited(ledger, before_call=_response_format_refusal, wrap_result=to_tool_result)
 
 
 def _main(argv: list[str]) -> int:

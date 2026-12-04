@@ -23,6 +23,12 @@ Changes to the standalone ledger package are listed in
 
 ### Fixed
 
+- An unknown `response_format` (for example a typo such as `evidence-v1`) is now
+  refused before the tool runs, with an Evidence Envelope carrying
+  `UNSUPPORTED_RESPONSE_FORMAT` and the allowed values. Before, the tool ran in
+  full (for example Autoruns on the live host) and only then returned a plain
+  error, discarding what it had collected. A blank value now means the default,
+  like an empty one.
 - `mcp-server/README.md` said the tools return the legacy format by default; they
   default to `response_format="evidence_v1"`, and legacy output is off unless
   `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`.

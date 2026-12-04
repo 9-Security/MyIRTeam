@@ -213,6 +213,7 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 | Evidence roots 拒絕 | 修正 allowlist 設定，不使用 Shell 繞過 |
 | Guided Hunt 命中 | 形成待驗證假設，不直接提升為惡意判決 |
 | `LEDGER_WRITE_FAILED` limitation | 證據本身仍可用，但該次回應沒有保管鏈紀錄；在報告限制中列出 |
+| `UNSUPPORTED_RESPONSE_FORMAT` | 工具沒有執行，因此沒有採集任何資料；改以 `response_format="evidence_v1"` 重新呼叫。這不代表證據不存在 |
 | Client hook 拒絕 | 屬政策決定而非工具故障；不得改用其他工具繞過，回報被阻擋的動作 |
 | `AUTORUNS_SNAPSHOT_NOT_FOUND` | Snapshot 只存在於該 server process（最近 8 份，且合計最多 100,000 列）；重新取得摘要，不得混用不同 snapshot 的列 |
 | Elicitation 被拒或不可用 | Live collection 未執行；不得重試繞過，改分析已採集的證據 |

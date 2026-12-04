@@ -128,7 +128,13 @@ def main() -> None:
         target_identifier="HOST1",
         data={},
     )
-    assert "error" in invalid and invalid["allowed_response_formats"] == ["legacy", "evidence_v1"]
+    assert invalid["status"] == "FAILED" and invalid["data"]["code"] == "UNSUPPORTED_RESPONSE_FORMAT"
+    assert invalid["data"]["allowed_response_formats"] == ["legacy", "evidence_v1"]
+    assert "'xml'" in invalid["data"]["error"]
+    long_invalid = format_tool_response(
+        "x" * 10_000, tool="t/x", target_type="live_host", target_identifier="H", data={}
+    )
+    assert "[TRUNCATED]" in long_invalid["data"]["error"] and len(long_invalid["data"]["error"]) < 300
 
     previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
     try:

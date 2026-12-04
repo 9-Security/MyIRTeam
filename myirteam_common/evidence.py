@@ -8,6 +8,9 @@ The legacy format is being retired and is off by default: legacy requests fail
 closed with an Evidence Envelope carrying LEGACY_RESPONSE_FORMAT_DISABLED, and
 the tool is not run. Operators with an integration that still needs it can
 re-enable it temporarily with MYIRTEAM_LEGACY_RESPONSE_FORMAT=on until removal.
+
+An unknown response_format also fails closed before the tool runs, with an
+Evidence Envelope carrying UNSUPPORTED_RESPONSE_FORMAT and the allowed values.
 """
 
 from __future__ import annotations
@@ -27,6 +30,9 @@ ALLOWED_RESPONSE_FORMATS = (LEGACY_RESPONSE_FORMAT, EVIDENCE_RESPONSE_FORMAT)
 MAX_TARGET_IDENTIFIER_LENGTH = 2048
 ENV_LEGACY_RESPONSE_FORMAT = "MYIRTEAM_LEGACY_RESPONSE_FORMAT"
 LEGACY_DISABLED_CODE = "LEGACY_RESPONSE_FORMAT_DISABLED"
+UNSUPPORTED_FORMAT_CODE = "UNSUPPORTED_RESPONSE_FORMAT"
+# How much of an unsupported value is echoed back (it is caller-controlled).
+MAX_ECHOED_FORMAT_LENGTH = 64
 # Retirement phase "default_off": legacy is refused unless explicitly enabled.
 # static_validate keeps this in step with policy.legacy_response_retirement.
 LEGACY_RESPONSE_FORMAT_DEFAULT = "off"
@@ -78,7 +84,8 @@ def utc_now() -> str:
 
 
 def normalize_response_format(value: str | None) -> str | None:
-    normalized = str(value or EVIDENCE_RESPONSE_FORMAT).strip().lower()
+    # None, empty, and blank all mean the default format.
+    normalized = str(value or "").strip().lower() or EVIDENCE_RESPONSE_FORMAT
     return normalized if normalized in ALLOWED_RESPONSE_FORMATS else None
 
 
@@ -338,6 +345,39 @@ def legacy_disabled_envelope(
     )
 
 
+def is_unsupported_response_format(response_format: Any) -> bool:
+    """True when response_format names no supported format (None means the default)."""
+    return normalize_response_format(None if response_format is None else str(response_format)) is None
+
+
+def unsupported_response_format_envelope(
+    *,
+    tool: str,
+    response_format: Any,
+    target_type: str = "project_contract",
+    target_identifier: Any = "response_format",
+    snapshot_id: str | None = None,
+) -> dict[str, Any]:
+    """Fail-closed refusal for a response_format that names no supported format."""
+    echoed = repr(response_format)
+    if len(echoed) > MAX_ECHOED_FORMAT_LENGTH:
+        echoed = echoed[:MAX_ECHOED_FORMAT_LENGTH] + "...[TRUNCATED]"
+    return build_evidence_envelope(
+        tool=tool,
+        target_type=target_type,
+        target_identifier=target_identifier,
+        data={
+            "error": (
+                f"Unsupported response_format: {echoed}. "
+                'Use response_format="evidence_v1". The tool was not run.'
+            ),
+            "code": UNSUPPORTED_FORMAT_CODE,
+            "allowed_response_formats": list(ALLOWED_RESPONSE_FORMATS),
+        },
+        snapshot_id=snapshot_id,
+    )
+
+
 def format_tool_response(
     response_format: str | None,
     *,
@@ -349,10 +389,14 @@ def format_tool_response(
 ) -> Any:
     normalized = normalize_response_format(response_format)
     if normalized is None:
-        return {
-            "error": f"Unsupported response_format: {response_format!r}.",
-            "allowed_response_formats": list(ALLOWED_RESPONSE_FORMATS),
-        }
+        # Defence in depth: audited tools refuse before running (see ledger.audited).
+        return unsupported_response_format_envelope(
+            tool=tool,
+            response_format=response_format,
+            target_type=target_type,
+            target_identifier=target_identifier,
+            snapshot_id=snapshot_id,
+        )
     if normalized == LEGACY_RESPONSE_FORMAT:
         if legacy_response_format_enabled():
             _warn_legacy_enabled_once()

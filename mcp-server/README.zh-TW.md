@@ -71,5 +71,5 @@
 MCP Server 只做唯讀、參數受限的確定性蒐證與封裝，不負責風險分類、因果判定或報告。工具錯誤和權限不足必須由呼叫端保留為證據限制；不得解讀為活動未發生。
 
 所有工具預設使用 `response_format="evidence_v1"`，回傳 MyIRTeam Evidence
-Envelope；未知格式會回傳允許值且不執行替代管道。`response_format="legacy"` 已預設
+Envelope；未知格式會在工具執行前被拒絕，回傳 `UNSUPPORTED_RESPONSE_FORMAT` 與允許值。`response_format="legacy"` 已預設
 關閉，僅在 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 時作舊 client 暫時相容。
