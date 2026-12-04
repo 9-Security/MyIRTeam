@@ -4,8 +4,10 @@ A translation may word things differently, but it must not change the contract.
 For each pair this checks that both versions have:
 
 1. the same numbered sections and the same code-named subsections, in order;
-2. identical fenced code blocks, except that ```text blocks (diagrams written
-   in the document's language) are only counted;
+2. the same fenced code blocks, in order and identical, except that a ```text
+   diagram whose translation contains translated (non-ASCII) text only needs
+   the same number of lines; ASCII-only ```text blocks such as commands or
+   settings must still be identical;
 3. the same inline code spans, each the same number of times (tool names,
    arguments, states, paths);
 4. the same link targets, each the same number of times, apart from the links
@@ -62,8 +64,7 @@ def structure(name: str, counterpart: str, translated: bool) -> dict[str, object
     return {
         "numbered sections": re.findall(r"^## (\d+)\.", prose, flags=re.MULTILINE),
         "code subsections": re.findall(r"^### (`[^`]+`)", prose, flags=re.MULTILINE),
-        "fenced blocks": [block for block in blocks if not block.startswith("```text\n")],
-        "text diagrams": sum(1 for block in blocks if block.startswith("```text\n")),
+        "fenced blocks": blocks,
         "code spans": Counter(normalize(span) for span in re.findall(r"`([^`\n]+)`", prose)),
         "links": links,
         "table rows": sum(1 for line in prose.splitlines() if line.startswith("|")),
@@ -73,13 +74,35 @@ def structure(name: str, counterpart: str, translated: bool) -> dict[str, object
     }
 
 
+def is_translated_diagram(source_block: str, translated_block: str) -> bool:
+    """A ```text diagram may be reworded only where the translation translated it."""
+    return (
+        source_block.startswith("```text\n")
+        and translated_block.startswith("```text\n")
+        and not translated_block.isascii()
+        and source_block.count("\n") == translated_block.count("\n")
+    )
+
+
+def blocks_agree(source_blocks: list[str], translated_blocks: list[str]) -> bool:
+    return len(source_blocks) == len(translated_blocks) and all(
+        source == translated or is_translated_diagram(source, translated)
+        for source, translated in zip(source_blocks, translated_blocks)
+    )
+
+
 def test_pairs_agree() -> None:
     for source, translation in PAIRS:
         expected = structure(source, translation, translated=False)
         actual = structure(translation, source, translated=True)
         for key, value in expected.items():
             other = actual[key]
-            if isinstance(value, Counter) and isinstance(other, Counter):
+            if key == "fenced blocks":
+                assert isinstance(value, list) and isinstance(other, list)
+                assert blocks_agree(value, other), (
+                    f"{translation} vs {source}: fenced blocks differ: {other!r} != {value!r}"
+                )
+            elif isinstance(value, Counter) and isinstance(other, Counter):
                 assert value == other, (
                     f"{translation} vs {source}: {key} differ; more in {source}: {dict(value - other)}; "
                     f"more in {translation}: {dict(other - value)}"
