@@ -18,9 +18,9 @@ an optional AGY adapter, not a core dependency.
 
 > Language of the other documents: `BOOTSTRAP.md`, `CLAUDE.md`, `SECURITY.md`,
 > `ir-collect-mcp/README.md`, `AI_AGENT_GUIDE.md`, `AGENTS.md`, `PORTABLE.md`,
-> `DEPLOYMENT_CHECKLIST.md`, and the `mcp-server/` and `artifact-forensic-mcp/`
-> READMEs are in English (all but the first four also have Traditional Chinese
-> translations). The `usb-collect/` manuals and `ir-collect-mcp/DESIGN.md` are
+> `DEPLOYMENT_CHECKLIST.md`, the `mcp-server/` and `artifact-forensic-mcp/`
+> READMEs, and the `usb-collect/` manuals are in English (all but the first four
+> also have Traditional Chinese translations). `ir-collect-mcp/DESIGN.md` is
 > currently in Traditional Chinese.
 
 ## Why MyIRTeam

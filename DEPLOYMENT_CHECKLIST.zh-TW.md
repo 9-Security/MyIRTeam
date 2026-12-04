@@ -18,7 +18,7 @@ usb-collect\COLLECT.bat               2. 放到 evidence roots 內
 ```
 
 相關文件：[`README.zh-TW.md`](README.zh-TW.md)、[`PORTABLE.zh-TW.md`](PORTABLE.zh-TW.md)、
-[`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)、
+[`usb-collect/MANUAL.zh-TW.md`](usb-collect/MANUAL.zh-TW.md)、
 [`External Tools/README.md`](External%20Tools/README.md)、
 [`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md) §5。
 
@@ -155,7 +155,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 | 9.5 | 以作業系統權限保護 ledger | `cases/ledger/` 只允許 MCP server 執行帳號寫入；分析師與 agent 帳號唯讀 | ☐ |
 | 9.6 | 以作業系統權限保護 guard | `.claude/` 對 agent 執行帳號唯讀；維護時由管理者在 Claude Code 以外修改 | ☐ |
 | 9.7 | 不手動修改、搬移或刪除 ledger | 歸檔時連同案件整個複製封存 | ☐ |
-| 9.8 | 案件筆記記錄現場時間、授權依據、操作者、USB 序號 | 見 [`usb-collect/MANUAL.md`](usb-collect/MANUAL.md) §5 | ☐ |
+| 9.8 | 案件筆記記錄現場時間、授權依據、操作者、USB 序號 | 見 [`usb-collect/MANUAL.zh-TW.md`](usb-collect/MANUAL.zh-TW.md) §5 | ☐ |
 
 ## 10. 上線判定
 

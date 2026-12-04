@@ -122,9 +122,9 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 [判定] 呼叫端 AI 執行 SOC 因果 + 嚴格覆核 + 報告（Guided Hunt 命中是線索,不是判決）
 ```
 
-- 現場速查:[`usb-collect/FIELD_SOP.md`](usb-collect/FIELD_SOP.md)
+- 現場速查:[`usb-collect/FIELD_SOP.zh-TW.md`](usb-collect/FIELD_SOP.zh-TW.md)
 - 實驗室分析主機部署:[`DEPLOYMENT_CHECKLIST.zh-TW.md`](DEPLOYMENT_CHECKLIST.zh-TW.md)
-- 完整使用手冊:[`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)
+- 完整使用手冊:[`usb-collect/MANUAL.zh-TW.md`](usb-collect/MANUAL.zh-TW.md)
 - 分析引擎(MCP)設計與工具清單:[`ir-collect-mcp/DESIGN.md`](ir-collect-mcp/DESIGN.md)、[`ir-collect-mcp/README.md`](ir-collect-mcp/README.md)
 
 ## ir-collect MCP（AI 無關,任何 MCP client 可用）

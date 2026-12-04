@@ -36,6 +36,9 @@ PAIRS = (
     ("PORTABLE.md", "PORTABLE.zh-TW.md"),
     ("mcp-server/README.md", "mcp-server/README.zh-TW.md"),
     ("artifact-forensic-mcp/README.md", "artifact-forensic-mcp/README.zh-TW.md"),
+    ("usb-collect/README.md", "usb-collect/README.zh-TW.md"),
+    ("usb-collect/FIELD_SOP.md", "usb-collect/FIELD_SOP.zh-TW.md"),
+    ("usb-collect/MANUAL.md", "usb-collect/MANUAL.zh-TW.md"),
 )
 FENCED_BLOCK = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
 TRANSLATED_SUFFIX = re.compile(r"\.zh-TW\.md(?=$|#)")
