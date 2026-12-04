@@ -1,32 +1,34 @@
 ---
-description: 以狀態機依序完成 Windows Autoruns 持久化基準、定向補證、@shar 因果分析、嚴格覆核與報告輸出。
+description: A state machine that builds the Windows Autoruns persistence baseline, then runs targeted enrichment, @shar causal analysis, strict review, and report output in order.
 ---
 
 # /infection-investigation
 
-使用者詢問「我電腦有中毒嗎」、「幫我檢查是否被入侵」、「這台 Windows 是否可疑」或相近問題時，啟動此流程。
+English | [繁體中文](../../docs/zh-TW/agents/workflows/infection-investigation.md)
 
-## 預設範圍
+Start this flow when the user asks "is my computer infected?", "check whether I've been compromised", "is this Windows machine suspicious?", or something similar.
 
-未指定目標時，直接調查目前執行 AGY 的 Windows 主機，不先反問。
+## Default scope
 
-開始時只需簡短告知：
+When no target is given, investigate the Windows host running AGY directly; do not ask back first.
+
+At the start, only say briefly (in the user's language):
 
 ```text
-我會先確認本機鑑識工具與權限，再以 Autoruns 建立持久化基準，針對需覆核項目補做簽章、程序、網路與必要 DLL 證據，接著由 @shar 進行因果關聯，最後完成嚴格覆核與報告。
+I will first check the local forensic tools and privileges, build a persistence baseline with Autoruns, add signature, process, network, and necessary DLL evidence for items that need review, have @shar correlate the causes, and finish with a strict review and a report.
 ```
 
-## 不可變限制
+## Immutable constraints
 
-- 同一個 AGY 主代理依序切換角色，不建立 Subagent。
-- 只能直接調用 `local-forensic` MCP。
-- 不得使用 Shell、臨時腳本、內部步驟輸出檔、brain、scratch 或舊報告。
-- 不得在調查中修改代理、Skill、Workflow、MCP Server 或設定。
-- 不得等待 `@shar` 或使用者核准核心流程。
-- MCP 不負責風險分類、因果分析或報告。
-- 不得把缺少證據解釋為活動未發生。
+- The same AGY main agent switches roles in order; do not create subagents.
+- Call only the `local-forensic` MCP directly.
+- Do not use a shell, ad-hoc scripts, internal step output files, brain, scratch, or earlier reports.
+- During the investigation do not modify agents, skills, workflows, MCP servers, or configuration.
+- Do not wait for `@shar` or for user approval of the core flow.
+- MCP does not do risk classification, causal analysis, or reporting.
+- Never interpret missing evidence as the activity not having happened.
 
-## 狀態機
+## State machine
 
 ```text
 START
@@ -34,7 +36,7 @@ START
 PREFLIGHT_OK | PREFLIGHT_DEGRADED
   ↓ autoruns
 BASELINE_COMPLETE | BASELINE_PARTIAL
-  ↓ 初步覆核
+  ↓ initial triage
 TRIAGE_COMPLETE
   ↓ forensic-scan
 ENRICHMENT_COMPLETE | ENRICHMENT_DEGRADED
@@ -44,108 +46,108 @@ CORRELATION_COMPLETE
 ASSESSMENT_COMPLETE
   ↓ forensic-report
 DIALOG_REPORT_COMPLETE
-  ↓ 使用者選用
+  ↓ user opt-in
 HTML_REPORT_COMPLETE
 ```
 
-## 執行步驟
+## Steps
 
-### 1. 環境預檢
+### 1. Environment preflight
 
-切換至證據蒐集員，執行 `forensic-preflight`。
+Switch to the evidence collector and run `forensic-preflight`.
 
-- `PREFLIGHT_FAILED`：停止調查並說明具體原因。
-- `PREFLIGHT_DEGRADED`：繼續，但將限制帶入所有後續結論。
+- `PREFLIGHT_FAILED`: stop the investigation and state the concrete reason.
+- `PREFLIGHT_DEGRADED`: continue, but carry the limitations into every later conclusion.
 
-### 2. Autoruns 基準
+### 2. Autoruns baseline
 
-證據蒐集員執行 `autoruns`。
+The evidence collector runs `autoruns`.
 
-- 先以 `collect_autoruns(category="*", view="summary")` 取得摘要：列數、各 Category 計數、事實屬性 flags、最多 200 筆 flagged rows、輸出文字 SHA-256（`output_text_sha256`，解碼後 UTF-8 文字，非 autorunsc 原始 UTF-16 位元組）與 `autoruns_snapshot_id`。
-- 需要更多列時，以 `read_autoruns_snapshot(snapshot_id, ...)` 對**同一 snapshot** 分頁（可依 Category 或 `flagged_only` 篩選）；不得為分頁重新採集。
-- 摘要回報 `summary_available=false`（DEGRADED，無法辨識表頭）時，改用 `view="full"`；full 輸出截斷時，以官方 Category selector 分段重取。摘要 `rows_truncated=true` 時同樣按 Category selector 分段重取摘要，並在報告標示基準不完整。
-- Flags 只用於排定覆核優先順序，不是判定；未被 flag 的列不代表已排除。
-- 不得讀取 MCP 以外的轉存檔補齊。
-- 產生 `review_items`、Baseline 完整性狀態，以及各 Category「逐列覆核數／總列數」。
+- First get the summary with `collect_autoruns(category="*", view="summary")`: row count, per-Category counts, factual attribute flags, up to 200 flagged rows, the output text SHA-256 (`output_text_sha256`, of the decoded UTF-8 text, not autorunsc's raw UTF-16 bytes), and `autoruns_snapshot_id`.
+- When more rows are needed, page the **same snapshot** with `read_autoruns_snapshot(snapshot_id, ...)` (filtering by Category or `flagged_only` is possible); never re-collect just to page.
+- When the summary reports `summary_available=false` (DEGRADED, the header could not be recognized), use `view="full"` instead; when the full output is truncated, re-collect in parts with the official Category selectors. When the summary reports `rows_truncated=true`, likewise re-collect the summary in parts by Category selector and mark the baseline as incomplete in the report.
+- Flags only order the review; they are not an assessment, and an unflagged row is not ruled out.
+- Do not read dump files outside MCP to fill gaps.
+- Produce `review_items`, the baseline completeness state, and per-Category "rows individually reviewed / total rows".
 
-沒有任何可見 Autoruns 證據時，不得繼續產生主機安全結論。
+Without any visible Autoruns evidence, do not go on to produce a host safety conclusion.
 
-### 3. 初步覆核
+### 3. Initial triage
 
-切換至資深鑑識調查員。
+Switch to the senior forensic investigator.
 
-只根據啟動位置、啟動方式、檔案存在性及 Autoruns 實際欄位，將項目分成：
+Using only the launch location, the launch method, file existence, and the actual Autoruns fields, sort the items into:
 
 - `REVIEW_REQUIRED`
 - `LOW_PRIORITY`
 - `INSUFFICIENT_DATA`
 
-此階段不得輸出已確認惡意。
+This stage must not output confirmed malice.
 
-### 4. 定向補證
+### 4. Targeted enrichment
 
-切換至證據蒐集員，執行 `forensic-scan`。
+Switch to the evidence collector and run `forensic-scan`.
 
-- 只處理 `review_items`。
-- 優先批次簽章與定向程序查詢。
-- 只有相關程序存在時才查該 PID／名稱的網路連線。
-- DLL 僅在可能改變判定時取得。
-- Review Item 涉及 Service、Scheduled Task 或 WMI 時，執行 `persistence-crosscheck`。
-- 涉及 Defender Detection、Exclusion、帳號或目前網路背景時，執行 `endpoint-context`。
-- 工具失敗不使用替代 Shell，改列為證據缺口。
+- Handle only `review_items`.
+- Prefer batched signature checks and targeted process queries.
+- Query network connections for a PID / name only when the related process exists.
+- Get DLLs only when they could change the assessment.
+- When a review item involves a service, scheduled task, or WMI, run `persistence-crosscheck`.
+- When it involves a Defender detection, an exclusion, an account, or the current network context, run `endpoint-context`.
+- When a tool fails, do not substitute a shell; list it as an evidence gap.
 
-### 5. @shar 因果分析
+### 5. @shar causal analysis
 
-切換至 `@shar`，執行 `shar-causal-analysis`。
+Switch to `@shar` and run `shar-causal-analysis`.
 
-- 重用既有證據。
-- 建立 Autorun → File → Signature → Process → Network → DLL 關聯鏈。
-- 每個節點標示關聯狀態。
-- 最多允許一次會改變判定的定向補證循環。
-- 不得宣告使用者核准，也不得停止等待確認。
+- Reuse existing evidence.
+- Build the Autorun → File → Signature → Process → Network → DLL correlation chain.
+- Mark the correlation state of every node.
+- Allow at most one targeted enrichment loop that would change the assessment.
+- Do not claim user approval, and do not stop to wait for confirmation.
 
-### 6. 嚴格覆核與最終判定
+### 6. Strict review and final assessment
 
-切換至資深鑑識調查員，執行 `strict-study`。
+Switch to the senior forensic investigator and run `strict-study`.
 
-必須同時說明：
+Always explain together:
 
-- 支持高風險解釋的證據
-- 合法或低風險解釋
-- 證據矛盾
-- Baseline 與工具限制
-- 單項風險、主機整體結論及信心水準
+- Evidence that supports a high-risk explanation
+- Legitimate or low-risk explanations
+- Contradicting evidence
+- Baseline and tool limitations
+- Per-item risk, the host-level conclusion, and the confidence level
 
-### 7. 報告輸出
+### 7. Report output
 
-切換至報告撰寫員，執行 `forensic-report`。
+Switch to the report writer and run `forensic-report`.
 
-先完成對話報告，再詢問是否建立 HTML。這個詢問只影響額外檔案，不影響調查、`@shar` 分析或最終判定。
+Finish the dialog report first, then ask whether to create HTML. That question only affects the extra file, not the investigation, the `@shar` analysis, or the final assessment.
 
-## 失敗與降級策略
+## Failure and degradation strategy
 
-| 狀況 | 處理方式 |
+| Situation | Handling |
 |---|---|
-| MCP Tool 未註冊 | 停止並回報 client/server 未載入；不得在調查中自行改設定，維護完成後開始新調查 |
-| Bundled EXE 缺失 | 停止並回報部署缺口；不得在調查中自行修復或建替代腳本，部署完成後開始新調查 |
-| Access denied | 保留錯誤並標示證據不完整 |
-| Autoruns 摘要無表頭 | 改用 `view="full"`；full 截斷時以 Category selector 分段重取 |
-| Autoruns snapshot 不存在 | server 已重啟或 snapshot 被淘汰；重新取得摘要，不混用不同 snapshot 的列 |
-| Signature 失敗 | 不將失敗視為未簽章 |
-| Process 未觀察到 | 標示 `NOT_OBSERVED`，不推論從未執行 |
-| Network 未觀察到 | 標示目前無可見連線，不推論歷史活動 |
-| DLL 無法列舉 | 標示權限或程序狀態限制，不推論沒有模組 |
-| Baseline Partial | 不得以 HIGH confidence 宣告未見中毒 |
+| MCP tool not registered | Stop and report that the client/server is not loaded; do not change configuration yourself during the investigation; start a new investigation after maintenance |
+| Bundled EXE missing | Stop and report the deployment gap; do not repair it yourself or build a replacement script during the investigation; start a new investigation after deployment |
+| Access denied | Keep the error and mark the evidence as incomplete |
+| Autoruns summary has no header | Use `view="full"`; when full is truncated, re-collect in parts by Category selector |
+| Autoruns snapshot does not exist | The server restarted or the snapshot was evicted; get the summary again and never mix rows from different snapshots |
+| Signature check failed | Do not treat the failure as unsigned |
+| Process not observed | Mark `NOT_OBSERVED`; do not infer that it never ran |
+| Network not observed | Mark that no connection is currently visible; do not infer historical activity |
+| DLLs cannot be enumerated | Mark the privilege or process-state limitation; do not infer that there are no modules |
+| Baseline partial | Do not declare no infection with HIGH confidence |
 
-## 完成條件
+## Completion criteria
 
-核心流程完成必須具備：
+Completing the core flow requires:
 
-- Preflight 狀態
-- Autoruns Baseline 與完整性
-- 初步覆核清單
-- 定向補證或明確工具限制
-- `@shar` 因果關聯結果
-- 嚴格覆核、整體結論與信心水準
-- 對話報告：Snapshot ID、各 Category 列數、所有 flagged 與逐列覆核的項目、未逐列覆核的列數
-- 是否建立 HTML 的詢問
+- Preflight state
+- Autoruns baseline and completeness
+- Initial triage list
+- Targeted enrichment or explicit tool limitations
+- `@shar` causal correlation results
+- Strict review, host-level conclusion, and confidence level
+- Dialog report: snapshot ID, per-Category row counts, every flagged or individually reviewed item, and the number of rows not individually reviewed
+- The question whether to create HTML

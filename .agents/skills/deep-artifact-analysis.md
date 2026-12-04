@@ -1,20 +1,22 @@
 ---
 name: deep-artifact-analysis
-description: 對已採集的 artifact 資料夾以 ir-collect MCP 做離線深度分析，取得驗證過的 facts 與 ATT&CK Guided Hunt 線索、跨主機關聯與調查圖。
+description: Offline deep analysis of a collected artifact folder with the ir-collect MCP, producing verified facts, ATT&CK Guided Hunt leads, cross-host correlation, and an investigation graph.
 ---
 
-# 離線深度 Artifact 分析
+# Offline deep artifact analysis
 
-此技能用於「已採集好的 artifact 資料夾」（KAPE／triage 輸出、解壓後的 IR_Collect case、或收集器 CSV 目錄），不是 live 主機蒐證。全程唯讀，不碰 live 主機。
+English | [繁體中文](../../docs/zh-TW/agents/skills/deep-artifact-analysis.md)
 
-## 前置條件
+This skill is for an "already collected artifact folder" (KAPE / triage output, an extracted IR_Collect case, or a collector CSV directory), not for live host collection. It is read-only throughout and never touches a live host.
 
-- 必須有明確的資料夾路徑，且該路徑位於 ir-collect 設定的 evidence roots 之下。
-- 沒有路徑時不得自行對 live 主機蒐證來替代；改回 live 流程或請使用者提供資料夾。
+## Preconditions
 
-## 工具限制
+- There must be an explicit folder path, and it must be under the evidence roots configured for ir-collect.
+- Without a path, do not substitute live host collection; return to a live flow or ask the user for the folder.
 
-主要調用 `ir-collect` MCP：
+## Tool limits
+
+Call the `ir-collect` MCP primarily:
 
 - `get_ircollect_info`
 - `analyze_artifact_folder`
@@ -23,7 +25,7 @@ description: 對已採集的 artifact 資料夾以 ir-collect MCP 做離線深�
 - `correlate_hosts`
 - `expand_investigation_graph`
 
-ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `artifact-forensic` MCP：
+For the ZIP sidecar, member inventory, and necessary targeted raw-artifact enrichment, you may call the `artifact-forensic` MCP:
 
 - `verify_sha256_manifest`
 - `inventory_archive_members`
@@ -33,32 +35,32 @@ ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `arti
 - `analyze_archive_member_with_capa`
 - `scan_archive_member_with_yara`
 
-不得使用 Shell、臨時腳本，也不得用 `local-forensic` 或 IR_Collect CLI 繞過 `ir-collect`。
+Do not use a shell or ad-hoc scripts, and do not work around `ir-collect` with `local-forensic` or the IR_Collect CLI.
 
-## 調用策略
+## Calling strategy
 
-1. 先呼叫 `get_ircollect_info` 確認引擎存在、SHA-256 完整性通過、並記錄 `tool_version`。完整性不符或引擎缺失時，標為證據限制；只有在輸入全部是既有 IR_Collect JSON 報告（`summary_v3`／`correlation_v1`／`graph_v1`）時，才可只用 `ingest_analysis_report` 繼續（不執行引擎），其他輸入不繼續分析。
-2. 對每個主機資料夾呼叫 `analyze_artifact_folder`（預設 `work_on_copy=true`）；ZIP 呼叫 `analyze_triage_zip`。保留 `guided_hunt.rule_matches`、`fact_source_counts`、`provenance`（`tool_version`／`evidence_digest`）。
-3. ZIP 的 bounded 回應留下實質 raw-artifact 覆蓋缺口時，才用 `inventory_archive_members` 取得明確 coverage 並找精確 member；結構化 artifact 用 `parse_archive_member_with_eztools`，Registry companion 只限同目錄 hive `.LOG1/.LOG2`，EVTX／程式檔補證則使用對應 ZIP-member Hayabusa／binary inspection／capa／YARA 工具。不得把 member 送進 standalone 工具或用 Shell 解壓。
-4. 有兩台以上主機時，呼叫 `correlate_hosts` 找跨主機共享實體（Hash／User／Path／IP／AppId）。
-5. 出現值得追的種子實體（例如可疑檔案 Hash）時，用 `expand_investigation_graph` 展開多跳關係。
-6. 若已有既存的 IR_Collect JSON 報告，用 `ingest_analysis_report` 納入，不重跑引擎。
-7. 同一份分析已在目前對話取得時不得重複執行。
+1. First call `get_ircollect_info` to confirm the engine exists, its SHA-256 integrity passes, and record `tool_version`. When integrity does not match or the engine is missing, mark it as an evidence limitation; only when every input is an existing IR_Collect JSON report (`summary_v3` / `correlation_v1` / `graph_v1`) may you continue with `ingest_analysis_report` alone (without running the engine); do not continue analysis for other inputs.
+2. Call `analyze_artifact_folder` for each host folder (default `work_on_copy=true`); call `analyze_triage_zip` for a ZIP. Keep `guided_hunt.rule_matches`, `fact_source_counts`, and `provenance` (`tool_version` / `evidence_digest`).
+3. Only when the bounded ZIP response leaves a material raw-artifact coverage gap, use `inventory_archive_members` to get explicit coverage and find the exact member; parse structured artifacts with `parse_archive_member_with_eztools`, a registry companion is limited to the same-directory hive `.LOG1/.LOG2`, and EVTX / program-file enrichment uses the matching ZIP-member Hayabusa / binary inspection / capa / YARA tools. Never send a member to a standalone tool or extract it with a shell.
+4. With two or more hosts, call `correlate_hosts` to find entities shared across hosts (Hash / User / Path / IP / AppId).
+5. When a seed entity worth following appears (for example a suspicious file hash), expand the multi-hop relationships with `expand_investigation_graph`.
+6. When an existing IR_Collect JSON report is available, take it in with `ingest_analysis_report` instead of rerunning the engine.
+7. Do not repeat an analysis already obtained in the current chat.
 
-## 關聯注意事項
+## Correlation notes
 
-- **Guided Hunt 命中是由 facts 推導、可解釋的線索，不是判決。** 交給 `@shar` 折進因果關聯，由資深鑑識調查員在 `strict-study` 做反證與最終判定。
-- `evidence_digest` 與 `tool_version` 是可呈堂溯源欄位，結論中應保留。
-- 完整路徑一致為強關聯；僅檔名一致而路徑不同只能視為可能關聯（同一支 Hash 可跨路徑，屬強關聯）。
-- 工具失敗、或某來源需提權才可解析（raw hive）而降級，都是證據缺口，不得解釋為未發生。
+- **A Guided Hunt hit is an explainable lead derived from facts, not a verdict.** Hand it to `@shar` to fold into the causal correlation; the senior forensic investigator does the counter-evidence and final assessment in `strict-study`.
+- `evidence_digest` and `tool_version` are provenance fields fit for court; keep them in the conclusion.
+- A matching full path is a strong correlation; a matching file name with a different path is only a possible correlation (the same hash across paths is a strong correlation).
+- A tool failure, or a degradation because a source needs elevation to parse (raw hive), is an evidence gap; never interpret it as not having happened.
 
-## 輸出契約
+## Output contract
 
-- `deep_facts_summary`（每個主機的 fact 來源計數與重點）
-- `guided_hunt_leads`（規則 id／severity／ATT&CK／證據行，明確標為線索非判決）
-- `cross_host_correlation`（若適用）
-- `investigation_graph`（若適用）
-- `analysis_provenance`（`tool_name`／`tool_version`／`evidence_digest`／是否對複本分析）
+- `deep_facts_summary` (per-host fact source counts and highlights)
+- `guided_hunt_leads` (rule id / severity / ATT&CK / evidence lines, clearly marked as leads, not verdicts)
+- `cross_host_correlation` (if applicable)
+- `investigation_graph` (if applicable)
+- `analysis_provenance` (`tool_name` / `tool_version` / `evidence_digest` / whether a copy was analyzed)
 - `evidence_gaps`
 
-完成狀態：`DEEP_ANALYSIS_COMPLETE` 或 `DEEP_ANALYSIS_DEGRADED`。此階段不輸出主機整體判定；判定由 `strict-study` 完成。
+Completion state: `DEEP_ANALYSIS_COMPLETE` or `DEEP_ANALYSIS_DEGRADED`. This stage does not output an overall host assessment; `strict-study` makes the assessment.

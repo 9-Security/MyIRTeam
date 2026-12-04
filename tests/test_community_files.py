@@ -49,6 +49,12 @@ LINKED_DOCUMENTS = (
     "CHANGELOG.md",
     "SECURITY.md",
     ".github/pull_request_template.md",
+) + tuple(
+    sorted(
+        path.relative_to(ROOT).as_posix()
+        for directory in (".agents", "docs")
+        for path in (ROOT / directory).rglob("*.md")
+    )
 )
 CHANGELOG_HEADING = re.compile(r"^## (\d+\.\d+\.\d+) — (unreleased|\d{4}-\d{2}-\d{2})$", re.MULTILINE)
 UNRELEASED_HEADING = re.compile(r"^## Unreleased$", re.MULTILINE)

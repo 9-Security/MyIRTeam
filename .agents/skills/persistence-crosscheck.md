@@ -1,30 +1,32 @@
 ---
 name: persistence-crosscheck
-description: 以 Services、Scheduled Tasks 與永久 WMI Subscription 交叉驗證 Autoruns 持久化項目。
+description: Cross-check Autoruns persistence items with services, scheduled tasks, and permanent WMI subscriptions.
 ---
 
-# 持久化交叉驗證
+# Persistence cross-check
 
-## 工具
+English | [繁體中文](../../docs/zh-TW/agents/skills/persistence-crosscheck.md)
+
+## Tools
 
 - `local-forensic/list_services`
 - `local-forensic/list_scheduled_tasks`
 - `local-forensic/list_wmi_subscriptions`
 
-## 規則
+## Rules
 
-1. 優先使用 Autoruns 已辨識的名稱或路徑做定向查詢。
-2. 不得把 Service、Task 或 WMI Subscription 的存在直接等同惡意。
-3. 至少比對名稱、Path／Command、帳號、StartMode／Trigger 與目前狀態。
-4. Task Action、Service PathName 或 WMI Consumer 與 Autoruns 不一致時標示 `CONTRADICTED`。
-5. 查詢失敗或權限不足屬證據限制。
-6. 不得修改、停用或刪除任何持久化設定。
+1. Prefer targeted queries by the names or paths Autoruns already identified.
+2. Never treat the existence of a service, task, or WMI subscription as malicious by itself.
+3. Compare at least the name, path / command, account, StartMode / trigger, and current state.
+4. When a task action, service PathName, or WMI consumer disagrees with Autoruns, mark it `CONTRADICTED`.
+5. A failed query or insufficient privileges is an evidence limitation.
+6. Do not modify, disable, or delete any persistence configuration.
 
-## 輸出
+## Output
 
-- Autoruns 對應項目
-- 結構化設定證據
-- 關聯狀態
-- 可疑原因
-- 合法可能性
-- 證據缺口
+- Matching Autoruns items
+- Structured configuration evidence
+- Correlation state
+- Reasons for suspicion
+- Legitimate possibilities
+- Evidence gaps

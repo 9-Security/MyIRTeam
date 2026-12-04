@@ -1,24 +1,26 @@
 ---
-description: 對「已採集的 artifact 資料夾」以 ir-collect 做離線深度分析、跨主機關聯與調查圖，再交由 @shar 因果關聯、嚴格覆核與報告。
+description: Offline deep analysis of a collected artifact folder with ir-collect, with cross-host correlation and an investigation graph, then @shar causal correlation, strict review, and report.
 ---
 
 # /deep-analysis <folder>
 
-使用者提供一個已採集的 artifact 資料夾（KAPE／triage 輸出、解壓後的 IR_Collect case、或收集器 CSV 目錄），要求做離線深度分析時，啟動此流程。此流程唯讀，不碰 live 主機。
+English | [繁體中文](../../docs/zh-TW/agents/workflows/deep-analysis.md)
 
-沒有提供資料夾時，不得改以 live 主機蒐證替代；請使用者提供路徑，或改用 `/infection-investigation`。
+Start this flow when the user provides a collected artifact folder (KAPE / triage output, an extracted IR_Collect case, or a collector CSV directory) and asks for offline deep analysis. This flow is read-only and never touches a live host.
 
-## 不可變限制
+When no folder is provided, do not substitute live host collection; ask the user for the path, or use `/infection-investigation` instead.
 
-- 同一個 AGY 主代理依序切換角色，不建立 Subagent。
-- 分析階段只直接調用 `ir-collect` MCP，以及對 ZIP 使用 `artifact-forensic/verify_sha256_manifest`、`inventory_archive_members`、`parse_archive_member_with_eztools` 與必要的 ZIP-member Hayabusa／binary inspection／capa／YARA 工具；不得用 Shell、臨時腳本、`local-forensic` 或 IR_Collect CLI 繞過。
-- 不得在調查中修改代理、Skill、Workflow、MCP Server 或設定。
-- 不得等待 `@shar` 或使用者核准核心流程。
-- Guided Hunt 命中是線索，不是判決；風險分類與最終判定不由 MCP 完成。
-- 不得把缺少證據或需提權而降級解釋為活動未發生。
-- 本流程只做離線分析，不呼叫 `collect_triage_package`；live 採集是 opt-in、預設停用的高影響動作，不屬於任何自動流程。
+## Immutable constraints
 
-## 狀態機
+- The same AGY main agent switches roles in order; do not create subagents.
+- The analysis stage calls only the `ir-collect` MCP directly, plus, for a ZIP, `artifact-forensic/verify_sha256_manifest`, `inventory_archive_members`, `parse_archive_member_with_eztools`, and the necessary ZIP-member Hayabusa / binary inspection / capa / YARA tools; do not work around them with a shell, ad-hoc scripts, `local-forensic`, or the IR_Collect CLI.
+- During the investigation do not modify agents, skills, workflows, MCP servers, or configuration.
+- Do not wait for `@shar` or for user approval of the core flow.
+- A Guided Hunt hit is a lead, not a verdict; MCP does not do risk classification or the final assessment.
+- Never interpret missing evidence, or a degradation because elevation was needed, as the activity not having happened.
+- This flow only does offline analysis and does not call `collect_triage_package`; live collection is an opt-in, default-disabled, high-impact action that is not part of any automatic flow.
+
+## State machine
 
 ```text
 START
@@ -30,45 +32,45 @@ CORRELATION_COMPLETE
 ASSESSMENT_COMPLETE
   ↓ forensic-report
 DIALOG_REPORT_COMPLETE
-  ↓ 使用者選用
+  ↓ user opt-in
 HTML_REPORT_COMPLETE
 ```
 
-## 執行步驟
+## Steps
 
-### 1. 離線深度分析
+### 1. Offline deep analysis
 
-切換至證據蒐集員，執行 `deep-artifact-analysis`。
+Switch to the evidence collector and run `deep-artifact-analysis`.
 
-- 先 `get_ircollect_info` 確認引擎與 SHA-256 完整性；不符或缺失則標為證據限制。此時若輸入全部是既有 IR_Collect JSON 報告，仍可只用 `ingest_analysis_report` 繼續；資料夾、ZIP、跨主機關聯與圖擴展則停止。
-- 對每個主機資料夾 `analyze_artifact_folder`（預設對複本分析，證據夾不被改動）。
-- ZIP 使用 `analyze_triage_zip`；若 bounded 回應留下實質 raw-artifact 覆蓋缺口，先 `inventory_archive_members` 記錄各類 coverage，再只解析或補證會改變判讀的精確 member。Registry companion 只限同目錄 hive `.LOG1/.LOG2`。
-- 兩台以上主機時 `correlate_hosts`；有值得追的種子時 `expand_investigation_graph`；既有報告用 `ingest_analysis_report`。
-- 產出 facts 摘要、Guided Hunt 線索、關聯／圖與 `analysis_provenance`。
+- First call `get_ircollect_info` to confirm the engine and its SHA-256 integrity; a mismatch or a missing engine is marked as an evidence limitation. In that case, if every input is an existing IR_Collect JSON report, you may still continue with `ingest_analysis_report` only; stop for folders, ZIPs, cross-host correlation, and graph expansion.
+- Call `analyze_artifact_folder` for each host folder (by default it analyzes a copy, so the evidence folder is not changed).
+- Use `analyze_triage_zip` for a ZIP; if the bounded response leaves a material raw-artifact coverage gap, first record the coverage of each type with `inventory_archive_members`, then parse or enrich only the exact members that would change the reading. A registry companion is limited to the same-directory hive `.LOG1/.LOG2`.
+- With two or more hosts, call `correlate_hosts`; with a seed worth following, call `expand_investigation_graph`; for an existing report, use `ingest_analysis_report`.
+- Produce a facts summary, Guided Hunt leads, correlations / graph, and `analysis_provenance`.
 
-### 2. @shar 因果分析
+### 2. @shar causal analysis
 
-切換至 `@shar`，執行 `shar-causal-analysis`。
+Switch to `@shar` and run `shar-causal-analysis`.
 
-- 重用既有 ir-collect 證據，把 Guided Hunt 線索與共享實體折進因果關聯鏈。
-- 每個節點標示關聯狀態，不得把線索直接當判決。
+- Reuse the existing ir-collect evidence, folding Guided Hunt leads and shared entities into the causal correlation chain.
+- Mark the correlation state of every node; never take a lead directly as a verdict.
 
-### 3. 嚴格覆核與最終判定
+### 3. Strict review and final assessment
 
-切換至資深鑑識調查員，執行 `strict-study`。
+Switch to the senior forensic investigator and run `strict-study`.
 
-- 同時說明支持與不支持惡意判定的證據、矛盾、工具與提權限制、單項風險與整體結論及信心水準。
+- Explain together the evidence that supports and does not support a malicious assessment, contradictions, tool and elevation limitations, per-item risk, and the overall conclusion with its confidence level.
 
-### 4. 報告輸出
+### 4. Report output
 
-切換至報告撰寫員，執行 `forensic-report`。先完成對話報告，再詢問是否建立 HTML。
+Switch to the report writer and run `forensic-report`. Finish the dialog report first, then ask whether to create HTML.
 
-## 失敗與降級策略
+## Failure and degradation strategy
 
-| 狀況 | 處理方式 |
+| Situation | Handling |
 |---|---|
-| ir-collect 未註冊 | 停止並回報 client/server 未載入；不得在調查中自行改設定，維護完成後開始新調查 |
-| IR_Collect.exe 缺失或 SHA-256 不符 | 標為引擎不可用／完整性未通過，不宣稱重啟可修復 |
-| 資料夾在 evidence roots 之外 | 回報設定限制，請使用者調整 `IRCOLLECT_EVIDENCE_ROOTS` |
-| raw hive 需提權而降級 | 標示為證據缺口，不推論無該類證據 |
-| 引擎逾時 | 保留錯誤，標示分析不完整 |
+| ir-collect not registered | Stop and report that the client/server is not loaded; do not change configuration yourself during the investigation; start a new investigation after maintenance |
+| IR_Collect.exe missing or SHA-256 mismatch | Mark the engine as unavailable / integrity failed; do not claim a restart can fix it |
+| Folder outside the evidence roots | Report the configuration limit and ask the user to adjust `IRCOLLECT_EVIDENCE_ROOTS` |
+| Raw hive degraded because elevation was needed | Mark it as an evidence gap; do not infer that the evidence type is absent |
+| Engine timeout | Keep the error and mark the analysis as incomplete |

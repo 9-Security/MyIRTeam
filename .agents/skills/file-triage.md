@@ -1,33 +1,35 @@
 ---
 name: file-triage
-description: 對明確檔案路徑進行 Metadata、Hash、ADS、Signature、Handle、Process 與 Network 定向調查。
+description: Targeted metadata, hash, ADS, signature, handle, process, and network investigation of an explicit file path.
 ---
 
-# 可疑檔案分流
+# Suspicious file triage
 
-## 工具順序
+English | [繁體中文](../../docs/zh-TW/agents/skills/file-triage.md)
+
+## Tool order
 
 1. `local-forensic/get_file_metadata`
 2. `local-forensic/check_file_signatures`
 3. `local-forensic/list_open_handles`
 4. `local-forensic/list_running_processes`
-5. 對應程序存在時才使用 `local-forensic/list_network_connections`
-6. 需要模組證據時才使用 `local-forensic/list_loaded_dlls`
+5. `local-forensic/list_network_connections`, only when the corresponding process exists
+6. `local-forensic/list_loaded_dlls`, only when module evidence is needed
 
-## 規則
+## Rules
 
-- 只處理使用者或既有 MCP 證據指出的明確檔案路徑。
-- 不得預設全磁碟掃描。
-- Hash 只作為識別值；無外部情報證據時不得宣告惡意。
-- ADS、未簽章、陌生發行者或 Open Handle 均不能單獨證明惡意。
-- 檔案時間戳需與 Event Log、Prefetch、Amcache 或 MFT 交叉驗證。
-- 不得刪除、隔離、執行或上傳檔案。
+- Handle only an explicit file path pointed out by the user or by existing MCP evidence.
+- Never scan the whole disk by default.
+- A hash is only an identifier; without external intelligence evidence, do not declare it malicious.
+- ADS, a missing signature, an unfamiliar publisher, or an open handle cannot prove malice by itself.
+- Cross-check file timestamps with the Event Log, Prefetch, Amcache, or MFT.
+- Do not delete, quarantine, execute, or upload the file.
 
-## 輸出
+## Output
 
-- 路徑與存在性
-- Metadata、Hash、Version、Signature 與 Publisher
+- Path and existence
+- Metadata, hash, version, signature, and publisher
 - Alternate Data Streams
-- Open Handle
-- Process／Network／DLL 關聯
-- 風險訊號、合法解釋與證據缺口
+- Open handles
+- Process / network / DLL correlation
+- Risk signals, legitimate explanations, and evidence gaps

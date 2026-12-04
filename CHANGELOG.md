@@ -31,8 +31,16 @@ Changes to the standalone ledger package are listed in
   and authoritative, with Traditional Chinese translations in `*.zh-TW.md`.
 - `ir-collect-mcp/DESIGN.md` is now in English and authoritative (Traditional
   Chinese in `DESIGN.zh-TW.md`), with a note on what changed since the v1 design.
-  Every project document except the optional AGY adapter (`.agents/`) is now
-  available in English.
+- The AGY adapter (`.agents/agents.md`, skills, and workflows) is now in English
+  and authoritative. AGY loads every file under `.agents/skills/` and
+  `.agents/workflows/`, so the Traditional Chinese originals moved to
+  `docs/zh-TW/agents/` with the same layout; `tests/test_translations.py` pairs
+  them by path and fails if either side has a file the other lacks. Every
+  project document is now available in English.
+- The AGY adapter now says to write the dialog and report in the language the
+  user asked in, with tool names, arguments, states, and evidence values kept as
+  MCP returned them. The `strict-study` conclusion labels and the HTML report
+  question are no longer fixed Chinese strings.
 - Changes not yet released go under `## Unreleased` in this file.
 
 ### Fixed

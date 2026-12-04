@@ -1,10 +1,12 @@
 ---
-description: 對指定 Windows 檔案執行 Metadata、Hash、Signature、ADS、Handle、Process、Network 與 DLL 定向調查。
+description: Targeted metadata, hash, signature, ADS, handle, process, network, and DLL investigation of a specified Windows file.
 ---
 
 # /file-investigation <path>
 
-## 狀態機
+English | [繁體中文](../../docs/zh-TW/agents/workflows/file-investigation.md)
+
+## State machine
 
 ```text
 START
@@ -12,7 +14,7 @@ START
 PREFLIGHT_OK | PREFLIGHT_DEGRADED
   ↓ file-triage
 FILE_EVIDENCE_COMPLETE | FILE_EVIDENCE_PARTIAL
-  ↓ @shar 因果關聯
+  ↓ @shar causal correlation
 CORRELATION_COMPLETE
   ↓ strict-study
 ASSESSMENT_COMPLETE
@@ -20,25 +22,25 @@ ASSESSMENT_COMPLETE
 DIALOG_REPORT_COMPLETE
 ```
 
-## 規則
+## Rules
 
-- `<path>` 必須是明確單一檔案。
-- 不執行、刪除、隔離、上傳或修改檔案。
-- 不做全磁碟搜尋。
-- Hash、ADS、未簽章或 Open Handle 均不得單獨等同惡意。
-- 只有對應程序存在時才查網路；DLL 僅在會改變判定時查詢。
-- 核心流程不等待使用者核准。
+- `<path>` must be one explicit file.
+- Do not execute, delete, quarantine, upload, or modify the file.
+- Do not search the whole disk.
+- A hash, ADS, missing signature, or open handle must never by itself equal malice.
+- Query the network only when the corresponding process exists; query DLLs only when they would change the assessment.
+- The core flow does not wait for user approval.
 
-## 執行
+## Steps
 
-1. 執行 `forensic-preflight`。
-2. 執行 `file-triage`。
-3. 切換 `@shar`，關聯 File → Signature → Handle → Process → Network → DLL。
-4. 執行 `strict-study`。
-5. 執行 `forensic-report`。
+1. Run `forensic-preflight`.
+2. Run `file-triage`.
+3. Switch to `@shar` and correlate File → Signature → Handle → Process → Network → DLL.
+4. Run `strict-study`.
+5. Run `forensic-report`.
 
-## 完成條件
+## Completion criteria
 
-- 路徑、存在性、Metadata、Hash、Signature、ADS
-- Handle／Process／Network／DLL 關聯或明確缺口
-- 合法解釋、結論與信心水準
+- Path, existence, metadata, hash, signature, ADS
+- Handle / process / network / DLL correlation or an explicit gap
+- Legitimate explanations, conclusion, and confidence level

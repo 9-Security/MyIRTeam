@@ -18,6 +18,11 @@ For each pair this checks that both versions have:
 A translation may point at another translated document instead of its
 authoritative version, so in the translation `X.zh-TW.md` counts as `X.md` in
 links and code spans; the authoritative version must name `X.md` itself.
+
+The AGY adapter is the exception to the `X.zh-TW.md` naming: AGY loads every
+Markdown file under `.agents/skills/` and `.agents/workflows/`, so each file
+under `.agents/` is paired with the file at the same relative path under
+`docs/zh-TW/agents/`, and the two trees must hold the same Markdown files.
 """
 
 from __future__ import annotations
@@ -40,6 +45,20 @@ PAIRS = (
     ("usb-collect/FIELD_SOP.md", "usb-collect/FIELD_SOP.zh-TW.md"),
     ("usb-collect/MANUAL.md", "usb-collect/MANUAL.zh-TW.md"),
     ("ir-collect-mcp/DESIGN.md", "ir-collect-mcp/DESIGN.zh-TW.md"),
+)
+# The AGY adapter loads every Markdown file under .agents/skills and
+# .agents/workflows, so its translations live under docs/zh-TW/agents/ with the
+# same relative paths instead of beside the authoritative files.
+AGY_DIR = ".agents"
+AGY_TRANSLATION_DIR = "docs/zh-TW/agents"
+
+
+def agy_documents(directory: str) -> list[str]:
+    return sorted(path.relative_to(ROOT / directory).as_posix() for path in (ROOT / directory).rglob("*.md"))
+
+
+AGY_PAIRS = tuple(
+    (f"{AGY_DIR}/{name}", f"{AGY_TRANSLATION_DIR}/{name}") for name in agy_documents(AGY_DIR)
 )
 FENCED_BLOCK = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
 TRANSLATED_SUFFIX = re.compile(r"\.zh-TW\.md(?=$|#)")
@@ -95,8 +114,15 @@ def blocks_agree(source_blocks: list[str], translated_blocks: list[str]) -> bool
     )
 
 
+def test_agy_translations_match() -> None:
+    assert AGY_PAIRS, f"{AGY_DIR} has no Markdown documents"
+    assert agy_documents(AGY_DIR) == agy_documents(AGY_TRANSLATION_DIR), (
+        f"{AGY_TRANSLATION_DIR} must translate exactly the Markdown documents in {AGY_DIR}"
+    )
+
+
 def test_pairs_agree() -> None:
-    for source, translation in PAIRS:
+    for source, translation in PAIRS + AGY_PAIRS:
         expected = structure(source, translation, translated=False)
         actual = structure(translation, source, translated=True)
         for key, value in expected.items():
@@ -120,8 +146,9 @@ def test_pairs_agree() -> None:
 
 
 def main() -> None:
+    test_agy_translations_match()
     test_pairs_agree()
-    print(f"translation tests passed ({len(PAIRS)} document pairs).")
+    print(f"translation tests passed ({len(PAIRS) + len(AGY_PAIRS)} document pairs).")
 
 
 if __name__ == "__main__":

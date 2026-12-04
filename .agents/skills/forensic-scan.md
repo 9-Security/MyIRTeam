@@ -1,17 +1,19 @@
 ---
 name: forensic-scan
-description: 針對 Autoruns 初步覆核清單執行最小必要的簽章、程序、網路與 DLL 定向補證。
+description: Run the minimum necessary targeted signature, process, network, and DLL enrichment for the Autoruns initial triage list.
 ---
 
-# 定向鑑識補證
+# Targeted forensic enrichment
 
-## 前置條件
+English | [繁體中文](../../docs/zh-TW/agents/skills/forensic-scan.md)
 
-必須已有 `review_items`。沒有覆核清單時，不得無目的執行全量補證。
+## Preconditions
 
-## 工具限制
+`review_items` must already exist. Without a review list, do not run full enrichment without a purpose.
 
-只能直接調用 `local-forensic` MCP：
+## Tool limits
+
+Call only the `local-forensic` MCP directly:
 
 - `check_file_signatures`
 - `check_file_signatures_batch`
@@ -19,28 +21,28 @@ description: 針對 Autoruns 初步覆核清單執行最小必要的簽章、程
 - `list_network_connections`
 - `list_loaded_dlls`
 
-不得建立臨時腳本、使用 Shell 或讀取舊報告。
+Do not create ad-hoc scripts, use a shell, or read earlier reports.
 
-## 最小化調用策略
+## Minimal calling strategy
 
-1. 對可明確抽出的實體檔案路徑做簽章補證；多個路徑優先使用 `check_file_signatures_batch`。
-2. 將需覆核的檔名、完整路徑或 PID 傳給 `list_running_processes`，避免取得無關全量程序。
-3. 只有確認相關程序正在執行後，才以 PID 或 Process Name 定向調用 `list_network_connections`。
-4. 只有 DLL 資訊可能改變判定時，才調用 `list_loaded_dlls`。
-5. 同一證據已在目前對話中取得時不得重複蒐集；不同時間取得的結果必須分開標示。
+1. Check signatures for the physical file paths that can be extracted clearly; for several paths, prefer `check_file_signatures_batch`.
+2. Pass the file names, full paths, or PIDs under review to `list_running_processes`, to avoid getting unrelated full process lists.
+3. Only after confirming that a related process is running, call `list_network_connections` targeted by PID or process name.
+4. Call `list_loaded_dlls` only when DLL information could change the assessment.
+5. Do not re-collect evidence already obtained in the current chat; label results obtained at different times separately.
 
-## 關聯注意事項
+## Correlation notes
 
-- 完整路徑一致可作為強關聯。
-- 只有檔名一致而路徑未知，只能視為可能關聯。
-- 程序目前未執行，不代表從未執行。
-- 目前沒有網路連線，不代表從未連線。
-- 已簽章不等同安全；未簽章不等同惡意。
-- 檔案不存在只表示目前指定路徑未找到，不證明已刪除或已清除。
+- A matching full path can be a strong correlation.
+- A matching file name with an unknown path is only a possible correlation.
+- A process not running now does not mean it never ran.
+- No current network connection does not mean there never was one.
+- Signed does not equal safe; unsigned does not equal malicious.
+- A missing file only means it was not found at the given path now; it does not prove deletion or cleanup.
 
-## 輸出契約
+## Output contract
 
-每個 `review_item` 產生：
+For each `review_item` produce:
 
 - `signature_evidence`
 - `process_evidence`
@@ -50,6 +52,6 @@ description: 針對 Autoruns 初步覆核清單執行最小必要的簽章、程
 - `tool_errors`
 - `evidence_gaps`
 
-此階段不輸出主機整體結論。
+This stage does not output an overall host conclusion.
 
-完成狀態：`ENRICHMENT_COMPLETE` 或 `ENRICHMENT_DEGRADED`。
+Completion state: `ENRICHMENT_COMPLETE` or `ENRICHMENT_DEGRADED`.
