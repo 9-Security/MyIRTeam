@@ -136,7 +136,7 @@ python -m coverage combine
 python -m coverage report                                # 低於 fail_under 時失敗
 ```
 
-工具層級測試（`tests/test_local_forensic_tools.py`、`ir-collect-mcp/tests/test_ircollect_tools.py`）以替身取代 PowerShell／Sysinternals／IR_Collect 執行器，驗證參數驗證先於執行、只以 `FORENSIC_*` 環境變數傳遞輸入、Evidence Envelope 的工具名稱與 target，以及來源證據不被修改。
+工具層級測試（`tests/test_local_forensic_tools.py`、`ir-collect-mcp/tests/test_ircollect_tools.py`、`artifact-forensic-mcp/tests/test_artifact_tools.py`）以替身取代 PowerShell／Sysinternals／IR_Collect／Hayabusa／capa／YARA／EZ Tools 執行器（有界執行器本身則以目前的 Python 直譯器實測），驗證參數驗證先於執行、只以 `FORENSIC_*` 環境變數傳遞輸入、Evidence Envelope 的工具名稱與 target，以及來源證據不被修改。
 
 需要實際外部工具或主機的手動 e2e 不在 suite 內：
 

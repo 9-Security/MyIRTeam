@@ -48,7 +48,7 @@ parallel = true
 [tool.coverage.report]
 # Floor measured on ubuntu / Python 3.13 with the MCP SDK installed. Windows-only
 # branches (ctypes, elevation) are not reached there. Raise it as tests grow.
-fail_under = 84
+fail_under = 87
 show_missing = true
 skip_covered = true
 

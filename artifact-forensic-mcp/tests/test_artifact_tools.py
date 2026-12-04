@@ -1,0 +1,754 @@
+"""Tool-level tests for the artifact-forensic MCP server (artifact-forensic-mcp/server.py).
+
+No analyzer is executed. The runners are either replaced by fakes that write
+what Hayabusa, capa, YARA, or EZ Tools would write, or (for the runner
+functions themselves) pointed at the current Python interpreter, which is
+available on every CI platform. The tests check that:
+- the bounded runners report exit codes, time-outs, and output limits;
+- every analyzer path turns missing output, bad output, time-outs, launch
+  failures, non-zero exits, and a source that changed mid-analysis into an
+  error or a DEGRADED warning rather than an exception or a silent SUCCESS;
+- private run directories are always removed;
+- every MCP tool returns an Evidence Envelope with the right tool and target,
+  and invalid paths (including NUL bytes) are refused, never raised;
+- load_config parses, bounds, and pins its environment safely.
+
+Source-only: the MCP SDK is replaced by a stub, and the ledger is off.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import types
+from typing import Any
+import zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+MODULE_PATH = ROOT / "server.py"
+NUL_PATH = "evidence\x00name"
+
+
+class FakeFastMCP:
+    def __init__(self, _name: str, **kwargs: Any) -> None:
+        self.instructions = kwargs.get("instructions")
+
+    def tool(self, **_kwargs: Any):
+        def decorator(function):
+            return function
+
+        return decorator
+
+    def run(self) -> None:
+        pass
+
+
+def load_module() -> types.ModuleType:
+    os.environ["MYIRTEAM_LEDGER"] = "off"
+    os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+    fastmcp = types.ModuleType("mcp.server.fastmcp")
+    fastmcp.FastMCP = FakeFastMCP  # type: ignore[attr-defined]
+    fastmcp.Context = type("Context", (), {})  # type: ignore[attr-defined]
+    sys.modules.setdefault("mcp", types.ModuleType("mcp"))
+    sys.modules.setdefault("mcp.server", types.ModuleType("mcp.server"))
+    sys.modules.setdefault("mcp.server.fastmcp", fastmcp)
+    spec = importlib.util.spec_from_file_location("artifact_forensic_tools_test", MODULE_PATH)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclass resolves __module__ via sys.modules
+    spec.loader.exec_module(module)
+    return module
+
+
+def pinned(path: Path, content: bytes) -> str:
+    path.write_bytes(content)
+    return hashlib.sha256(content).hexdigest()
+
+
+def make_fixture(m: types.ModuleType, root: Path) -> tuple[Any, dict[str, Path]]:
+    evidence = root / "evidence"
+    evidence.mkdir()
+    tools = root / "tools"
+    tools.mkdir()
+    files = {
+        "evtx": evidence / "Security.evtx",
+        "pf": evidence / "APP.EXE-11111111.pf",
+        "amcache": evidence / "Amcache.hve",
+        "bin": evidence / "sample.bin",
+        "rules": root / "rules" / "test.yar",
+        "zip": evidence / "triage.zip",
+        "outside": root / "outside.bin",
+    }
+    files["evtx"].write_bytes(b"ElfFile\x00evtx")
+    files["pf"].write_bytes(b"SCCA")
+    files["amcache"].write_bytes(b"regf")
+    files["bin"].write_bytes(b"MZ" + b"\x00" * 64)
+    files["rules"].parent.mkdir()
+    files["rules"].write_text("rule t { condition: true }", encoding="utf-8")
+    files["outside"].write_bytes(b"outside")
+    with zipfile.ZipFile(files["zip"], "w") as archive:
+        archive.writestr("HOST/Security.evtx", b"ElfFile\x00evtx")
+        archive.writestr("HOST/sample.bin", b"MZ" + b"\x00" * 64)
+    cfg = m.Config(
+        exe_path=tools / "hayabusa.exe",
+        expected_sha256=pinned(tools / "hayabusa.exe", b"hayabusa"),
+        evidence_roots=(evidence.resolve(),),
+        work_dir=root / "work",
+        timeout=30,
+        capa_exe_path=tools / "capa.exe",
+        capa_expected_sha256=pinned(tools / "capa.exe", b"capa"),
+        yara_exe_path=tools / "yara.exe",
+        yara_expected_sha256=pinned(tools / "yara.exe", b"yara"),
+        yarax_exe_path=tools / "yr.exe",
+        yarax_expected_sha256=pinned(tools / "yr.exe", b"yarax"),
+        evtxecmd_exe_path=tools / "EvtxECmd.exe",
+        evtxecmd_expected_sha256=pinned(tools / "EvtxECmd.exe", b"evtxecmd"),
+        pecmd_exe_path=tools / "PECmd.exe",
+        pecmd_expected_sha256=pinned(tools / "PECmd.exe", b"pecmd"),
+        amcacheparser_exe_path=tools / "AmcacheParser.exe",
+        amcacheparser_expected_sha256=pinned(tools / "AmcacheParser.exe", b"amcache"),
+        recmd_exe_path=tools / "RECmd.exe",
+        recmd_expected_sha256=pinned(tools / "RECmd.exe", b"recmd"),
+        mftecmd_exe_path=tools / "MFTECmd.exe",
+        mftecmd_expected_sha256=pinned(tools / "MFTECmd.exe", b"mftecmd"),
+        rule_roots=(files["rules"].parent.resolve(),),
+        static_timeout=30,
+        max_file_bytes=1024 * 1024,
+        max_archive_bytes=1024 * 1024,
+        max_archive_member_bytes=1024 * 1024,
+    )
+    return cfg, files
+
+
+def static_result(**overrides: Any) -> dict[str, Any]:
+    result = {"exit_code": 0, "stdout": "", "stderr": "", "timed_out": False, "output_limited": False}
+    result.update(overrides)
+    return result
+
+
+def assert_no_run_dirs(cfg: Any) -> None:
+    leftovers = list(cfg.work_dir.iterdir()) if cfg.work_dir.exists() else []
+    assert leftovers == [], f"private run directories must be removed: {leftovers}"
+
+
+# --------------------------------------------------------------------------- #
+# Runners, exercised for real against the current Python interpreter
+# --------------------------------------------------------------------------- #
+def check_runners(m: types.ModuleType, root: Path) -> None:
+    python = Path(sys.executable)
+
+    result = m.run_static_tool(
+        python,
+        ["-c", "import sys; sys.stdout.write('out'); sys.stderr.write('err'); sys.exit(3)"],
+        root / "static_ok",
+        30,
+    )
+    assert result == static_result(exit_code=3, stdout="out", stderr="err"), result
+
+    slow = m.run_static_tool(python, ["-c", "import time; time.sleep(30)"], root / "static_slow", 1)
+    assert slow["timed_out"] is True and slow["output_limited"] is False, slow
+
+    original_limit = m.MAX_STATIC_OUTPUT_BYTES
+    m.MAX_STATIC_OUTPUT_BYTES = 4096
+    try:
+        noisy = m.run_static_tool(
+            python,
+            ["-c", "import sys, time\nwhile True:\n    sys.stdout.write('x' * 65536); sys.stdout.flush(); time.sleep(0.01)"],
+            root / "static_noisy",
+            30,
+        )
+    finally:
+        m.MAX_STATIC_OUTPUT_BYTES = original_limit
+    assert noisy["output_limited"] is True and noisy["timed_out"] is False, {k: noisy[k] for k in ("exit_code", "timed_out")}
+    assert len(noisy["stdout"]) <= 4096
+
+    try:
+        m.run_static_tool(python, ["-c", "pass"], root / "static_ok", 5)
+    except FileExistsError:
+        pass
+    else:
+        raise AssertionError("run_static_tool must refuse to reuse a run directory")
+
+    cfg = m.Config(exe_path=python, timeout=30)
+    exit_code, stdout, stderr = m.run_hayabusa(
+        cfg, ["-c", "import os, sys; print(os.getcwd()); sys.stderr.write('warn'); sys.exit(2)"]
+    )
+    assert exit_code == 2 and stderr == "warn"
+    assert Path(stdout.strip()).resolve() == python.parent.resolve(), "Hayabusa runs from its own folder"
+    try:
+        m.run_hayabusa(cfg, ["-c", "import time; time.sleep(30)"], timeout=1)
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise AssertionError("run_hayabusa must surface its timeout to the caller")
+
+
+# --------------------------------------------------------------------------- #
+# Analyzer paths with fake runners
+# --------------------------------------------------------------------------- #
+def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    state: dict[str, Any] = {"mode": "ok", "args": []}
+
+    def fake_hayabusa(_cfg, args, *, timeout=None):
+        state["args"].append(list(args))
+        mode = state["mode"]
+        if mode == "timeout":
+            raise subprocess.TimeoutExpired("hayabusa", 1)
+        if mode == "oserror":
+            raise OSError("cannot start")
+        if mode in {"ok", "nonzero", "tamper"}:
+            output = Path(args[args.index("-o") + 1])
+            output.write_text(json.dumps({"RuleTitle": "Lead", "Level": "high"}) + "\n", encoding="utf-8")
+        if mode == "tamper":
+            files["evtx"].write_bytes(files["evtx"].read_bytes() + b"!")
+        return (1 if mode in {"nonzero", "no_output"} else 0, "", "engine message" if mode == "no_output" else "")
+
+    original = m.run_hayabusa
+    m.run_hayabusa = fake_hayabusa
+    original_evtx = files["evtx"].read_bytes()
+    try:
+        ok = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "HIGH", 5)
+        assert ok["status"] == "SUCCESS" and ok["record_count"] == 1, ok
+        assert state["args"][-1][1:3] == ["-f", str(files["evtx"].resolve())]
+        assert state["args"][-1][state["args"][-1].index("-m") + 1] == "high"
+
+        folder = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"].parent), "medium", 5)
+        assert folder["input"]["kind"] == "directory" and folder["input"]["sha256_before"] is None
+        assert state["args"][-1][1] == "-d"
+
+        state["mode"] = "nonzero"
+        nonzero = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "medium", 5)
+        assert nonzero["status"] == "DEGRADED" and "exit code 1" in nonzero["note"]
+
+        state["mode"] = "no_output"
+        missing = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "medium", 5)
+        assert "did not produce" in missing["error"] and missing["details"] == "engine message"
+        assert missing["provenance"]["exit_code"] == 1
+
+        state["mode"] = "timeout"
+        assert "exceeded the configured timeout" in m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))["error"]
+        state["mode"] = "oserror"
+        assert "execution failed" in m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))["error"]
+
+        state["mode"] = "tamper"
+        tampered = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "medium", 5)
+        assert tampered["status"] == "DEGRADED" and "changed during" in tampered["note"]
+        files["evtx"].write_bytes(original_evtx)
+
+        state["mode"] = "ok"
+        runs = len(state["args"])
+        for kwargs in ({"min_level": "loud"}, {"max_records": 0}, {"input_path": str(files["outside"])}):
+            arguments = {"cfg": cfg, "input_path": str(files["evtx"]), **kwargs}
+            assert "error" in m.analyze_evtx_with_hayabusa_impl(**arguments), kwargs
+        tampered_cfg = m.Config(**{**cfg.__dict__, "expected_sha256": "0" * 64})
+        assert "error" in m.analyze_evtx_with_hayabusa_impl(tampered_cfg, str(files["evtx"]))
+        assert len(state["args"]) == runs, "refused requests must not start Hayabusa"
+    finally:
+        m.run_hayabusa = original
+        files["evtx"].write_bytes(original_evtx)
+    assert_no_run_dirs(cfg)
+
+
+def check_capa_and_yara(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    capa_doc = {"rules": {"r": {"meta": {"name": "create process"}, "matches": {"0x1": {}}}}}
+    plan: dict[str, Any] = {}
+    seen: list[tuple[str, list[str]]] = []
+
+    def fake_static(path, args, run_dir, timeout):
+        seen.append((path.name, list(args)))
+        if "raise" in plan:
+            raise plan["raise"]
+        if plan.get("tamper"):
+            files["bin"].write_bytes(files["bin"].read_bytes() + b"!")
+        return static_result(**plan.get("result", {}))
+
+    original = m.run_static_tool
+    m.run_static_tool = fake_static
+    original_bin = files["bin"].read_bytes()
+    try:
+        # --- capa
+        def capa(**result: Any) -> dict[str, Any]:
+            plan.clear()
+            plan["result"] = result
+            return m.analyze_file_with_capa_impl(cfg, str(files["bin"]), 10)
+
+        ok = capa(stdout=json.dumps(capa_doc))
+        assert ok["status"] == "SUCCESS" and ok["capability_count"] == 1, ok
+        assert seen[-1] == ("capa.exe", ["-j", "--color", "never", str(files["bin"].resolve())])
+        assert "timeout" in capa(timed_out=True)["error"]
+        assert "safety limit" in capa(output_limited=True, stderr="big")["error"]
+        assert "valid JSON" in capa(stdout="not json", stderr="trace")["error"]
+        assert capa(stdout="[1, 2]")["error"] == "capa JSON result is not an object."
+        assert "no rules object" in capa(stdout="{}")["error"]
+        degraded = capa(stdout=json.dumps(capa_doc), exit_code=1, stderr="packed")
+        assert degraded["status"] == "DEGRADED" and len(degraded["warnings"]) == 2, degraded["warnings"]
+        plan.clear()
+        plan["result"] = {"stdout": json.dumps(capa_doc)}
+        plan["tamper"] = True
+        tampered = m.analyze_file_with_capa_impl(cfg, str(files["bin"]), 10)
+        assert "changed while capa" in tampered["note"]
+        files["bin"].write_bytes(original_bin)
+        plan.clear()
+        plan["raise"] = OSError("blocked by policy")
+        assert "capa execution failed" in m.analyze_file_with_capa_impl(cfg, str(files["bin"]))["error"]
+        plan.clear()
+        runs = len(seen)
+        assert "error" in m.analyze_file_with_capa_impl(cfg, str(files["bin"]), 0)
+        assert "error" in m.analyze_file_with_capa_impl(cfg, str(files["outside"]))
+        unpinned = m.Config(**{**cfg.__dict__, "capa_expected_sha256": None})
+        assert "error" in m.analyze_file_with_capa_impl(unpinned, str(files["bin"])), "capa requires a pin"
+        assert len(seen) == runs
+
+        # --- YARA (classic backend: bounded raw lines)
+        plan["result"] = {"stdout": "rule_a sample\nrule_b sample\n\nrule_c sample\n"}
+        classic = m.scan_file_with_yara_impl(cfg, str(files["bin"]), str(files["rules"]), "yara", 2)
+        assert classic["backend"] == "yara" and classic["match_count"] == 3
+        assert classic["returned_match_count"] == 2 and classic["truncated"] is True
+        assert classic["status"] == "DEGRADED", "truncation is a reported limitation"
+        assert seen[-1][0] == "yara.exe" and seen[-1][1][-1] == str(files["bin"].resolve())
+
+        # --- YARA-X (auto prefers the verified YARA-X backend)
+        plan["result"] = {"stdout": ""}
+        empty = m.scan_file_with_yara_impl(cfg, str(files["bin"]), str(files["rules"]))
+        assert empty["backend"] == "yara_x" and empty["match_count"] == 0 and empty["status"] == "SUCCESS"
+        plan["result"] = {"stdout": "{broken"}
+        assert "YARA-X did not return valid JSON" in m.scan_file_with_yara_impl(
+            cfg, str(files["bin"]), str(files["rules"])
+        )["error"]
+        plan["result"] = {"timed_out": True}
+        assert "timeout" in m.scan_file_with_yara_impl(cfg, str(files["bin"]), str(files["rules"]))["error"]
+        plan["result"] = {"output_limited": True}
+        assert "safety limit" in m.scan_file_with_yara_impl(cfg, str(files["bin"]), str(files["rules"]))["error"]
+        plan["result"] = {"stdout": json.dumps({"rules": []}), "exit_code": 1, "stderr": "rule warning"}
+        warned = m.scan_file_with_yara_impl(cfg, str(files["bin"]), str(files["rules"]))
+        assert warned["status"] == "DEGRADED" and len(warned["warnings"]) == 2
+        plan.clear()
+        plan["raise"] = subprocess.SubprocessError("killed")
+        assert "yara_x execution failed" in m.scan_file_with_yara_impl(
+            cfg, str(files["bin"]), str(files["rules"])
+        )["error"]
+        plan.clear()
+        runs = len(seen)
+        assert "backend must be one of" in m.scan_file_with_yara_impl(
+            cfg, str(files["bin"]), str(files["rules"]), "clamav"
+        )["error"]
+        assert "error" in m.scan_file_with_yara_impl(cfg, str(files["bin"]), str(files["outside"]))
+        no_backend = m.Config(**{**cfg.__dict__, "yara_expected_sha256": "0" * 64, "yarax_expected_sha256": "0" * 64})
+        assert "No verified YARA backend" in m.scan_file_with_yara_impl(
+            no_backend, str(files["bin"]), str(files["rules"])
+        )["error"]
+        assert len(seen) == runs
+    finally:
+        m.run_static_tool = original
+        files["bin"].write_bytes(original_bin)
+    assert_no_run_dirs(cfg)
+
+
+def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    plan: dict[str, Any] = {}
+    seen: list[tuple[str, list[str]]] = []
+
+    def fake_static(path, args, run_dir, timeout):
+        seen.append((path.name, list(args)))
+        run_dir.mkdir(parents=True, exist_ok=False)
+        if plan.get("csv", True):
+            (run_dir / "result.csv").write_text("A,B\n1,2\n3,4\n", encoding="utf-8")
+        return static_result(**plan.get("result", {}))
+
+    original = m.run_static_tool
+    m.run_static_tool = fake_static
+    try:
+        prefetch = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["pf"]), "Prefetch", max_records=1)
+        assert prefetch["status"] == "DEGRADED" and "truncated" in prefetch["note"], prefetch
+        assert seen[-1][0] == "PECmd.exe" and "-q" in seen[-1][1]
+        assert prefetch["input"]["sha256_before"] == prefetch["input"]["sha256_after"]
+
+        evtx = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["evtx"]), "evtx")
+        assert evtx["status"] == "SUCCESS" and seen[-1][0] == "EvtxECmd.exe"
+        assert m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")["status"] == "SUCCESS"
+
+        plan["result"] = {"exit_code": 2, "timed_out": True, "output_limited": True}
+        warned = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["evtx"]), "evtx")
+        assert warned["status"] == "DEGRADED" and len(warned["warnings"]) == 3, warned["warnings"]
+
+        plan["csv"] = False
+        plan["result"] = {"exit_code": 5, "stderr": "parser crashed"}
+        no_csv = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["evtx"]), "evtx")
+        assert "did not produce CSV" in no_csv["error"] and no_csv["details"] == "parser crashed"
+        plan.clear()
+
+        runs = len(seen)
+        for path_key, artifact_type, expected in (
+            ("bin", "evtx", "requires a .evtx file"),
+            ("bin", "prefetch", "requires a .pf file"),
+            ("bin", "amcache", "named Amcache.hve"),
+            ("bin", "lnk", "artifact_type must be one of"),
+            ("outside", "evtx", ""),
+        ):
+            refused = m.parse_windows_artifact_with_eztools_impl(cfg, str(files[path_key]), artifact_type)
+            assert expected in refused["error"], (artifact_type, refused)
+        registry_hive = files["bin"]
+        unknown_profile = m.parse_windows_artifact_with_eztools_impl(cfg, str(registry_hive), "registry", "nope")
+        assert "profile must be one of" in unknown_profile["error"]
+        unpinned = m.Config(**{**cfg.__dict__, "pecmd_expected_sha256": None})
+        assert "error" in m.parse_windows_artifact_with_eztools_impl(unpinned, str(files["pf"]), "prefetch")
+        companions = m.parse_archive_member_with_eztools_impl(
+            cfg, str(files["zip"]), "HOST/Security.evtx", "evtx", companion_member_paths=["HOST/x.LOG1"]
+        )
+        assert "companion_member_paths is supported only" in companions["error"]
+        assert len(seen) == runs, "refused requests must not start an EZ tool"
+
+        # Bundled RECmd profiles must exist and match their pin.
+        original_dir, original_profiles = m.DEFAULT_RECMD_BATCH_DIR, m.RECMD_PROFILES
+        profile_dir = cfg.work_dir.parent / "profiles"
+        profile_dir.mkdir()
+        (profile_dir / "Test.reb").write_text("Description: test\n", encoding="utf-8")
+        m.DEFAULT_RECMD_BATCH_DIR = profile_dir
+        try:
+            m.RECMD_PROFILES = {"test": ("Test.reb", "0" * 64), "missing": ("Missing.reb", "0" * 64)}
+            assert "SHA-256 mismatch" in m.parse_windows_artifact_with_eztools_impl(
+                cfg, str(registry_hive), "registry", "test"
+            )["error"]
+            assert "missing or unsafe" in m.parse_windows_artifact_with_eztools_impl(
+                cfg, str(registry_hive), "registry", "missing"
+            )["error"]
+            digest = hashlib.sha256((profile_dir / "Test.reb").read_bytes()).hexdigest()
+            m.RECMD_PROFILES = {"test": ("Test.reb", digest)}
+            registry = m.parse_windows_artifact_with_eztools_impl(cfg, str(registry_hive), "registry", "TEST")
+            assert registry["status"] == "SUCCESS" and registry["provenance"]["profile_sha256"] == digest
+            assert "--nl" in seen[-1][1], "transaction logs are not replayed unless requested"
+            m.parse_windows_artifact_with_eztools_impl(
+                cfg, str(registry_hive), "registry", "test", use_registry_transaction_logs=True
+            )
+            assert "--nl" not in seen[-1][1]
+        finally:
+            m.DEFAULT_RECMD_BATCH_DIR, m.RECMD_PROFILES = original_dir, original_profiles
+    finally:
+        m.run_static_tool = original
+    assert_no_run_dirs(cfg)
+
+
+def check_info(m: types.ModuleType, cfg: Any) -> None:
+    def failing_probe(_cfg, args, *, timeout=None):
+        raise OSError("probe blocked")
+
+    original = m.run_hayabusa
+    m.run_hayabusa = failing_probe
+    try:
+        info = m.get_artifact_forensic_info_impl(cfg)
+    finally:
+        m.run_hayabusa = original
+    hayabusa = info["analyzers"]["hayabusa"]
+    assert hayabusa["available"] is True and hayabusa["version"] is None, "a failed probe is not fatal"
+    assert info["limits"]["live_analysis_exposed"] is False
+
+    bare = m.Config(exe_path=cfg.work_dir / "absent.exe")
+    degraded = m.get_artifact_forensic_info_impl(bare)
+    assert degraded["status"] == "DEGRADED"
+    assert "Required analyzer unavailable: hayabusa." in degraded["warnings"]
+    assert "Required analyzer unavailable: yara_or_yara_x." in degraded["warnings"]
+
+
+# --------------------------------------------------------------------------- #
+# MCP tool layer
+# --------------------------------------------------------------------------- #
+def assert_envelope(envelope: Any, tool: str, target_type: str) -> dict:
+    assert isinstance(envelope, dict) and envelope.get("schema_version") == "1.0", envelope
+    assert envelope["tool"] == f"artifact-forensic/{tool}", envelope["tool"]
+    assert envelope["target"]["type"] == target_type, (tool, envelope["target"])
+    return envelope
+
+
+def check_tool_layer(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    def fake_hayabusa(_cfg, args, *, timeout=None):
+        if args == ["help"]:
+            return 0, "Hayabusa v3.10.0", ""
+        Path(args[args.index("-o") + 1]).write_text('{"RuleTitle": "Lead"}\n', encoding="utf-8")
+        return 0, "", ""
+
+    def fake_static(path, args, run_dir, timeout):
+        if path.name == "capa.exe":
+            return static_result(stdout=json.dumps({"rules": {}}))
+        if path.name == "yr.exe":
+            return static_result(stdout=json.dumps({"rules": []}))
+        run_dir.mkdir(parents=True, exist_ok=False)
+        (run_dir / "result.csv").write_text("A\n1\n", encoding="utf-8")
+        return static_result()
+
+    original_config, original_hayabusa, original_static = m.CONFIG, m.run_hayabusa, m.run_static_tool
+    m.CONFIG, m.run_hayabusa, m.run_static_tool = cfg, fake_hayabusa, fake_static
+    manifest = files["evtx"].parent / "SHA256SUMS"
+    manifest.write_text(
+        f"{hashlib.sha256(files['bin'].read_bytes()).hexdigest()}  {files['bin'].name}\n", encoding="utf-8"
+    )
+    zip_path, rules = str(files["zip"]), str(files["rules"])
+    try:
+        expectations = [
+            (m.get_artifact_forensic_info(), "get_artifact_forensic_info", "project_contract", "SUCCESS"),
+            (m.inventory_evidence_path(str(files["bin"])), "inventory_evidence_path", "artifact_file", "SUCCESS"),
+            (m.inventory_evidence_path(str(files["evtx"].parent)), "inventory_evidence_path", "artifact_folder", "SUCCESS"),
+            (m.inventory_archive_members(zip_path), "inventory_archive_members", "artifact_archive", "SUCCESS"),
+            (m.inspect_binary_file(str(files["bin"])), "inspect_binary_file", "artifact_file", None),
+            (m.inspect_archive_member_binary(zip_path, "HOST/sample.bin"), "inspect_archive_member_binary", "archive_member", None),
+            (m.verify_sha256_manifest(str(manifest)), "verify_sha256_manifest", "hash_manifest", "SUCCESS"),
+            (m.parse_windows_artifact_with_eztools(str(files["evtx"]), "evtx"), "parse_windows_artifact_with_eztools", "artifact_file", "SUCCESS"),
+            (m.parse_archive_member_with_eztools(zip_path, "HOST/Security.evtx", "evtx"), "parse_archive_member_with_eztools", "archive_member", "SUCCESS"),
+            (m.analyze_evtx_with_hayabusa(str(files["evtx"])), "analyze_evtx_with_hayabusa", "artifact_file", "SUCCESS"),
+            (m.analyze_evtx_with_hayabusa(str(files["evtx"].parent)), "analyze_evtx_with_hayabusa", "artifact_folder", "SUCCESS"),
+            (m.analyze_evtx_archive_member_with_hayabusa(zip_path, "HOST/Security.evtx"), "analyze_evtx_archive_member_with_hayabusa", "archive_member", "SUCCESS"),
+            (m.analyze_file_with_capa(str(files["bin"])), "analyze_file_with_capa", "artifact_file", "SUCCESS"),
+            (m.analyze_archive_member_with_capa(zip_path, "HOST/sample.bin"), "analyze_archive_member_with_capa", "archive_member", "SUCCESS"),
+            (m.scan_file_with_yara(str(files["bin"]), rules), "scan_file_with_yara", "artifact_file", "SUCCESS"),
+            (m.scan_archive_member_with_yara(zip_path, "HOST/sample.bin", rules), "scan_archive_member_with_yara", "archive_member", "SUCCESS"),
+        ]
+        covered = set()
+        for envelope, tool, target_type, status in expectations:
+            assert_envelope(envelope, tool, target_type)
+            if status is not None:
+                assert envelope["status"] == status, (tool, envelope["status"], envelope["data"])
+            covered.add(tool)
+
+        # Invalid paths, including NUL bytes, are refused with an envelope, never raised.
+        refusals = [
+            m.inventory_evidence_path(NUL_PATH),
+            m.inventory_evidence_path(str(files["outside"])),
+            m.inventory_archive_members(NUL_PATH),
+            m.inspect_binary_file(NUL_PATH),
+            m.inspect_archive_member_binary(NUL_PATH, "x"),
+            m.inspect_archive_member_binary(zip_path, "../escape"),
+            m.verify_sha256_manifest(NUL_PATH),
+            m.parse_windows_artifact_with_eztools(NUL_PATH, "evtx"),
+            m.parse_archive_member_with_eztools(NUL_PATH, "x", "evtx"),
+            m.analyze_evtx_with_hayabusa(NUL_PATH),
+            m.analyze_evtx_archive_member_with_hayabusa(zip_path, "HOST/missing.evtx"),
+            m.analyze_file_with_capa(NUL_PATH),
+            m.analyze_archive_member_with_capa(NUL_PATH, "x"),
+            m.scan_file_with_yara(str(files["bin"]), NUL_PATH),
+            m.scan_archive_member_with_yara(NUL_PATH, "x", rules),
+        ]
+        for envelope in refusals:
+            assert envelope["status"] == "FAILED", (envelope["tool"], envelope["data"])
+    finally:
+        m.CONFIG, m.run_hayabusa, m.run_static_tool = original_config, original_hayabusa, original_static
+        manifest.unlink()
+    import ast
+
+    tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
+    declared = {
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and any(isinstance(d, ast.Call) and getattr(d.func, "attr", "") == "tool" for d in node.decorator_list)
+    }
+    assert covered == declared, f"tools without a tool-layer test: {sorted(declared - covered)}"
+    assert_no_run_dirs(cfg)
+
+
+def check_load_config(m: types.ModuleType, root: Path) -> None:
+    prefixes = ("HAYABUSA", "CAPA", "YARA", "YARAX", "EVTXECMD", "PECMD", "AMCACHEPARSER", "RECMD", "MFTECMD")
+    keys = [
+        "ARTIFACT_EVIDENCE_ROOTS", "ARTIFACT_WORK_DIR", "HAYABUSA_TIMEOUT", "YARA_RULE_ROOTS",
+        "STATIC_ANALYSIS_TIMEOUT", "ARTIFACT_MAX_FILE_BYTES", "ARTIFACT_MAX_ARCHIVE_BYTES",
+        "ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES",
+        *[f"{prefix}_EXE" for prefix in prefixes],
+        *[f"{prefix}_EXPECTED_SHA256" for prefix in prefixes],
+    ]
+    saved = {key: os.environ.get(key) for key in keys}
+    try:
+        for key in keys:
+            os.environ.pop(key, None)
+        default = m.load_config()
+        assert default.expected_sha256 == m.BUNDLED_HAYABUSA_SHA256
+        assert default.capa_expected_sha256 == m.BUNDLED_CAPA_SHA256
+        assert default.yarax_expected_sha256 == m.BUNDLED_YARAX_SHA256
+        assert default.recmd_expected_sha256 == m.BUNDLED_RECMD_SHA256
+        assert default.evidence_roots == () and default.rule_roots == ()
+        assert default.timeout == m.DEFAULT_TIMEOUT and default.static_timeout == m.DEFAULT_STATIC_TIMEOUT
+
+        os.environ.update(
+            {
+                "ARTIFACT_EVIDENCE_ROOTS": os.pathsep.join([str(root / "e1"), "  ", str(root / "e2")]),
+                "YARA_RULE_ROOTS": str(root / "rules"),
+                "ARTIFACT_WORK_DIR": str(root / "w"),
+                "HAYABUSA_TIMEOUT": "99999",
+                "STATIC_ANALYSIS_TIMEOUT": "abc",
+                "ARTIFACT_MAX_FILE_BYTES": "1",
+                "ARTIFACT_MAX_ARCHIVE_BYTES": str(10**13),
+                "ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES": "junk",
+                "CAPA_EXE": str(root / "custom-capa.exe"),
+                "PECMD_EXE": str(root / "custom-pecmd.exe"),
+                "PECMD_EXPECTED_SHA256": " ABC ",
+            }
+        )
+        custom = m.load_config()
+        assert custom.evidence_roots == ((root / "e1").resolve(), (root / "e2").resolve())
+        assert custom.rule_roots == ((root / "rules").resolve(),)
+        assert custom.work_dir == (root / "w").resolve()
+        assert custom.timeout == 3600 and custom.static_timeout == m.DEFAULT_STATIC_TIMEOUT
+        assert custom.max_file_bytes == 1024 and custom.max_archive_bytes == 4 * 1024**3
+        assert custom.max_archive_member_bytes == m.DEFAULT_MAX_ARCHIVE_MEMBER_BYTES
+        assert custom.capa_expected_sha256 is None, "a custom analyzer path has no implicit pin"
+        assert custom.pecmd_expected_sha256 == "abc"
+        assert custom.expected_sha256 == m.BUNDLED_HAYABUSA_SHA256
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def check_manifest_and_inventory(m: types.ModuleType, root: Path) -> None:
+    """Manifests and inventories describe untrusted evidence: report gaps, never raise."""
+    evidence = root / "manifest_case"
+    (evidence / "sub").mkdir(parents=True)
+    good = evidence / "a.bin"
+    good.write_bytes(b"a")
+    (evidence / "sub" / "b.bin").write_bytes(b"bb")
+    outside = root / "outside_target.bin"
+    outside.write_bytes(b"o")
+    cfg = m.Config(exe_path=root / "absent.exe", evidence_roots=(evidence.resolve(),), work_dir=root / "w2")
+    sha = lambda data: hashlib.sha256(data).hexdigest()  # noqa: E731
+
+    manifest = evidence / "SHA256SUMS"
+    manifest.write_bytes(
+        "\n".join(
+            [
+                "# comment",
+                f"{sha(b'a')}  a.bin",
+                f"{sha(b'x')} *sub/b.bin",
+                f"{sha(b'a')}  missing.bin",
+                f"{sha(b'o')}  ../outside_target.bin",
+                f"{'0' * 64}  bad\x00name",
+                f"{sha(b'a')}",
+                "not a hash line",
+                "",
+            ]
+        ).encode("utf-8")
+    )
+    result = m.verify_sha256_manifest_impl(cfg, str(manifest), 50)
+    statuses = [row["status"] for row in result["results"]]
+    assert statuses == ["MATCH", "MISMATCH", "MISSING", "INVALID", "INVALID", "INVALID"], result["results"]
+    assert "NUL" in result["results"][4]["error"] or "null" in result["results"][4]["error"]
+    assert "requires one .sha256 sidecar" in result["results"][5]["error"]
+    assert result["status"] == "DEGRADED" and result["manifest"]["invalid_lines"][0]["text"] == "not a hash line"
+
+    limited = m.verify_sha256_manifest_impl(cfg, str(manifest), 1)
+    assert len(limited["results"]) == 1 and any("truncated" in w for w in limited["warnings"])
+
+    sidecar = evidence / "a.bin.sha256"
+    sidecar.write_text(f"{sha(b'a')}\n", encoding="utf-8")
+    assert m.verify_sha256_manifest_impl(cfg, str(sidecar))["results"][0]["status"] == "MATCH"
+    sidecar.write_text(f"{sha(b'a')}\n{sha(b'a')}\n", encoding="utf-8")
+    twice = m.verify_sha256_manifest_impl(cfg, str(sidecar))
+    assert [row["status"] for row in twice["results"]] == ["MATCH", "INVALID"], "only one implicit target"
+
+    hash_module = sys.modules["artifact_forensic.hash_manifest"]
+    original_budget = hash_module.MAX_HASH_VERIFICATION_BYTES
+    hash_module.MAX_HASH_VERIFICATION_BYTES = 1
+    try:
+        budget = m.verify_sha256_manifest_impl(cfg, str(manifest), 2)
+    finally:
+        hash_module.MAX_HASH_VERIFICATION_BYTES = original_budget
+    assert [row["status"] for row in budget["results"]] == ["MATCH", "SKIPPED"]
+
+    empty = evidence / "EMPTY.txt"
+    empty.write_text("# nothing\n", encoding="utf-8")
+    assert "no valid SHA-256 entries" in m.verify_sha256_manifest_impl(cfg, str(empty))["error"]
+    assert "error" in m.verify_sha256_manifest_impl(cfg, str(manifest), 0)
+    for path in (sidecar, empty):
+        path.unlink()
+
+    # --- inventory: recursive and flat, truncation, hash budget, unreadable entries
+    manifest.unlink()
+    recursive = m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 10)
+    assert recursive["status"] == "SUCCESS" and recursive["returned_file_count"] == 2
+    assert {row["relative_path"].replace("\\", "/") for row in recursive["files"]} == {"a.bin", "sub/b.bin"}
+    flat = m.inventory_evidence_path_impl(cfg, str(evidence), False, False, 10)
+    assert [row["relative_path"] for row in flat["files"]] == ["a.bin"] and flat["files"][0]["sha256"] is None
+    truncated = m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 1)
+    assert truncated["truncated"] is True and truncated["status"] == "DEGRADED"
+    single = m.inventory_evidence_path_impl(cfg, str(good), True, True, 10)
+    assert single["provenance"]["evidence_digest"] == sha(b"a")
+    assert "error" in m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 0)
+
+    inventory_module = sys.modules["artifact_forensic.inventory"]
+    original_budget = inventory_module.MAX_INVENTORY_HASH_BYTES
+    inventory_module.MAX_INVENTORY_HASH_BYTES = 1
+    try:
+        budget_inventory = m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 10)
+    finally:
+        inventory_module.MAX_INVENTORY_HASH_BYTES = original_budget
+    assert [row["sha256"] for row in budget_inventory["files"]] == [sha(b"a"), None]
+    assert any("safety budget" in w for w in budget_inventory["warnings"])
+
+    original_hash = inventory_module.sha256_file
+
+    def unreadable(path: Path) -> str:
+        raise PermissionError(f"locked: {path}")
+
+    inventory_module.sha256_file = unreadable
+    try:
+        locked = m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 10)
+        locked_single = m.inventory_evidence_path_impl(cfg, str(good), True, True, 10)
+    finally:
+        inventory_module.sha256_file = original_hash
+    assert locked["status"] == "DEGRADED" and any("could not be computed for 2" in w for w in locked["warnings"])
+    assert locked["truncated"] is False
+    assert locked_single["provenance"]["evidence_digest"] is None, "a hash failure must not raise"
+
+    original_stat = Path.stat
+    target = (evidence / "sub" / "b.bin").resolve()
+
+    def flaky_stat(self, *args, **kwargs):
+        # Fail only the followed stat of one file; lstat (symlink checks) still works.
+        if self == target and not args and kwargs.get("follow_symlinks", True):
+            raise PermissionError("stat denied")
+        return original_stat(self, *args, **kwargs)
+
+    Path.stat = flaky_stat  # type: ignore[method-assign]
+    try:
+        gaps = m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 10)
+    finally:
+        Path.stat = original_stat  # type: ignore[method-assign]
+    assert gaps["returned_file_count"] == 1 and gaps["skipped_unreadable_count"] >= 1, gaps
+    assert gaps["status"] == "DEGRADED" and gaps["truncated"] is False
+    assert any("inventory is incomplete" in w for w in gaps["warnings"])
+
+    if hasattr(os, "symlink"):
+        link = evidence / "link.bin"
+        try:
+            os.symlink(outside, link)
+        except (OSError, NotImplementedError):
+            link = None  # creating symlinks needs a privilege on some Windows hosts
+        if link is not None:
+            linked = m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 10)
+            assert any("symbolic-link" in w for w in linked["warnings"])
+            assert all(row["relative_path"] != "link.bin" for row in linked["files"])
+            link.unlink()
+
+
+def main() -> None:
+    m = load_module()
+    with tempfile.TemporaryDirectory() as temp_dir:
+        root = Path(temp_dir).resolve()
+        check_runners(m, root)
+        cfg, files = make_fixture(m, root)
+        check_hayabusa(m, cfg, files)
+        check_capa_and_yara(m, cfg, files)
+        check_eztools(m, cfg, files)
+        check_info(m, cfg)
+        check_tool_layer(m, cfg, files)
+        check_load_config(m, root)
+        check_manifest_and_inventory(m, root)
+    print("artifact-forensic tool tests passed.")
+
+
+if __name__ == "__main__":
+    main()
