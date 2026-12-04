@@ -94,8 +94,8 @@ fails. Run Python with `-B` so no `__pycache__` is written into the tree.
 
 - Keep a pull request to one topic. Describe what changed, why, and how you
   tested it; the pull request template lists the checks.
-- Add an entry under the unreleased version in [CHANGELOG.md](CHANGELOG.md)
-  for user-visible changes.
+- Add an entry under `## Unreleased` at the top of [CHANGELOG.md](CHANGELOG.md)
+  for user-visible changes (create the heading if it is not there).
 - Write commit messages in the imperative mood ("Add ...", "Fix ...") with a
   body that explains why.
 - By contributing, you agree that your contribution is licensed under the
@@ -105,7 +105,7 @@ fails. Run Python with `-B` so no `__pycache__` is written into the tree.
 
 1. Set the version in `pyproject.toml`, `agent-manifest.json`
    (`project.core_version`), and `core-mcp/server.py` (`CORE_VERSION`), and
-   give the version a dated heading in `CHANGELOG.md`.
+   rename `## Unreleased` in `CHANGELOG.md` to the version's dated heading.
    `tests/test_community_files.py` checks that they agree.
 2. Merge to `main`, then tag the merge commit `vX.Y.Z` and create a GitHub
    release with the changelog section as notes.

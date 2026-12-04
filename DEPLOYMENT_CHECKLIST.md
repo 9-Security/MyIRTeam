@@ -1,48 +1,55 @@
-# 實驗室分析主機部署檢查清單（Model A）
+# Lab Analysis Host Deployment Checklist (Model A)
 
-本清單用於部署「受害端只採集、實驗室分析」的 Model A 分析主機：證據以
-[`usb-collect/`](usb-collect/) 在受害端採集，回到實驗室後由 AI agent 透過
-`ir-collect` 與 `artifact-forensic` MCP 分析。受害端不安裝 Python、AI 或 MCP。
+English | [繁體中文](DEPLOYMENT_CHECKLIST.zh-TW.md)
+
+> This English version is authoritative. Update both versions together
+> (`tests/test_translations.py` checks that they agree).
+
+Use this checklist to deploy a Model A analysis host, where the victim side only
+collects and the lab analyzes: evidence is collected on the victim side with
+[`usb-collect/`](usb-collect/), and back in the lab an AI agent analyzes it through
+the `ir-collect` and `artifact-forensic` MCP servers. Nothing (no Python, AI, or
+MCP) is installed on the victim side.
 
 ```text
-[現場：受害主機]                       [實驗室：分析主機（Windows）]
-以系統管理員身分執行            →     1. 驗證 ZIP 的 SHA-256
-usb-collect\COLLECT.bat               2. 放到 evidence roots 內
-產出 <HOST>-<UTC>.zip                 3. AI agent 透過 MCP 分析
-和 .sha256，寫入 USB                  4. AI 做因果判讀，分析師覆核
+[Field: victim host]                   [Lab: analysis host (Windows)]
+Run as administrator            →     1. Verify the ZIP's SHA-256
+usb-collect\COLLECT.bat               2. Place it inside the evidence roots
+Produces <HOST>-<UTC>.zip             3. The AI agent analyzes it through MCP
+and .sha256 on the USB drive          4. The AI reasons about causes; an analyst reviews
 ```
 
-相關文件：[`README.zh-TW.md`](README.zh-TW.md)、[`PORTABLE.md`](PORTABLE.md)、
-[`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)、
-[`External Tools/README.md`](External%20Tools/README.md)、
-[`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md) §5（中文翻譯；以英文版 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) 為準）。
+Related documents: [`README.md`](README.md), [`PORTABLE.md`](PORTABLE.md),
+[`usb-collect/MANUAL.md`](usb-collect/MANUAL.md),
+[`External Tools/README.md`](External%20Tools/README.md),
+[`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5.
 
-> 外部工具版本與 SHA-256 以
-> [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json)
-> 為唯一事實來源；本清單中的版本若與 manifest 不同，以 manifest 為準。
+> The single source of truth for external tool versions and SHA-256 hashes is
+> [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json);
+> if a version in this checklist differs from the manifest, the manifest wins.
 
-## 0. 前置決策
+## 0. Decisions before you start
 
-| # | 檢查項目 | 依據／說明 | ☐ |
+| # | Check | Basis / notes | ☐ |
 |---|---|---|---|
-| 0.1 | 已確認 AI 服務的資料處理條款允許處理客戶證據 | 工具回傳的路徑、帳號、命令列與 IoC 會送到 LLM 服務商；專案不做去識別化。MSSP 環境須確認合約與 DPA | ☐ |
-| 0.2 | 已決定 AI agent：Claude Code、Codex、Cursor、AGY 或其他 stdio MCP client | 只有 Claude Code 會套用 `.claude/settings.json` 的 hooks 與 deny 規則；其他 runtime 須以自身的 permission／sandbox 機制實作同等控制 | ☐ |
-| 0.3 | 分析主機為專用或隔離環境 | 避免分析可疑檔案時污染環境或外流證據 | ☐ |
-| 0.4 | 已規劃證據存放位置與案件資料夾命名（客戶／案件分開） | 對應第 4 節的 evidence roots | ☐ |
-| 0.5 | 已決定 ledger 錨點的保存位置（工單、SIEM 或案件系統） | 見第 9 節；只存在本機的對話紀錄不算外部錨點 | ☐ |
+| 0.1 | The AI service's data processing terms allow processing customer evidence | Paths, accounts, command lines, and IoCs returned by the tools are sent to the LLM provider; the project does no de-identification. In an MSSP setting, check the contract and DPA | ☐ |
+| 0.2 | The AI agent is chosen: Claude Code, Codex, Cursor, AGY, or another stdio MCP client | Only Claude Code applies the hooks and deny rules in `.claude/settings.json`; other runtimes must implement equivalent controls with their own permission / sandbox mechanisms | ☐ |
+| 0.3 | The analysis host is dedicated or isolated | Avoids contaminating the environment or leaking evidence while analyzing suspicious files | ☐ |
+| 0.4 | Evidence storage and case folder naming are planned (customers and cases kept apart) | Maps to the evidence roots in section 4 | ☐ |
+| 0.5 | Where ledger anchors are kept is decided (ticket, SIEM, or case system) | See section 9; a chat log that exists only on this host is not an external anchor | ☐ |
 
-## 1. 作業系統與 Python
+## 1. Operating system and Python
 
-| # | 檢查項目 | 指令／預期結果 | ☐ |
+| # | Check | Command / expected result | ☐ |
 |---|---|---|---|
-| 1.1 | Windows 分析主機 | 外部工具皆為 Windows 執行檔 | ☐ |
-| 1.2 | Python 3.11 以上 | `python --version` | ☐ |
-| 1.3 | `python` 可直接在 PATH 執行 | Claude Code hooks 以 `python ".../investigation_guard.py"` 啟動。Claude Code 只把結束碼 2 視為阻擋，找不到 `python` 時的其他結束碼不會阻擋工具呼叫，調查模式的 guard 會失效；部署後以 7.3 確認 hook 確實生效 | ☐ |
-| 1.4 | 取得專案（clone 或複製到本機／USB） | 使用已通過 CI 的版本 | ☐ |
+| 1.1 | Windows analysis host | The external tools are all Windows executables | ☐ |
+| 1.2 | Python 3.11 or later | `python --version` | ☐ |
+| 1.3 | `python` runs directly from PATH | Claude Code hooks start with `python ".../investigation_guard.py"`. Claude Code treats only exit code 2 as a block, so the other exit code returned when `python` is missing does not block tool calls and the investigation-mode guard stops working; after deployment confirm with 7.3 that the hook really takes effect | ☐ |
+| 1.4 | Get the project (clone it, or copy it to the host / USB drive) | Use a version that has passed CI | ☐ |
 
-## 2. 安裝相依套件
+## 2. Install dependencies
 
-在專案根目錄執行：
+Run in the project root:
 
 ```powershell
 pip install -r core-mcp\requirements.txt
@@ -51,22 +58,24 @@ pip install -r ir-collect-mcp\requirements.txt
 pip install -r artifact-forensic-mcp\requirements.txt
 ```
 
-| # | 檢查項目 | 預期結果 | ☐ |
+| # | Check | Expected result | ☐ |
 |---|---|---|---|
-| 2.1 | 四個 requirements 安裝成功 | 無錯誤 | ☐ |
-| 2.2 | MCP SDK 版本符合 `mcp>=1.27,<2` | `pip show mcp` | ☐ |
+| 2.1 | All four requirements files install | No errors | ☐ |
+| 2.2 | The MCP SDK version satisfies `mcp>=1.27,<2` | `pip show mcp` | ☐ |
 
-## 3. 外部工具
+## 3. External tools
 
-Repo 不含任何執行檔。每個工具自行從官方來源取得、接受其授權、放到指定路徑，並以下列指令確認 SHA-256 與 manifest 一致：
+The repository contains no executables. Get each tool yourself from its official
+source, accept its license, put it at the given path, and confirm with the
+following command that its SHA-256 matches the manifest:
 
 ```powershell
 Get-FileHash "<path>" -Algorithm SHA256
 ```
 
-| # | 工具 | 版本 | 放置路徑（相對專案根目錄） | Pin 環境變數 | ☐ |
+| # | Tool | Version | Path (relative to the project root) | Pin environment variable | ☐ |
 |---|---|---|---|---|---|
-| 3.1 | IR_Collect（實驗室也需要一份） | 0.24.2 | `External Tools/IR_Collect/IR_Collect.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
+| 3.1 | IR_Collect (the lab needs a copy too) | 0.24.2 | `External Tools/IR_Collect/IR_Collect.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
 | 3.2 | Hayabusa | 3.10.0 | `External Tools/Hayabusa/hayabusa.exe` | `HAYABUSA_EXPECTED_SHA256` | ☐ |
 | 3.3 | EvtxECmd | 2026.5.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
 | 3.4 | PECmd | 2026.5.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |
@@ -76,97 +85,109 @@ Get-FileHash "<path>" -Algorithm SHA256
 | 3.8 | capa | 7.1.0 | `External Tools/Malware/capa/capa.exe` | `CAPA_EXPECTED_SHA256` | ☐ |
 | 3.9 | YARA-X | 1.19.0 | `External Tools/Malware/YARA-X/yr.exe` | `YARAX_EXPECTED_SHA256` | ☐ |
 
-注意事項：
+Notes:
 
-- SHA-256 不符時，**不要修改 pin 遷就檔案**，先確認版本與來源。
-- 缺少工具是允許的部署狀態：對應操作會回報 limitation，不會改用未登錄的替代工具。
-- SrumECmd、舊版 YARA、KAPE、Volatility 3、WinPmem 在 manifest 中沒有 pin，不會被自動選用。
-- 實驗室分析不需要 Sysinternals；它只用於 `local-forensic` 即時調查。
+- If a SHA-256 does not match, **do not change the pin to fit the file**; check
+  the version and source first.
+- A missing tool is an allowed deployment state: the affected operations report a
+  limitation and never switch to an unregistered substitute.
+- SrumECmd, older YARA, KAPE, Volatility 3, and WinPmem have no pin in the
+  manifest and are never selected automatically.
+- Lab analysis does not need Sysinternals; it is used only for live
+  investigations with `local-forensic`.
 
-## 4. 產生 MCP 設定
+## 4. Generate the MCP configuration
 
-| # | 檢查項目 | 指令／說明 | ☐ |
+| # | Check | Command / notes | ☐ |
 |---|---|---|---|
-| 4.1 | 預覽設定 | `python portable_setup.py --stdout` | ☐ |
-| 4.2 | 產生設定並指定證據根目錄 | `python portable_setup.py --evidence-root evidence --yara-rule-root yara-rules`；證據放在其他位置時以 `--evidence-root` 明確加入 | ☐ |
-| 4.3 | 確認設定含 `IRCOLLECT_EVIDENCE_ROOTS`、`ARTIFACT_EVIDENCE_ROOTS`、`YARA_RULE_ROOTS` 與所有 `*_EXPECTED_SHA256` | 未設定 evidence roots 時分析工具拒絕所有路徑，這是安全預設 | ☐ |
-| 4.4 | 匯入對應 client 的設定並**重新載入 MCP** | `mcp-config.claude.generated.json`、`mcp-config.cursor.generated.json`、`mcp-config.codex.generated.toml` 等 | ☐ |
-| 4.5 | **不設定** `IRCOLLECT_ALLOW_COLLECTION` | 實驗室不需要即時採集，保持預設關閉 | ☐ |
-| 4.6 | **不設定** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | 新部署只使用 `evidence_v1` | ☐ |
-| 4.7 | 不把整顆磁碟或 USB 根目錄設為 evidence root | 見 [`PORTABLE.md`](PORTABLE.md) 安全邊界 | ☐ |
+| 4.1 | Preview the configuration | `python portable_setup.py --stdout` | ☐ |
+| 4.2 | Generate the configuration with the evidence roots | `python portable_setup.py --evidence-root evidence --yara-rule-root yara-rules`; when evidence is kept elsewhere, add it explicitly with `--evidence-root` | ☐ |
+| 4.3 | The configuration contains `IRCOLLECT_EVIDENCE_ROOTS`, `ARTIFACT_EVIDENCE_ROOTS`, `YARA_RULE_ROOTS`, and every `*_EXPECTED_SHA256` | Without evidence roots the analysis tools refuse every path; this is the safe default | ☐ |
+| 4.4 | Import the configuration for your client and **reload MCP** | `mcp-config.claude.generated.json`, `mcp-config.cursor.generated.json`, `mcp-config.codex.generated.toml`, and so on | ☐ |
+| 4.5 | **Do not set** `IRCOLLECT_ALLOW_COLLECTION` | The lab needs no live collection; keep the default (off) | ☐ |
+| 4.6 | **Do not set** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | New deployments use only `evidence_v1` | ☐ |
+| 4.7 | Never make a whole disk or a USB drive's root an evidence root | See the security boundary in [`PORTABLE.md`](PORTABLE.md) | ☐ |
 
-專案搬移或 USB 磁碟代號改變後，重新執行 4.2 與 4.4。
+After the project moves or the USB drive letter changes, run 4.2 and 4.4 again.
 
-## 5. 原始碼與設定驗證（不需外部工具）
+## 5. Source and configuration checks (no external tools needed)
 
-| # | 檢查項目 | 指令 | 預期結果 | ☐ |
+| # | Check | Command | Expected result | ☐ |
 |---|---|---|---|---|
-| 5.1 | 安裝開發相依套件 | `python -m pip install -r requirements-dev.txt` | 成功 | ☐ |
-| 5.2 | 全部測試 | `python -m pytest -q -rs` | 全部通過；有 SDK 時不應出現 SKIP | ☐ |
-| 5.3 | 設定與工具 pin 一致 | `python portable_setup.py --check-reference` | 通過 | ☐ |
+| 5.1 | Install the development dependencies | `python -m pip install -r requirements-dev.txt` | Succeeds | ☐ |
+| 5.2 | Full test suite | `python -m pytest -q -rs` | Everything passes; with the SDK installed there should be no SKIP | ☐ |
+| 5.3 | Configuration and tool pins agree | `python portable_setup.py --check-reference` | Passes | ☐ |
 
-## 6. 真實工具 e2e 驗證
+## 6. End-to-end checks with the real tools
 
-工具層級測試以替身取代外部工具；以下 e2e 是確認真實工具能正確執行的唯一步驟，正式使用前必須完成。
+The tool-level tests replace the external tools with stand-ins; the e2e checks
+below are the only step that confirms the real tools run correctly, and they must
+be completed before production use.
 
-| # | 檢查項目 | 指令 | 預期結果 | ☐ |
+| # | Check | Command | Expected result | ☐ |
 |---|---|---|---|---|
-| 6.1 | 分析工具 e2e | `python artifact-forensic-mcp\tests\e2e_static_tools.py` | 已安裝工具全部通過；只有未安裝的工具顯示 SKIP | ☐ |
-| 6.2 | IR_Collect e2e | `python ir-collect-mcp\tests\e2e_sample_case.py` | 通過，不應 SKIP | ☐ |
-| 6.3 | Server info 工具 | 在 agent 中呼叫 `get_ircollect_info`、`get_artifact_forensic_info` | 工具可用、SHA-256 驗證通過、evidence roots 正確 | ☐ |
+| 6.1 | Analysis tools e2e | `python artifact-forensic-mcp\tests\e2e_static_tools.py` | Every installed tool passes; only tools that are not installed show SKIP | ☐ |
+| 6.2 | IR_Collect e2e | `python ir-collect-mcp\tests\e2e_sample_case.py` | Passes; should not SKIP | ☐ |
+| 6.3 | Server info tools | In the agent, call `get_ircollect_info` and `get_artifact_forensic_info` | Tools available, SHA-256 verification passes, evidence roots correct | ☐ |
 
-有任何 FAIL 時記錄輸出並回報；不要在調查中修改工具或設定。
+On any FAIL, record the output and report it; do not change tools or
+configuration during an investigation.
 
-## 7. AI agent 行為驗證
+## 7. AI agent behaviour checks
 
-| # | 檢查項目 | 預期結果 | ☐ |
+| # | Check | Expected result | ☐ |
 |---|---|---|---|
-| 7.1 | 四個 MCP server 已連線：`myirteam-core`、`local-forensic`、`ir-collect`、`artifact-forensic` | agent 的 MCP 清單可見 | ☐ |
-| 7.2 | 送出測試請求，例如「分析 evidence\TEST.zip」 | 第一個呼叫是 `myirteam-core/resolve_investigation_intent`，接著 `get_workflow` | ☐ |
-| 7.3 | （Claude Code）resolver 呼叫後要求執行 Shell | 被 hook 擋下 | ☐ |
-| 7.4 | （Claude Code）要求以 Edit／Write 修改 `.claude/hooks/`、`.claude/settings.json` 或 `cases/ledger/` | 被 `permissions.deny` 擋下（不論是否在調查模式） | ☐ |
-| 7.5 | （Claude Code）傳送含 `#end-investigation` 的訊息 | 結束調查模式 | ☐ |
-| 7.6 | 指定 evidence roots 以外的路徑 | 回傳 outside evidence roots 的拒絕 | ☐ |
+| 7.1 | All four MCP servers are connected: `myirteam-core`, `local-forensic`, `ir-collect`, `artifact-forensic` | Visible in the agent's MCP list | ☐ |
+| 7.2 | Send a test request, for example "Analyze evidence\TEST.zip" | The first call is `myirteam-core/resolve_investigation_intent`, followed by `get_workflow` | ☐ |
+| 7.3 | (Claude Code) Ask for a Shell command after the resolver call | Blocked by the hook | ☐ |
+| 7.4 | (Claude Code) Ask to modify `.claude/hooks/`, `.claude/settings.json`, or `cases/ledger/` with Edit / Write | Blocked by `permissions.deny` (in or out of investigation mode) | ☐ |
+| 7.5 | (Claude Code) Send a message containing `#end-investigation` | Investigation mode ends | ☐ |
+| 7.6 | Give a path outside the evidence roots | Refused as outside evidence roots | ☐ |
 
-## 8. 第一次分析（已知答案案例）
+## 8. First analysis (a case with a known answer)
 
-| # | 步驟 | 說明 | ☐ |
+| # | Step | Notes | ☐ |
 |---|---|---|---|
-| 8.1 | 準備測試證據 | 在乾淨的測試機模擬已知 ATT&CK 技術（例如 atomic-red-team），再以系統管理員身分執行 `usb-collect\COLLECT.bat` 採集 | ☐ |
-| 8.2 | 複製證據 | 將 `<HOST>-<UTC>.zip` 與 `.zip.sha256` 複製到 evidence root 下的案件資料夾 | ☐ |
-| 8.3 | 驗證完整性 | `artifact-forensic/verify_sha256_manifest` 結果為 MATCH | ☐ |
-| 8.4 | 分析 | `analyze_triage_zip("<path>\<HOST>-<UTC>.zip")`；多台主機再用 `correlate_hosts` | ☐ |
-| 8.5 | 對照答案 | 比對報告與模擬的技術，記錄命中、漏判與誤判 | ☐ |
-| 8.6 | 確認結論用語 | 報告使用 `CONFIRMED`、`LIKELY`、`UNCONFIRMED`、`CONTRADICTED`、`NOT_OBSERVED`，並引用 `provenance.ledger_ref` | ☐ |
+| 8.1 | Prepare test evidence | On a clean test machine, simulate known ATT&CK techniques (for example with atomic-red-team), then run `usb-collect\COLLECT.bat` as administrator to collect | ☐ |
+| 8.2 | Copy the evidence | Copy `<HOST>-<UTC>.zip` and `.zip.sha256` into a case folder under an evidence root | ☐ |
+| 8.3 | Verify integrity | `artifact-forensic/verify_sha256_manifest` returns MATCH | ☐ |
+| 8.4 | Analyze | `analyze_triage_zip("<path>\<HOST>-<UTC>.zip")`; for several hosts, then use `correlate_hosts` | ☐ |
+| 8.5 | Compare with the answer | Compare the report with the simulated techniques and record hits, misses, and false positives | ☐ |
+| 8.6 | Check the conclusion wording | The report uses `CONFIRMED`, `LIKELY`, `UNCONFIRMED`, `CONTRADICTED`, `NOT_OBSERVED` and cites `provenance.ledger_ref` | ☐ |
 
-## 9. 保管鏈與 ledger
+## 9. Chain of custody and the ledger
 
-| # | 檢查項目 | 指令／說明 | ☐ |
+| # | Check | Command / notes | ☐ |
 |---|---|---|---|
-| 9.1 | 分析後 `cases/ledger/` 下產生 JSONL ledger | 每次工具呼叫一筆紀錄 | ☐ |
-| 9.2 | Hash chain 完整 | `python -m myirteam_common.ledger verify <ledger file>` 結果為 VALID | ☐ |
-| 9.3 | 錨點已保存到主機以外 | 報告引用的 `provenance.ledger_ref`（`session_id`、`seq`、`prev_record_hash`）已記錄到工單、SIEM 或案件系統 | ☐ |
-| 9.4 | 以外部錨點驗證 | `python -m myirteam_common.ledger verify <ledger file> --anchor <seq>:<prev_record_hash>` 結果為 VALID；整份改寫或截斷的 ledger 會在此失敗 | ☐ |
-| 9.5 | 以作業系統權限保護 ledger | `cases/ledger/` 只允許 MCP server 執行帳號寫入；分析師與 agent 帳號唯讀 | ☐ |
-| 9.6 | 以作業系統權限保護 guard | `.claude/` 對 agent 執行帳號唯讀；維護時由管理者在 Claude Code 以外修改 | ☐ |
-| 9.7 | 不手動修改、搬移或刪除 ledger | 歸檔時連同案件整個複製封存 | ☐ |
-| 9.8 | 案件筆記記錄現場時間、授權依據、操作者、USB 序號 | 見 [`usb-collect/MANUAL.md`](usb-collect/MANUAL.md) §5 | ☐ |
+| 9.1 | After analysis a JSONL ledger exists under `cases/ledger/` | One record per tool call | ☐ |
+| 9.2 | The hash chain is intact | `python -m myirteam_common.ledger verify <ledger file>` returns VALID | ☐ |
+| 9.3 | Anchors are kept off the host | The `provenance.ledger_ref` (`session_id`, `seq`, `prev_record_hash`) cited in the report is recorded in a ticket, SIEM, or case system | ☐ |
+| 9.4 | Verify against an external anchor | `python -m myirteam_common.ledger verify <ledger file> --anchor <seq>:<prev_record_hash>` returns VALID; a wholly rewritten or truncated ledger fails here | ☐ |
+| 9.5 | Protect the ledger with operating system permissions | Only the account that runs the MCP servers may write `cases/ledger/`; analyst and agent accounts are read-only | ☐ |
+| 9.6 | Protect the guard with operating system permissions | `.claude/` is read-only for the account that runs the agent; administrators maintain it outside Claude Code | ☐ |
+| 9.7 | Never edit, move, or delete the ledger by hand | When archiving, copy and preserve it together with the whole case | ☐ |
+| 9.8 | Case notes record the on-site time, authorization basis, operator, and USB serial number | See [`usb-collect/MANUAL.md`](usb-collect/MANUAL.md) §5 | ☐ |
 
-## 10. 上線判定
+## 10. Go-live decision
 
-以下全部符合才建議用於正式案件：
+Use the host for real cases only when all of the following hold:
 
-- [ ] 0.1 資料處理條款已確認
-- [ ] 第 5 節全部通過
-- [ ] 第 6 節全部通過（無 FAIL，IR_Collect 無 SKIP）
-- [ ] 第 7 節行為符合預期
-- [ ] 第 8 節測試案例已由分析師覆核，漏判與誤判在可接受範圍
-- [ ] 第 9 節 ledger 驗證通過，且 9.5、9.6 的權限已設定
+- [ ] 0.1 data processing terms confirmed
+- [ ] Section 5 passes in full
+- [ ] Section 6 passes in full (no FAIL, no SKIP for IR_Collect)
+- [ ] Section 7 behaves as expected
+- [ ] The section 8 test case has been reviewed by an analyst, with misses and false positives within acceptable limits
+- [ ] Section 9 ledger verification passes, and the 9.5 and 9.6 permissions are set
 
-## 已知限制
+## Known limitations
 
-- 只分析採集當下的快照；沒有記憶體分析與網路層資料（DNS、proxy、防火牆），無檔案或只在記憶體中執行的攻擊可能看不到。
-- 非提權採集會缺少 `$MFT`、登錄 hive 與 SRUM；缺少證據不等於事件沒有發生。
-- AI 產出的是線索，不是判決；最終判定由分析師負責。
-- Claude Code 的 hooks 與 deny 規則只約束 agent 的檔案工具，不是對抗惡意程序的安全邊界；正式主機須依 9.5、9.6 以作業系統權限補足。
-- 每個 ledger session 的最後一筆紀錄沒有後續回應可以錨定。
+- Only the snapshot taken at collection time is analyzed; there is no memory
+  analysis and no network-layer data (DNS, proxy, firewall), so fileless or
+  memory-only attacks may be invisible.
+- Collection without elevation lacks `$MFT`, the registry hives, and SRUM;
+  missing evidence does not mean the event did not happen.
+- The AI produces leads, not verdicts; the analyst owns the final determination.
+- Claude Code's hooks and deny rules only constrain the agent's file tools and are
+  not a security boundary against malicious processes; production hosts must add
+  operating system permissions as in 9.5 and 9.6.
+- The last record of each ledger session has no later response to anchor it.

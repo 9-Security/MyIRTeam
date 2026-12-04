@@ -17,11 +17,11 @@ the entry point for agents that support that format; [`.agents/`](.agents/) is o
 an optional AGY adapter, not a core dependency.
 
 > Language of the other documents: `BOOTSTRAP.md`, `CLAUDE.md`, `SECURITY.md`,
-> `ir-collect-mcp/README.md`, `AI_AGENT_GUIDE.md`, and `AGENTS.md` are in English
-> (the last two also have Traditional Chinese translations).
-> `PORTABLE.md`, `DEPLOYMENT_CHECKLIST.md`, the `usb-collect/` manuals,
-> `ir-collect-mcp/DESIGN.md`, and the `mcp-server/` and `artifact-forensic-mcp/`
-> READMEs are currently in Traditional Chinese.
+> `ir-collect-mcp/README.md`, `AI_AGENT_GUIDE.md`, `AGENTS.md`, `PORTABLE.md`,
+> `DEPLOYMENT_CHECKLIST.md`, and the `mcp-server/` and `artifact-forensic-mcp/`
+> READMEs are in English (all but the first four also have Traditional Chinese
+> translations). The `usb-collect/` manuals and `ir-collect-mcp/DESIGN.md` are
+> currently in Traditional Chinese.
 
 ## Why MyIRTeam
 

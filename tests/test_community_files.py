@@ -1,7 +1,8 @@
 """Checks for the community and release files.
 
 1. The project version agrees in pyproject.toml, agent-manifest.json, and
-   core-mcp/server.py, and CHANGELOG.md has a heading for it.
+   core-mcp/server.py, and CHANGELOG.md has a heading for it. Changes not yet
+   in a version go under one `## Unreleased` heading above every version.
 2. Every issue form warns against real evidence and requires the evidence
    safety acknowledgement; blank issues are disabled.
 3. Relative links in the community documents and the READMEs resolve.
@@ -27,6 +28,15 @@ LINKED_DOCUMENTS = (
     "AI_AGENT_GUIDE.zh-TW.md",
     "AGENTS.md",
     "AGENTS.zh-TW.md",
+    "DEPLOYMENT_CHECKLIST.md",
+    "DEPLOYMENT_CHECKLIST.zh-TW.md",
+    "PORTABLE.md",
+    "PORTABLE.zh-TW.md",
+    "usb-collect/MANUAL.md",
+    "mcp-server/README.md",
+    "mcp-server/README.zh-TW.md",
+    "artifact-forensic-mcp/README.md",
+    "artifact-forensic-mcp/README.zh-TW.md",
     "CONTRIBUTING.md",
     "CODE_OF_CONDUCT.md",
     "CHANGELOG.md",
@@ -34,6 +44,7 @@ LINKED_DOCUMENTS = (
     ".github/pull_request_template.md",
 )
 CHANGELOG_HEADING = re.compile(r"^## (\d+\.\d+\.\d+) — (unreleased|\d{4}-\d{2}-\d{2})$", re.MULTILINE)
+UNRELEASED_HEADING = re.compile(r"^## Unreleased$", re.MULTILINE)
 EVIDENCE_ACK = "contains no real incident evidence"
 
 
@@ -54,8 +65,15 @@ def test_versions_agree_with_changelog() -> None:
     versions = project_versions()
     assert len(set(versions.values())) == 1, versions
     version = next(iter(versions.values()))
-    headings = CHANGELOG_HEADING.findall((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    headings = CHANGELOG_HEADING.findall(changelog)
     assert headings, "CHANGELOG.md needs '## X.Y.Z — unreleased|YYYY-MM-DD' headings"
+    pending = [match.start() for match in UNRELEASED_HEADING.finditer(changelog)]
+    first_version = CHANGELOG_HEADING.search(changelog)
+    assert first_version is not None
+    assert len(pending) <= 1 and all(start < first_version.start() for start in pending), (
+        "CHANGELOG.md may have one '## Unreleased' heading, above every version"
+    )
     assert headings[0][0] == version, f"newest CHANGELOG entry {headings[0][0]} != project version {version}"
     unreleased = [number for number, date in headings if date == "unreleased"]
     assert unreleased in ([], [version]), f"only the newest version may be unreleased: {unreleased}"
