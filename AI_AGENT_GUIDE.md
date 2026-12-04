@@ -388,6 +388,7 @@ MyIRTeam provides only the Evidence Envelope adapter (`myirteam_common/ledger.py
 | Evidence roots refusal | Fix the allowlist configuration; do not bypass it with Shell |
 | Guided Hunt hit | Form a hypothesis to verify; do not promote it directly to a malicious verdict |
 | `LEDGER_WRITE_FAILED` limitation | The evidence itself is still usable, but that response has no chain-of-custody record; list it in the report's limitations |
+| `UNSUPPORTED_RESPONSE_FORMAT` | The tool did not run, so nothing was collected; call it again with `response_format="evidence_v1"`. This is not missing evidence |
 | Client hook denial | A policy decision, not a tool failure; do not bypass it with another tool, and report the blocked action |
 | `AUTORUNS_SNAPSHOT_NOT_FOUND` | Snapshots live only in that server process (the latest 8, with at most 100,000 rows in total); fetch the summary again and never mix rows from different snapshots |
 | Elicitation declined or unavailable | Live collection did not run; do not retry to get around it, and analyze already-collected evidence instead |

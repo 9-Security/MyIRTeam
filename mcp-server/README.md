@@ -82,7 +82,7 @@ reports. Callers must keep tool errors and insufficient privileges as evidence
 limitations; they must never be read as the activity not having happened.
 
 All tools default to `response_format="evidence_v1"`, which returns the MyIRTeam
-Evidence Envelope; an unknown format returns the allowed values and runs no
-substitute path. `response_format="legacy"` is off by default and serves only as
-temporary compatibility for old clients when the operator sets
-`MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`.
+Evidence Envelope; an unknown format is refused before the tool runs, with
+`UNSUPPORTED_RESPONSE_FORMAT` and the allowed values. `response_format="legacy"`
+is off by default and serves only as temporary compatibility for old clients
+when the operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`.
