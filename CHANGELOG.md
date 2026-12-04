@@ -54,6 +54,16 @@ Changes to the standalone ledger package are listed in
 
 ### Fixed
 
+- **ir-collect no longer runs an unverified `IR_Collect.exe`.** When
+  `IRCOLLECT_EXE` pointed to a replacement and `IRCOLLECT_EXPECTED_SHA256` was not
+  set, analysis and the gated collection ran the executable after checking only
+  that it existed. Every engine-backed tool now refuses with
+  `IRCOLLECT_EXPECTED_SHA256 is not set ...`, and `get_ircollect_info` reports
+  `integrity.verified=false` with a note. The default exe keeps its bundled pin,
+  and `ingest_analysis_report` still works without an engine. **Action needed**
+  if you use a replacement exe without a pin: set `IRCOLLECT_EXPECTED_SHA256` to
+  the SHA-256 of a trusted copy. artifact-forensic already applied this rule to
+  its tools.
 - An unknown `response_format` (for example a typo such as `evidence-v1`) is now
   refused before the tool runs, with an Evidence Envelope carrying
   `UNSUPPORTED_RESPONSE_FORMAT` and the allowed values. Before, the tool ran in

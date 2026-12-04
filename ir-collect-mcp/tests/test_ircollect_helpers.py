@@ -254,6 +254,42 @@ def main() -> None:
             m.Config(exe_path=dummy_exe, expected_sha256="0" * 64)
         )
         assert rejected_integrity["status"] == "FAILED"
+        # A replacement exe without a pin is never run: integrity fails closed.
+        unpinned_integrity = m.ircollect_integrity_status(m.Config(exe_path=dummy_exe))
+        assert unpinned_integrity["status"] == "FAILED", unpinned_integrity
+        assert unpinned_integrity["verified"] is False
+        assert "IRCOLLECT_EXPECTED_SHA256" in unpinned_integrity["error"]
+        unpinned_info = m.ircollect_info_impl(m.Config(exe_path=dummy_exe, evidence_roots=(root,)))
+        assert unpinned_info["integrity"] == {"expected_sha256": None, "match": None, "verified": False}
+        assert any("refuse to run" in note for note in unpinned_info["notes"]), unpinned_info["notes"]
+        mismatched_info = m.ircollect_info_impl(
+            m.Config(exe_path=dummy_exe, evidence_roots=(root,), expected_sha256="0" * 64)
+        )
+        assert mismatched_info["integrity"]["match"] is False
+        assert mismatched_info["integrity"]["verified"] is False
+        pinned_info = m.ircollect_info_impl(
+            m.Config(exe_path=dummy_exe, evidence_roots=(root,), expected_sha256=hashlib.sha256(b"x").hexdigest())
+        )
+        assert pinned_info["integrity"]["verified"] is True
+
+        # Without a pin, neither analysis nor gated collection reaches the engine.
+        engine_calls: list[object] = []
+        original_unpinned_run = m.run_ircollect
+        m.run_ircollect = lambda *args, **kwargs: engine_calls.append(args) or (0, "", "")
+        try:
+            folder = root / "case"
+            folder.mkdir()
+            unpinned = m.Config(
+                exe_path=dummy_exe, evidence_roots=(root,), work_dir=root / "w",
+                allow_collection=True, collect_dir=root / "col",
+            )
+            refused_folder = m.analyze_artifact_folder_impl(unpinned, str(folder))
+            assert "IRCOLLECT_EXPECTED_SHA256" in refused_folder.get("error", ""), refused_folder
+            refused_collect = m.collect_triage_package_impl(unpinned, "C1", acknowledge_live_response=True)
+            assert "error" in refused_collect, refused_collect
+        finally:
+            m.run_ircollect = original_unpinned_run
+        assert engine_calls == [], "an unpinned IR_Collect.exe must never be run"
 
         assert m.safe_evidence_id("MyCase-01") == "MyCase-01"
         assert m.safe_evidence_id("").startswith("triage_")
@@ -272,7 +308,8 @@ def main() -> None:
 
         # gate 2: enabled but caller did not acknowledge
         on = m.Config(exe_path=dummy_exe, evidence_roots=(root,), work_dir=root / "w",
-                      allow_collection=True, collect_dir=root / "col")
+                      allow_collection=True, collect_dir=root / "col",
+                      expected_sha256=hashlib.sha256(b"x").hexdigest())
         r = m.collect_triage_package_impl(on, "C1", acknowledge_live_response=False)
         assert r.get("requires_acknowledgement") is True
 
@@ -390,6 +427,7 @@ def main() -> None:
             exe_path=dummy_exe,
             evidence_roots=(root,),
             work_dir=root / "analysis_work",
+            expected_sha256=hashlib.sha256(b"fake").hexdigest(),
             max_zip_bytes=1024 * 1024,
             max_zip_member_bytes=1024 * 1024,
             max_zip_total_bytes=1024 * 1024,

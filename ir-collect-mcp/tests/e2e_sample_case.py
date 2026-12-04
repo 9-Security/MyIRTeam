@@ -66,7 +66,15 @@ def _rule_ids(result: dict) -> set[str]:
     return {m.get("id") for m in result["guided_hunt"]["rule_matches"]}
 
 
-def _run_minimal_smoke(m, exe: Path) -> int:
+def _expected_sha256(m, exe: Path) -> str | None:
+    """The pin load_config would use: the operator's, or the bundled one for the default exe."""
+    pin = os.environ.get("IRCOLLECT_EXPECTED_SHA256", "").strip().lower() or None
+    if pin is None and exe.resolve() == DEFAULT_EXE.resolve():
+        pin = m.BUNDLED_IRCOLLECT_SHA256
+    return pin
+
+
+def _run_minimal_smoke(m, exe: Path, pin: str) -> int:
     """Exercise the real engine when the richer upstream drift fixture is absent."""
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_root = Path(temp_dir).resolve()
@@ -83,6 +91,7 @@ def _run_minimal_smoke(m, exe: Path) -> int:
             exe_path=exe.resolve(),
             evidence_roots=(case_root, reports),
             work_dir=temp_root / "work",
+            expected_sha256=pin,
         )
         info = m.ircollect_info_impl(m.CONFIG)
         assert info["exe"]["exists"], info
@@ -115,11 +124,15 @@ def main() -> int:
     if not exe.is_file():
         print(f"SKIP: IR_Collect.exe not found at {exe} (set IRCOLLECT_EXE).")
         return 0
+    pin = _expected_sha256(m, exe)
+    if pin is None:
+        print(f"SKIP: {exe} is not the default IR_Collect.exe; set IRCOLLECT_EXPECTED_SHA256 to its trusted SHA-256.")
+        return 0
     if not sample.is_dir():
-        return _run_minimal_smoke(m, exe)
+        return _run_minimal_smoke(m, exe, pin)
 
     with tempfile.TemporaryDirectory() as work:
-        m.CONFIG = m.Config(exe_path=exe.resolve(), evidence_roots=(sample,), work_dir=Path(work))
+        m.CONFIG = m.Config(exe_path=exe.resolve(), evidence_roots=(sample,), work_dir=Path(work), expected_sha256=pin)
 
         # 1) get_ircollect_info
         info = m.ircollect_info_impl(m.CONFIG)
@@ -177,7 +190,9 @@ def main() -> int:
         # 6) ingest_analysis_report: produce a real report, then read it back (exe-free path)
         reports = Path(work) / "reports"
         reports.mkdir()
-        m.CONFIG = m.Config(exe_path=exe.resolve(), evidence_roots=(sample, reports.resolve()), work_dir=Path(work))
+        m.CONFIG = m.Config(
+            exe_path=exe.resolve(), evidence_roots=(sample, reports.resolve()), work_dir=Path(work), expected_sha256=pin
+        )
         wk_copy = reports / "wk_input"          # analyze a COPY so the fixture is never mutated
         import shutil as _sh
         _sh.copytree(sample / "WKSTN-07", wk_copy)

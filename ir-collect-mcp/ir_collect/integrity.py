@@ -20,7 +20,22 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
         digest = sha256_file(cfg.exe_path)
     except OSError as exc:
         return {"status": "FAILED", "error": f"could not hash IR_Collect.exe: {exc}"}
-    if cfg.expected_sha256 and digest.lower() != cfg.expected_sha256.lower():
+    if not cfg.expected_sha256:
+        # The default exe is pinned to the bundled hash in load_config; a
+        # replacement path has no implicit pin, and an unverified engine is
+        # never run (artifact-forensic applies the same rule to its tools).
+        return {
+            "status": "FAILED",
+            "error": (
+                f"IRCOLLECT_EXPECTED_SHA256 is not set for {cfg.exe_path}; an unverified "
+                "IR_Collect.exe is never run. Set it to the SHA-256 of a trusted copy "
+                "(see External Tools/external_tools_manifest.json)."
+            ),
+            "sha256": digest,
+            "expected_sha256": None,
+            "verified": False,
+        }
+    if digest.lower() != cfg.expected_sha256.lower():
         return {
             "status": "FAILED",
             "error": "IR_Collect.exe SHA-256 does not match IRCOLLECT_EXPECTED_SHA256.",
@@ -32,7 +47,7 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
         "status": "SUCCESS",
         "sha256": digest,
         "expected_sha256": cfg.expected_sha256,
-        "verified": True if cfg.expected_sha256 else None,
+        "verified": True,
     }
 
 
@@ -68,13 +83,22 @@ def ircollect_info_impl(cfg: Config) -> dict[str, Any]:
         "file_version": pe_file_version(exe),
     })
     if cfg.expected_sha256:
+        match = digest.lower() == cfg.expected_sha256.lower()
         info["integrity"] = {
             "expected_sha256": cfg.expected_sha256,
-            "match": digest == cfg.expected_sha256,
+            "match": match,
+            "verified": match,
         }
+        if not match:
+            info["notes"].append(
+                "IR_Collect.exe does not match IRCOLLECT_EXPECTED_SHA256; engine tools refuse to run."
+            )
     else:
-        info["integrity"] = {"expected_sha256": None, "match": None}
-        info["notes"].append("No IRCOLLECT_EXPECTED_SHA256 set; integrity is unverified (existence only).")
+        info["integrity"] = {"expected_sha256": None, "match": None, "verified": False}
+        info["notes"].append(
+            "No IRCOLLECT_EXPECTED_SHA256 set for this IR_Collect.exe; engine tools refuse to run "
+            "until it is set. ingest_analysis_report does not run the engine and still works."
+        )
     if not cfg.evidence_roots:
         info["notes"].append("No IRCOLLECT_EVIDENCE_ROOTS set; analysis tools will refuse all paths until configured.")
     return info
