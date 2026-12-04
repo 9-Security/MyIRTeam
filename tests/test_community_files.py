@@ -115,6 +115,13 @@ def test_issue_forms() -> None:
     feedback = (ISSUE_TEMPLATE_DIR / "workflow_feedback.yml").read_text(encoding="utf-8")
     for workflow in sorted((ROOT / "workflows").glob("*.json")):
         assert f"        - {workflow.stem}\n" in feedback, f"workflow_feedback.yml must list {workflow.stem}"
+    translation = (ISSUE_TEMPLATE_DIR / "translation_fix.yml").read_text(encoding="utf-8")
+    # Every language a document is translated into must be selectable.
+    languages = {"*.zh-TW.md": "Traditional Chinese", "*.ja.md": "Japanese"}
+    for pattern, language in languages.items():
+        if any(ROOT.glob(pattern)):
+            assert f"        - {language} (" in translation, f"translation_fix.yml must list {language}"
+    assert "CONTRIBUTING.md#translations" in translation, "translation_fix.yml must link the translation guide"
 
 
 FENCED_BLOCK = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)

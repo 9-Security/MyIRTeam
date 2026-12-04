@@ -1,0 +1,72 @@
+name: Translation fix
+description: A translated document says something different from its English source, is out of date, or reads badly.
+title: "[Translation]: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The English version of every document is authoritative; a translation
+        must say the same thing. Report a translation that adds, drops, or
+        changes a rule, has fallen behind the English version, or is hard to
+        read. See [Translations](https://github.com/9-Security/MyIRTeam/blob/main/CONTRIBUTING.md#translations)
+        for how translations are kept in step. You may write this issue in
+        English, Traditional Chinese, or Japanese.
+
+        **Do not attach real evidence**, even as an example sentence.
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - Traditional Chinese (*.zh-TW.md, docs/zh-TW/agents/)
+        - Japanese (README.ja.md)
+        - English source is unclear or wrong
+    validations:
+      required: true
+  - type: input
+    id: document
+    attributes:
+      label: Document
+      description: Path of the translated document, and the section if you know it.
+      placeholder: "docs/zh-TW/agents/skills/strict-study.md, Overall conclusion"
+    validations:
+      required: true
+  - type: dropdown
+    id: problem-type
+    attributes:
+      label: Kind of problem
+      options:
+        - Meaning differs from the English version
+        - A rule, step, or warning is missing or added
+        - Out of date (the English version changed)
+        - Wording, terminology, or typo
+        - Broken link or anchor
+        - Text left untranslated
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current text
+      description: Quote the translated text, and the matching English text if it helps.
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested text
+      description: Your proposed wording. Keep tool names, arguments, states, paths, and code spans exactly as in the English version.
+      render: markdown
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I compared the translation with the current English version on the main branch.
+          required: true
+        - label: I would like to open a pull request with the fix (see CONTRIBUTING.md).
+        - label: This issue contains no real incident evidence, customer data, or personal information.
+          required: true
