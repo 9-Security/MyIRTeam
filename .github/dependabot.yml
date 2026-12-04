@@ -9,6 +9,11 @@ updates:
       - "/artifact-forensic-mcp"
     schedule:
       interval: weekly
+    # Change a requirement only when a new version falls outside its range.
+    # tests/static_validate.py requires every server to keep exactly
+    # mcp>=1.27,<2, and CI already installs the newest version in that range,
+    # so raising the lower bound (PR #27) only breaks the pin check.
+    versioning-strategy: increase-if-necessary
     groups:
       mcp-sdk:
         patterns: ["mcp"]
