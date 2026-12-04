@@ -6,14 +6,14 @@ description: 對「已採集的 artifact 資料夾」以 ir-collect 做離線深
 
 [English](../../../../.agents/workflows/deep-analysis.md) | 繁體中文
 
-使用者提供一個已採集的 artifact 資料夾（KAPE／triage 輸出、解壓後的 IR_Collect case、或收集器 CSV 目錄），要求做離線深度分析時，啟動此流程。此流程唯讀，不碰 live 主機。
+使用者提供已採集的 artifact 資料夾或 triage ZIP（解壓後的 IR_Collect case、UAC 收集結果，或 KAPE、Velociraptor 等其他收集工具的封包），要求做離線深度分析時，啟動此流程。引擎只從 IR_Collect 輸出與 UAC 收集結果建立 facts；其他封包改由 `artifact-forensic` 分析原始證物。此流程唯讀，不碰 live 主機。
 
 沒有提供資料夾時，不得改以 live 主機蒐證替代；請使用者提供路徑，或改用 `/infection-investigation`。
 
 ## 不可變限制
 
 - 同一個 AGY 主代理依序切換角色，不建立 Subagent。
-- 分析階段只直接調用 `ir-collect` MCP，以及對 ZIP 使用 `artifact-forensic/get_artifact_forensic_info`、`inventory_evidence_path`、`verify_sha256_manifest`、`inventory_archive_members`、`parse_archive_member_with_eztools` 與必要的 ZIP-member Hayabusa／binary inspection／capa／YARA 工具；不得用 Shell、臨時腳本、`local-forensic` 或 IR_Collect CLI 繞過。
+- 分析階段只直接調用 `ir-collect` MCP，以及對 ZIP 使用 `artifact-forensic/get_artifact_forensic_info`、`inventory_evidence_path`、`verify_sha256_manifest`、`inventory_archive_members`、`parse_archive_member_with_eztools` 與必要的 ZIP-member Hayabusa／binary inspection／capa／YARA 工具，對引擎無法解析的資料夾則使用 `parse_windows_artifact_with_eztools`、`analyze_evtx_with_hayabusa`、`inspect_binary_file`、`analyze_file_with_capa` 與 `scan_file_with_yara`；不得用 Shell、臨時腳本、`local-forensic` 或 IR_Collect CLI 繞過。
 - 不得在調查中修改代理、Skill、Workflow、MCP Server 或設定。
 - 不得等待 `@shar` 或使用者核准核心流程。
 - Guided Hunt 命中是線索，不是判決；風險分類與最終判定不由 MCP 完成。
@@ -48,6 +48,7 @@ HTML_REPORT_COMPLETE
 - sidecar 存在時，以 `verify_sha256_manifest` 驗證 ZIP。只有 ZIP 本身一筆乾淨的 `MATCH` 才繼續；出現 `MISMATCH`、`MISSING`、`INVALID`、`SKIPPED`、無效行或截斷時立即停止，不分析該 ZIP。
 - 對每個主機資料夾 `analyze_artifact_folder`（預設對複本分析，證據夾不被改動）。
 - ZIP 使用 `analyze_triage_zip`；若 bounded 回應留下實質 raw-artifact 覆蓋缺口，先 `inventory_archive_members` 記錄各類 coverage，再只解析或補證會改變判讀的精確 member。Registry companion 只限同目錄 hive `.LOG1/.LOG2`。
+- 依每個結果（包括錯誤結果）附帶的 `input_layout` 逐一分流各輸入，全部輸入處理完才做關聯。`kind` 為 `unrecognized` 或 `undetermined`、引擎沒有產出任何 fact（`fact_count` 0），或引擎、ZIP 解壓失敗時，代表引擎無法解析這份封包（例如 KAPE 或 Velociraptor 的收集結果）：說明引擎 facts、Guided Hunt 與關聯都不涵蓋它，不得把空結果解讀為沒有活動，改為分析原始證物。`mixed` 時保留引擎結果，並對其 `unmarked_subtrees` 這樣做。ZIP 使用 `inventory_archive_members` 與 ZIP-member 工具；資料夾先呼叫 `get_artifact_forensic_info`，以 `inventory_evidence_path`（`recursive=true`）盤點，再逐一用 `parse_windows_artifact_with_eztools`、`analyze_evtx_with_hayabusa` 或 binary 工具分析。涵蓋與問題相關的證物類型，每個輸入最多 12 項，其餘列為缺口。沒有 fact 的 `uac` 收集結果只記錄為限制，因為這些解析工具是給 Windows 用的。
 - 兩台以上主機時 `correlate_hosts`；有值得追的種子時 `expand_investigation_graph`；既有報告用 `ingest_analysis_report`。
 - 產出 facts 摘要、Guided Hunt 線索、關聯／圖與 `analysis_provenance`。
 
@@ -77,5 +78,6 @@ HTML_REPORT_COMPLETE
 | ZIP 父目錄盤點不完整 | 立即停止，不得用 Shell 補看 sidecar。操作者可把 ZIP 與 sidecar 移到獨立資料夾後開始新調查 |
 | ZIP sidecar 不符或無法完整驗證 | 立即停止，不分析該 ZIP；保留驗證結果與限制 |
 | 資料夾或 ZIP 在 evidence roots 之外 | 回報設定限制，請使用者調整 `IRCOLLECT_EVIDENCE_ROOTS`；ZIP 的父目錄也必須位於 `ARTIFACT_EVIDENCE_ROOTS` 之下 |
+| 其他收集工具的封包（不是 IR_Collect 或 UAC 格式，或引擎沒有產出 fact） | 以 `artifact-forensic` 分析原始證物；說明引擎 facts、Guided Hunt 與關聯不涵蓋它 |
 | raw hive 需提權而降級 | 標示為證據缺口，不推論無該類證據 |
 | 引擎逾時 | 保留錯誤，標示分析不完整 |

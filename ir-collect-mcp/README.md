@@ -116,6 +116,25 @@ validated members to its private work directory and records source ZIP SHA-256 b
 and after. Guided Hunt matches retain engine facts but are explicitly marked
 `UNCONFIRMED` and as requiring correlation; they remain **leads, not verdicts**.
 
+The engine builds facts only from IR_Collect output and UAC collections. A package
+from another collector (KAPE, Velociraptor, a manual copy) gets an empty or sparse
+result. `analyze_artifact_folder` and `analyze_triage_zip` therefore return
+`input_layout`, classified from file names only before the engine runs (for a ZIP,
+from member names before extraction) and returned with errors too:
+
+- `ir_collect`: `system_info.txt` or `collection_coverage.json` covers the files.
+- `uac`: `uac.log` covers the files.
+- `mixed`: markers are present, but the subtrees listed in `unmarked_subtrees` carry
+  none, for example a KAPE folder beside an IR_Collect case.
+- `unrecognized`: no marker.
+- `undetermined`: the scan was truncated or failed, or the ZIP could not be read.
+
+A marker covers the files in its own folder and below; loose files in a folder above
+the marked ones (a case README) are not counted as unmarked. The `deep-analysis`
+workflow routes `unrecognized`, `undetermined`, and `mixed` input, any result without
+facts, and an engine or extraction failure to `artifact-forensic` for its raw
+artifacts, one input at a time.
+
 ## Code layout
 
 | Location | Contents |
@@ -127,6 +146,7 @@ and after. Guided Hunt matches retain engine facts but are explicitly marked
 | `ir_collect/workspace.py` | Evidence-root checks and safe copy/ZIP extraction into work folders |
 | `ir_collect/integrity.py` | IR_Collect integrity and tool info |
 | `ir_collect/shaping.py` | Bounded shaping of summary/correlation/graph output and report ingest |
+| `ir_collect/layout.py` | Name-based `input_layout` classification of folders and ZIP member names (IR_Collect, UAC, mixed, unrecognized) |
 
 `server.py` re-exports these names. Only `CONFIG` and `run_ircollect` are meant to be replaced at runtime; patch other names in their `ir_collect.*` module. The collection gates intentionally stay in `server.py` next to the gated tool so the safety path reads in one place.
 

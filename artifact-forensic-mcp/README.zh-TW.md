@@ -10,7 +10,7 @@
 ## 工具
 
 - `get_artifact_forensic_info`：檢查執行檔版本、SHA-256、規則封裝檔與安全限制。
-- `inventory_evidence_path`：以檔案數與雜湊位元組預算盤點 allowlisted 檔案／資料夾。
+- `inventory_evidence_path`：以檔案數與雜湊位元組預算盤點 allowlisted 檔案／資料夾，並依檔名標示每個檔案的候選 artifact 類型。各類型 `PRESENT`／`NOT_OBSERVED`／`NOT_DETERMINED` 覆蓋狀態涵蓋所有找到的檔案，有上限的清單會先列出 artifact 候選，再列執行檔。
 - `inventory_archive_members`：不解壓內容地盤點 allowlisted ZIP member、大小、CRC、壓縮比、候選 artifact 類型，以及 `PRESENT`／`NOT_OBSERVED`、可解析與被阻擋數量。
 - `verify_sha256_manifest`：驗證 `.sha256` sidecar 或 sha256sum manifest；所有 target 必須留在 evidence roots。
 - `inspect_binary_file`：不執行檔案，回傳格式、MD5／SHA-1／SHA-256、entropy、PE header／sections／overlay 與 bounded ASCII／UTF-16 strings。

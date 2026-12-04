@@ -7,7 +7,7 @@ description: Offline deep analysis of a collected artifact folder with the ir-co
 
 English | [繁體中文](../../docs/zh-TW/agents/skills/deep-artifact-analysis.md)
 
-This skill is for an "already collected artifact folder" (KAPE / triage output, an extracted IR_Collect case, or a collector CSV directory), not for live host collection. It is read-only throughout and never touches a live host.
+This skill is for an "already collected artifact folder" or triage ZIP (an extracted IR_Collect case, a UAC collection, or a package from another collector such as KAPE or Velociraptor), not for live host collection. The engine builds facts only from IR_Collect output and UAC collections; for other packages, analyze the raw artifacts with `artifact-forensic`. It is read-only throughout and never touches a live host.
 
 ## Preconditions
 
@@ -25,7 +25,7 @@ Call the `ir-collect` MCP primarily:
 - `correlate_hosts`
 - `expand_investigation_graph`
 
-For the ZIP sidecar, member inventory, and necessary targeted raw-artifact enrichment, you may call the `artifact-forensic` MCP:
+For the ZIP sidecar, member inventory, necessary targeted raw-artifact enrichment, and the raw artifacts of a package the engine cannot parse, you may call the `artifact-forensic` MCP:
 
 - `get_artifact_forensic_info`
 - `inventory_evidence_path`
@@ -36,6 +36,11 @@ For the ZIP sidecar, member inventory, and necessary targeted raw-artifact enric
 - `inspect_archive_member_binary`
 - `analyze_archive_member_with_capa`
 - `scan_archive_member_with_yara`
+- `parse_windows_artifact_with_eztools`
+- `analyze_evtx_with_hayabusa`
+- `inspect_binary_file`
+- `analyze_file_with_capa`
+- `scan_file_with_yara`
 
 Do not use a shell or ad-hoc scripts, and do not work around `ir-collect` with `local-forensic` or the IR_Collect CLI.
 
@@ -47,10 +52,11 @@ Do not use a shell or ad-hoc scripts, and do not work around `ir-collect` with `
 4. When the sidecar exists, verify the ZIP with `verify_sha256_manifest`. Continue only on one clean `MATCH` for the ZIP itself; on `MISMATCH`, `MISSING`, `INVALID`, `SKIPPED`, invalid lines, truncation, or an unconfirmed ZIP target, stop.
 5. Call `analyze_artifact_folder` for each host folder (default `work_on_copy=true`); call `analyze_triage_zip` for a ZIP. Keep `guided_hunt.rule_matches`, `fact_source_counts`, and `provenance` (`tool_version` / `evidence_digest`).
 6. Only when the bounded ZIP response leaves a material raw-artifact coverage gap, use `inventory_archive_members` to get explicit coverage and find the exact member; parse structured artifacts with `parse_archive_member_with_eztools`, a registry companion is limited to the same-directory hive `.LOG1/.LOG2`, and EVTX / program-file enrichment uses the matching ZIP-member Hayabusa / binary inspection / capa / YARA tools. Never send a member to a standalone tool or extract it with a shell.
-7. With two or more hosts, call `correlate_hosts` to find entities shared across hosts (Hash / User / Path / IP / AppId).
-8. When a seed entity worth following appears (for example a suspicious file hash), expand the multi-hop relationships with `expand_investigation_graph`.
-9. When an existing IR_Collect JSON report is available, take it in with `ingest_analysis_report` instead of rerunning the engine.
-10. Do not repeat an analysis already obtained in the current chat.
+7. Route each input in turn on its `input_layout`, which error results also carry, and finish every input before step 8. When `input_layout.kind` is `unrecognized` or `undetermined`, `fact_count` is 0, or the engine or ZIP extraction failed, the engine cannot parse the package: record that engine facts, Guided Hunt, and correlation do not cover it, and analyze the raw artifacts instead. For a ZIP, follow step 6 with `inventory_archive_members`; for a folder, call `get_artifact_forensic_info`, inventory it with `inventory_evidence_path` (`recursive=true`), and analyze one exact file at a time with `parse_windows_artifact_with_eztools`, then `analyze_evtx_with_hayabusa` for EVTX when rule leads matter, or `inspect_binary_file` / `analyze_file_with_capa` / `scan_file_with_yara` for an executable lead. Cover the artifact types that matter, at most 12 items per input, never the same item twice, and list the rest as an evidence gap. For `mixed`, keep the engine result and analyze only its `unmarked_subtrees` this way; a `uac` collection without facts is recorded as a limitation, because these parsers are for Windows.
+8. With two or more hosts, call `correlate_hosts` to find entities shared across hosts (Hash / User / Path / IP / AppId).
+9. When a seed entity worth following appears (for example a suspicious file hash), expand the multi-hop relationships with `expand_investigation_graph`.
+10. When an existing IR_Collect JSON report is available, take it in with `ingest_analysis_report` instead of rerunning the engine.
+11. Do not repeat an analysis already obtained in the current chat.
 
 ## Correlation notes
 
@@ -66,6 +72,7 @@ Do not use a shell or ad-hoc scripts, and do not work around `ir-collect` with `
 - `cross_host_correlation` (if applicable)
 - `investigation_graph` (if applicable)
 - `analysis_provenance` (`tool_name` / `tool_version` / `evidence_digest` / whether a copy was analyzed)
+- `input_layout_routing` (each input's `input_layout.kind`, whether engine facts cover it, and the raw artifacts analyzed instead)
 - `evidence_gaps`
 
 Completion state: `DEEP_ANALYSIS_COMPLETE` or `DEEP_ANALYSIS_DEGRADED`. This stage does not output an overall host assessment; `strict-study` makes the assessment.

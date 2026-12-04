@@ -74,6 +74,26 @@ def _pin(m, exe: Path) -> str | None:
     return m.BUNDLED_IRCOLLECT_SHA256 if exe.resolve() == m.DEFAULT_IRCOLLECT_EXE.resolve() else None
 
 
+def _check_foreign_layout(m, case_root: Path) -> None:
+    """A KAPE-style raw collection gets no engine facts and an unrecognized layout,
+    which is the signal deep-analysis uses to route it to artifact-forensic."""
+    kape = case_root / "KAPE-STYLE"
+    for relative in (
+        "C/Windows/System32/winevt/Logs/Security.evtx",
+        "C/Windows/System32/config/SYSTEM",
+        "C/Windows/prefetch/CMD.EXE-12345678.pf",
+    ):
+        target = kape / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"synthetic placeholder, not real evidence")
+    result = m.analyze_artifact_folder_impl(m.CONFIG, str(kape))
+    # The bytes are placeholders: an engine error is acceptable, a missing layout is not.
+    assert result["input_layout"]["kind"] == "unrecognized", result
+    outcome = f"engine error ({result['error']})" if "error" in result else f"engine facts={result['fact_count']}"
+    assert "error" in result or result["fact_count"] == 0, result.get("fact_count")
+    print(f"[layout] KAPE-style folder: input_layout=unrecognized, {outcome} -> raw-artifact route")
+
+
 def _run_minimal_smoke(m, exe: Path) -> int:
     """Exercise the real engine when the richer upstream drift fixture is absent."""
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -99,6 +119,7 @@ def _run_minimal_smoke(m, exe: Path) -> int:
         assert "error" not in analyzed, analyzed
         assert analyzed["provenance"]["export_schema"] == "summary_v3", analyzed
         assert analyzed["provenance"]["analyzed_copy"] is True
+        assert analyzed["input_layout"]["kind"] == "ir_collect", analyzed["input_layout"]
 
         triage_zip = reports / "ANON-ENDPOINT.zip"
         with zipfile.ZipFile(triage_zip, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -108,6 +129,8 @@ def _run_minimal_smoke(m, exe: Path) -> int:
         provenance = zip_result["provenance"]
         assert provenance["source_zip_sha256_before"] == provenance["source_zip_sha256_after"]
         assert zip_result["archive_extraction"]["extracted_file_count"] == 1
+        assert zip_result["input_layout"]["kind"] == "ir_collect", zip_result["input_layout"]
+        _check_foreign_layout(m, case_root)
     print(
         "ir-collect minimal end-to-end smoke passed (real 9SEC_EvidW.exe over an "
         "anonymous synthetic folder and ZIP); richer correlation/graph drift assertions "
@@ -153,6 +176,7 @@ def main() -> int:
         failures = []
         for host, expected in EXPECTED.items():
             res = m.analyze_artifact_folder_impl(m.CONFIG, str(sample / host))
+            assert res["input_layout"]["kind"] == "ir_collect", (host, res["input_layout"])
             got = _rule_ids(res)
             prov = res.get("provenance", {})
             print(

@@ -264,8 +264,10 @@ Use for: an explicit single Windows file path provided by the user.
 
 ### `deep-analysis`
 
-Use for: existing KAPE/triage output, an extracted IR_Collect case, a collector
-CSV folder, or a triage ZIP.
+Use for: an extracted IR_Collect case, a UAC collection, a triage ZIP, or a
+package from another collector such as KAPE or Velociraptor. The engine builds
+facts only from IR_Collect output and UAC collections; step 5 routes other
+packages to `artifact-forensic`.
 
 1. `get_ircollect_info` confirms the exe, version, SHA-256, schema, and evidence
    roots. The engine is verified only when it exists, a trusted SHA-256 pin is
@@ -293,11 +295,23 @@ CSV folder, or a triage ZIP.
    `analyze_archive_member_with_capa`, and `scan_archive_member_with_yara` for
    executables as needed. Never send a ZIP member to a standalone tool, and never
    extract with Shell instead.
-5. Use `correlate_hosts` for two or more hosts, and `expand_investigation_graph`
+5. Route the inputs one at a time on the `input_layout` of each folder or ZIP
+   result, which error results also carry, and finish every input before step 6.
+   When its `kind` is `unrecognized` or `undetermined`, `fact_count` is 0, or the
+   engine or ZIP extraction failed, the engine cannot parse the package: state that engine facts, Guided Hunt, and correlation do not cover
+   it, never read the empty result as absence, and analyze the raw artifacts. A ZIP
+   follows step 4; a folder gets `get_artifact_forensic_info`, a recursive
+   `inventory_evidence_path`, and one exact file at a time through
+   `parse_windows_artifact_with_eztools`, `analyze_evtx_with_hayabusa`, or
+   `inspect_binary_file`, `analyze_file_with_capa`, and `scan_file_with_yara`.
+   Analyze at most 12 items per input and report the rest as a gap. For `mixed`,
+   keep the engine result and do this for its `unmarked_subtrees`; record a `uac`
+   collection without facts as a limitation, because these parsers are for Windows.
+6. Use `correlate_hosts` for two or more hosts, and `expand_investigation_graph`
    when there is an explicit seed entity.
-6. Hand facts, Guided Hunt leads, shared entities, and graph relationships to the
+7. Hand facts, Guided Hunt leads, shared entities, and graph relationships to the
    main AI agent for causal analysis and counter-evidence review.
-7. Keep `tool_version`, `evidence_digest`, the ZIP/member digests, whether a copy
+8. Keep `tool_version`, `evidence_digest`, the ZIP/member digests, whether a copy
    was analyzed, and all degradation information.
 
 This workflow must not use live collection to replace a missing artifact path.

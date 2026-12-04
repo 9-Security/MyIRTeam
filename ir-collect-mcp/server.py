@@ -101,6 +101,15 @@ from ir_collect.integrity import (  # noqa: F401
     ircollect_integrity_status,
     verified_engine,
 )
+from ir_collect.layout import (  # noqa: F401
+    LAYOUT_IR_COLLECT,
+    LAYOUT_MIXED,
+    LAYOUT_UAC,
+    LAYOUT_UNDETERMINED,
+    LAYOUT_UNRECOGNIZED,
+    classify_input_layout,
+    classify_zip_layout,
+)
 from ir_collect.shaping import (  # noqa: F401
     SHAPERS,
     _base_provenance,
@@ -275,6 +284,9 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
     except ValueError as exc:
         return {"error": str(exc)}
 
+    # Classify the source before copying or running the engine (which may write
+    # derived files), so that every result, including an error, carries it.
+    input_layout = classify_input_layout(src)
     work = _new_work_dir(cfg)
     try:
         target = src
@@ -284,7 +296,7 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
             try:
                 copy_summary = _safe_copy_evidence_tree(src, target)
             except (OSError, ValueError) as exc:
-                return {"error": f"could not safely copy evidence folder: {exc}"}
+                return {"error": f"could not safely copy evidence folder: {exc}", "input_layout": input_layout}
         out_path = work / "summary.json"
         try:
             rc, out_txt, err_txt = run_ircollect(cfg, ["-analyze", str(target), str(out_path)])
@@ -296,11 +308,12 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
                 "exit_code": rc,
                 "stdout": out_txt[:2000],
                 "stderr": err_txt[:2000],
+                "input_layout": input_layout,
             }
         try:
             data = read_json_file(out_path)
         except (ValueError, OSError) as exc:
-            return {"error": f"could not read/parse summary JSON: {exc}", "exit_code": rc}
+            return {"error": f"could not read/parse summary JSON: {exc}", "exit_code": rc, "input_layout": input_layout}
         provenance = {
             "analyzed_copy": bool(work_on_copy),
             "source_folder": str(src),
@@ -308,6 +321,7 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
             "analyzer_sha256": integrity["sha256"],
         }
         result = shape_summary(data, provenance)
+        result["input_layout"] = input_layout
         if copy_summary is not None:
             result["copy_summary"] = copy_summary
         if not work_on_copy:
@@ -335,6 +349,9 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
     except OSError as exc:
         return {"error": f"could not hash source ZIP before analysis: {exc}"}
 
+    # Member names alone: available even when extraction fails its limits, so a
+    # ZIP the engine path cannot take can still go to member-level analysis.
+    input_layout = classify_zip_layout(p)
     work = _new_work_dir(cfg)
     try:
         extract_dir = work / "extracted"
@@ -347,7 +364,7 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
                 max_total_bytes=cfg.max_zip_total_bytes,
             )
         except (zipfile.BadZipFile, ValueError, OSError) as exc:
-            return {"error": f"could not extract ZIP: {exc}"}
+            return {"error": f"could not extract ZIP: {exc}", "input_layout": input_layout}
         out_path = work / "summary.json"
         try:
             rc, out_txt, err_txt = run_ircollect(cfg, ["-analyze", str(extract_dir), str(out_path)])
@@ -355,11 +372,13 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
             return _integrity_refusal(exc)
         if not out_path.is_file():
             return {"error": "IR_Collect produced no summary JSON (analysis failed).",
-                    "exit_code": rc, "stdout": out_txt[:2000], "stderr": err_txt[:2000]}
+                    "exit_code": rc, "stdout": out_txt[:2000], "stderr": err_txt[:2000],
+                    "input_layout": input_layout}
         try:
             data = read_json_file(out_path)
         except (ValueError, OSError) as exc:
-            return {"error": f"could not read/parse summary JSON: {exc}", "exit_code": rc}
+            return {"error": f"could not read/parse summary JSON: {exc}", "exit_code": rc,
+                    "input_layout": input_layout}
         try:
             source_zip_digest_after = sha256_file(p)
         except OSError as exc:
@@ -377,6 +396,7 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
             },
         )
         result["archive_extraction"] = extraction
+        result["input_layout"] = input_layout
         if source_zip_digest_after != source_zip_digest_before:
             result.setdefault("load_warnings", []).append(
                 "The source ZIP changed during offline analysis."
@@ -627,10 +647,16 @@ def analyze_artifact_folder(
     work_on_copy: bool = True,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
-    """Run IR_Collect offline analysis on an ALREADY-COLLECTED artifact folder (a
-    KAPE/triage output, an unzipped IR_Collect case, or a folder of collector CSVs)
-    and return validated facts plus ATT&CK-mapped Guided Hunt leads. Never touches a
-    live host. The folder must resolve under the configured evidence roots. By
+    """Run IR_Collect offline analysis on an ALREADY-COLLECTED artifact folder (an
+    unzipped IR_Collect case or a UAC collection) and return validated facts plus
+    ATT&CK-mapped Guided Hunt leads. Never touches a live host. The engine builds
+    facts only from IR_Collect output and UAC collections: for a package from another
+    collector (KAPE, Velociraptor, a manual copy) the result is empty or sparse.
+    input_layout reports, from file names only, whether IR_Collect or UAC markers were
+    found, and is returned with errors too. When its kind is unrecognized or
+    undetermined, analyze the raw artifacts with artifact-forensic instead of reading
+    the empty result as absence; when it is mixed, do so for its unmarked_subtrees.
+    The folder must resolve under the configured evidence roots. By
     default the folder is copied to a work dir before analysis (work_on_copy=True)
     so the original evidence is never mutated by IR_Collect's derived-CSV writes;
     set work_on_copy=False only to avoid copying a very large folder ($MFT).
@@ -659,7 +685,11 @@ def analyze_triage_zip(
     to a private work dir; run IR_Collect offline analysis; and record source ZIP SHA-256
     before and after. This is the convenience path for the collect-on-endpoint /
     analyze-at-lab workflow — no manual unzip step. The ZIP must resolve under the
-    configured evidence roots and is never modified. Guided Hunt matches are explicitly
+    configured evidence roots and is never modified. input_layout reports, from member
+    names only and before extraction, whether IR_Collect or UAC markers were found, and
+    is returned with errors too (for example a ZIP over the extraction limits). For an
+    unrecognized, undetermined, or mixed layout, inventory and parse the members with
+    artifact-forensic. Guided Hunt matches are explicitly
     UNCONFIRMED LEADS that require correlation, not verdicts. Set
     response_format='evidence_v1' for the common Evidence Envelope."""
     result = analyze_triage_zip_impl(CONFIG, zip_path)

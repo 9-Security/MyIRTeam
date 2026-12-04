@@ -198,27 +198,46 @@
         "coverage_reporting",
         "archive_extraction",
         "load_warnings",
-        "evidence_gaps"
+        "evidence_gaps",
+        "input_layout"
       ],
       "transitions": {
-        "success": "archive-enrichment-decision",
-        "degraded": "archive-enrichment-decision",
-        "failed": "stopped"
+        "success": "input-layout-decision",
+        "degraded": "input-layout-decision",
+        "failed": "input-layout-decision"
+      }
+    },
+    {
+      "id": "input-layout-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Take the supplied inputs one at a time and route each one; every route returns here, and once every input is routed continue to correlation. Route on the input_layout that analyze_artifact_folder and analyze_triage_zip return, also with an error result; it is classified from file names only. The engine builds facts only from IR_Collect output and UAC collections. When input_layout.kind is ir_collect and the engine returned facts, keep the engine result: a folder needs nothing more, and a ZIP goes to the engine ZIP enrichment check. When the kind is unrecognized or undetermined, or the engine returned no facts (fact_count 0), or the engine or ZIP extraction failed, the input is a package the engine cannot parse, such as a KAPE, Velociraptor, or CyLR collection or a manual copy: record that engine facts, Guided Hunt, and cross-host correlation do not cover it, as a coverage limitation and never as evidence that activity did not occur, and analyze its raw artifacts with artifact-forensic. When the kind is mixed, keep the engine result for the marked part and analyze the raw artifacts of its unmarked_subtrees. A ZIP goes to archive member inventory, because its artifact-forensic preflight and sidecar check already ran; a folder goes to the folder preflight. A UAC collection is a Unix collection and artifact-forensic has only Windows parsers: when it has no engine facts, record that as a coverage limitation instead of sending it to the raw route. An ingested IR_Collect JSON report has no input_layout and keeps the engine path. An input that failed for a path, configuration, or report error is recorded as a gap; stop only when no input can be analyzed.",
+      "outputs": [
+        "input_layout_kind",
+        "engine_coverage_limitation",
+        "raw_artifact_route",
+        "inputs_routed"
+      ],
+      "transitions": {
+        "engine_zip": "archive-enrichment-decision",
+        "raw_layout_zip": "archive-inventory",
+        "raw_layout_folder": "raw-folder-preflight",
+        "all_inputs_routed": "optional-correlation",
+        "nothing_analyzable": "stopped"
       }
     },
     {
       "id": "archive-enrichment-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "For a triage ZIP, decide whether bounded IR_Collect output leaves a material raw-artifact coverage gap. Do not parse every member by default.",
+      "description": "For a triage ZIP with engine facts, decide whether bounded IR_Collect output leaves a material raw-artifact coverage gap. Do not parse every member by default.",
       "outputs": [
         "archive_enrichment_needed",
         "target_artifact_types"
       ],
       "transitions": {
         "zip_needs_coverage": "archive-inventory",
-        "not_applicable": "optional-correlation",
-        "not_needed": "optional-correlation"
+        "not_needed": "input-layout-decision"
       }
     },
     {
@@ -240,14 +259,14 @@
       "transitions": {
         "success": "archive-member-decision",
         "degraded": "archive-member-decision",
-        "failed": "optional-correlation"
+        "failed": "input-layout-decision"
       }
     },
     {
       "id": "archive-member-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Select only exact, unique members whose parsing or targeted enrichment can close a material evidence gap. Assign the matching artifact_type and, for Registry only, optional same-directory hive.LOG1/hive.LOG2 companions. A filename classification is routing metadata, not proof of content.",
+      "description": "Select one exact, unique member at a time whose parsing or targeted enrichment can close a material evidence gap; return here after each member. For a package the engine could not parse, cover each PRESENT artifact type that matters to the question (for example Security and System EVTX, Prefetch, Amcache, the SYSTEM and SOFTWARE hives, and user hives) before stopping. Analyze at most 12 members per ZIP and never the same member twice; report the members left unanalyzed as a gap. Assign the matching artifact_type and, for Registry only, optional same-directory hive.LOG1/hive.LOG2 companions. A filename classification is routing metadata, not proof of content. When this ZIP is done, return to the input routing for the next input.",
       "outputs": [
         "selected_member_path",
         "selected_artifact_type",
@@ -257,7 +276,7 @@
       "transitions": {
         "member_selected": "parse-archive-member",
         "executable_member_selected": "archive-static-enrichment",
-        "no_member_needed": "optional-correlation"
+        "no_member_needed": "input-layout-decision"
       }
     },
     {
@@ -277,7 +296,7 @@
       "transitions": {
         "success": "archive-targeted-enrichment-decision",
         "degraded": "archive-targeted-enrichment-decision",
-        "failed": "optional-correlation"
+        "failed": "archive-member-decision"
       }
     },
     {
@@ -288,7 +307,7 @@
       "outputs": ["archive_enrichment_decision", "enrichment_reason"],
       "transitions": {
         "evtx_rules_needed": "archive-evtx-enrichment",
-        "not_needed": "optional-correlation"
+        "not_needed": "archive-member-decision"
       }
     },
     {
@@ -300,9 +319,9 @@
       "arguments": {},
       "outputs": ["timeline_leads", "archive_member_provenance", "hayabusa_limitations"],
       "transitions": {
-        "success": "optional-correlation",
-        "degraded": "optional-correlation",
-        "failed": "optional-correlation"
+        "success": "archive-member-decision",
+        "degraded": "archive-member-decision",
+        "failed": "archive-member-decision"
       }
     },
     {
@@ -318,9 +337,144 @@
       "arguments": {},
       "outputs": ["binary_observations", "static_capabilities", "rule_leads", "archive_member_provenance", "static_limitations"],
       "transitions": {
-        "success": "optional-correlation",
-        "degraded": "optional-correlation",
-        "failed": "optional-correlation"
+        "success": "archive-member-decision",
+        "degraded": "archive-member-decision",
+        "failed": "archive-member-decision"
+      }
+    },
+    {
+      "id": "raw-folder-preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Before analyzing the raw artifacts of a folder the engine could not parse, record the artifact-forensic server version, analyzer versions and SHA-256 integrity, evidence roots, and limits; once recorded in this chat it need not be repeated for the next folder. When artifact-forensic is unavailable, report the raw artifacts as unanalyzed.",
+      "tool": "artifact-forensic/get_artifact_forensic_info",
+      "arguments": {},
+      "outputs": [
+        "artifact_forensic_version",
+        "analyzers",
+        "evidence_roots",
+        "limits",
+        "tool_limitations"
+      ],
+      "transitions": {
+        "success": "raw-folder-inventory",
+        "degraded": "raw-folder-inventory",
+        "failed": "input-layout-decision"
+      }
+    },
+    {
+      "id": "raw-folder-inventory",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Inventory and hash the folder recursively; for a mixed layout, inventory each of its unmarked_subtrees instead. Record the name-based EVTX, Prefetch, Amcache, Registry, NTFS, and executable candidates with PRESENT, NOT_OBSERVED, or NOT_DETERMINED coverage. Candidate counts cover every discovered file and the returned list puts artifact candidates first. An inventory with skipped entries cannot show that an artifact type is absent.",
+      "tool": "artifact-forensic/inventory_evidence_path",
+      "arguments": {
+        "recursive": true,
+        "include_sha256": true,
+        "max_files": 5000
+      },
+      "outputs": [
+        "folder_inventory",
+        "artifact_candidate_counts",
+        "artifact_coverage",
+        "truncated",
+        "warnings"
+      ],
+      "transitions": {
+        "success": "raw-folder-artifact-decision",
+        "degraded": "raw-folder-artifact-decision",
+        "failed": "input-layout-decision"
+      }
+    },
+    {
+      "id": "raw-folder-artifact-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Select one exact file at a time from the inventory and return here after each one. Cover each PRESENT artifact type that matters to the question (for example Security and System EVTX, Prefetch, Amcache, the SYSTEM and SOFTWARE hives, and user hives) before stopping; select an executable only when it is a concrete lead. Analyze at most 12 files per folder and never the same file twice; report the files left unanalyzed as a gap. A filename classification is routing metadata, not proof of content. When this folder is done, return to the input routing for the next input.",
+      "outputs": [
+        "selected_file_path",
+        "selected_artifact_type",
+        "selection_reason",
+        "unanalyzed_candidates"
+      ],
+      "transitions": {
+        "artifact_selected": "raw-folder-parse",
+        "executable_selected": "raw-folder-static-enrichment",
+        "done": "input-layout-decision"
+      }
+    },
+    {
+      "id": "raw-folder-parse",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Parse the selected file with the verified EZ Tools backend for its artifact_type and retain the source digest and parser provenance.",
+      "tool": "artifact-forensic/parse_windows_artifact_with_eztools",
+      "arguments": {},
+      "outputs": [
+        "parsed_records",
+        "artifact_coverage",
+        "parser_provenance",
+        "parser_limitations"
+      ],
+      "transitions": {
+        "success": "raw-folder-enrichment-decision",
+        "degraded": "raw-folder-enrichment-decision",
+        "failed": "raw-folder-artifact-decision"
+      }
+    },
+    {
+      "id": "raw-folder-enrichment-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "After structured parsing, run Hayabusa on the same EVTX file only when rule leads could materially change the assessment.",
+      "outputs": [
+        "enrichment_decision",
+        "enrichment_reason"
+      ],
+      "transitions": {
+        "evtx_rules_needed": "raw-folder-evtx-enrichment",
+        "not_needed": "raw-folder-artifact-decision"
+      }
+    },
+    {
+      "id": "raw-folder-evtx-enrichment",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Run Hayabusa against the same EVTX file and retain its digest and rule provenance. Hayabusa detections are leads, not verdicts.",
+      "tool": "artifact-forensic/analyze_evtx_with_hayabusa",
+      "arguments": {},
+      "outputs": [
+        "timeline_leads",
+        "hayabusa_provenance",
+        "hayabusa_limitations"
+      ],
+      "transitions": {
+        "success": "raw-folder-artifact-decision",
+        "degraded": "raw-folder-artifact-decision",
+        "failed": "raw-folder-artifact-decision"
+      }
+    },
+    {
+      "id": "raw-folder-static-enrichment",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "For one exact executable file, perform bounded binary inspection and capa analysis without executing it; run YARA only with a reviewed allowlisted ruleset that can affect the assessment.",
+      "tools": [
+        "artifact-forensic/inspect_binary_file",
+        "artifact-forensic/analyze_file_with_capa",
+        "artifact-forensic/scan_file_with_yara"
+      ],
+      "arguments": {},
+      "outputs": [
+        "binary_observations",
+        "static_capabilities",
+        "rule_leads",
+        "static_limitations"
+      ],
+      "transitions": {
+        "success": "raw-folder-artifact-decision",
+        "degraded": "raw-folder-artifact-decision",
+        "failed": "raw-folder-artifact-decision"
       }
     },
     {
@@ -436,6 +590,8 @@
     "When ZIP coverage is materially ambiguous, archive member inventory and any selected member parse retain archive/member digests and copy status.",
     "ZIP inventory reports per-artifact collection status, eligible and blocked candidate counts, while selected member tools report parse status.",
     "ZIP members are enriched only through ZIP-member analyzers; Registry companions are limited to explicitly selected same-directory hive.LOG1/hive.LOG2 files.",
+    "Every supplied input is routed: each analyzed folder or ZIP records its input_layout; for an unrecognized, undetermined, or mixed layout, an engine result without facts, or an engine or extraction failure, the report states that engine facts, Guided Hunt, and correlation do not cover that input or subtree, and its raw artifacts are analyzed with artifact-forensic.",
+    "Raw-artifact analysis covers the PRESENT artifact types that matter to the question within the 12-item budget per input, and reports the candidates left unanalyzed.",
     "Guided Hunt matches remain labeled as investigative leads.",
     "Applicable cross-host and graph results are qualified by evidence provenance.",
     "Conclusion, confidence, counter-evidence, and evidence gaps are reported."
@@ -450,6 +606,7 @@
     "Do not create or run temporary analysis, repair, or scratch scripts during an investigation.",
     "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",
     "Do not interpret parser failure or missing privilege as evidence that activity did not occur.",
+    "Do not read an empty or sparse engine result for an unrecognized layout as evidence that activity did not occur.",
     "Return dialog reports in chat only; do not create report files unless the user explicitly requests a file.",
     "Do not create an HTML report without explicit user opt-in."
   ]
