@@ -15,7 +15,7 @@ usb-collect\COLLECT.bat               2. 放到 evidence roots 內
 相關文件：[`README.zh-TW.md`](README.zh-TW.md)、[`PORTABLE.md`](PORTABLE.md)、
 [`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)、
 [`External Tools/README.md`](External%20Tools/README.md)、
-[`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5。
+[`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md) §5（中文翻譯；以英文版 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) 為準）。
 
 > 外部工具版本與 SHA-256 以
 > [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json)

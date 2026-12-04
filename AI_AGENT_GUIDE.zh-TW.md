@@ -199,7 +199,7 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 | Resources | `myirteam://manifest`、`myirteam://bootstrap`、`myirteam://schemas/evidence-envelope-v1`、`myirteam://schemas/workflow-v1`、`myirteam://report-template`、`myirteam://workflows/{workflow_id}`；原有 tools 保留給不支援 resources 的 client |
 | Structured content | `evidence_v1` 回應以 MCP `structuredContent` 回傳 envelope，text content 為同一份 JSON；`legacy`（僅在 operator 啟用時）維持原本純文字或舊格式 |
 | `outputSchema` | 暫不宣告：operator 仍可重新啟用 `legacy`，無法符合 envelope schema，client 會拒絕不符合宣告 schema 的結果。待 legacy 退場後再宣告 |
-| Legacy 退場 | 三階段：deprecated（已完成）→ default off（現行：預設拒絕 legacy 並回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`，工具不執行；僅 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 可暫時啟用，未設定或無法辨識的值一律視為關閉）→ removed（只接受 `evidence_v1` 並宣告 `outputSchema`）。目前階段見 manifest `policy.legacy_response_retirement` |
+| Legacy 退場 | 三階段：deprecated（已完成）→ default off（現行：預設拒絕 `legacy` 並回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`，工具不執行；僅 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 可暫時啟用，未設定或無法辨識的值一律視為關閉）→ removed（只接受 `evidence_v1` 並宣告 `outputSchema`）。目前階段見 manifest `policy.legacy_response_retirement` |
 
 ## 6. 工具錯誤語意
 
