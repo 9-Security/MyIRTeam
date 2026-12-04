@@ -18,8 +18,9 @@
 - `analyze_file_with_capa`：辨識單一檔案的靜態 capabilities，省略巨大 match tree，保留 ATT&CK／MBC／namespace 與 provenance。
 - `scan_file_with_yara`：使用 allowlisted YARA rules 掃描單一檔案；`backend="auto"` 優先選已驗證 YARA-X，否則使用已 pin 的傳統 YARA。
 
-所有工具預設使用 `response_format="evidence_v1"`，並支援明確指定
-`response_format="legacy"` 作舊 client 相容。
+所有工具預設使用 `response_format="evidence_v1"`。`response_format="legacy"`
+已預設關閉，僅在 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 時作舊 client
+暫時相容。
 
 ## 必要設定
 

@@ -2,7 +2,8 @@
 
 Covers, through a real in-memory MCP client session:
 - myirteam-core prompts generated from manifest workflows, and contract resources;
-- Evidence Envelopes returned as structuredContent (legacy stays plain text);
+- Evidence Envelopes returned as structuredContent (legacy, when the operator
+  re-enables it, stays plain text; by default it is refused before the tool runs);
 - Autoruns summary + snapshot paging, recorded in one valid ledger chain.
 
 Autorunsc is never executed: the tool runner is replaced by a fixture.
@@ -155,9 +156,23 @@ async def check_local_forensic(local, ledger_root: Path) -> None:
         assert page["data"]["returned"] == 2 and page["data"]["next_offset"] == 2
         assert len(runs) == 1
 
-        legacy = await client.call_tool(
-            "collect_autoruns", {"category": "*", "response_format": "legacy"}
+        os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        refused = envelope_of(
+            await client.call_tool(
+                "collect_autoruns", {"category": "*", "response_format": "legacy"}
+            )
         )
+        assert refused["status"] == "FAILED"
+        assert refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+        assert len(runs) == 1, "a refused legacy request must not run autorunsc"
+
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "on"
+        try:
+            legacy = await client.call_tool(
+                "collect_autoruns", {"category": "*", "response_format": "legacy"}
+            )
+        finally:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
         assert legacy.structuredContent is None, "legacy output must stay unstructured"
         assert legacy.content[0].text == raw
 
@@ -170,7 +185,7 @@ async def check_local_forensic(local, ledger_root: Path) -> None:
     import hashlib
 
     by_evidence = {record.get("evidence_id"): record for record in records}
-    for envelope in (summary, page):
+    for envelope in (summary, page, refused):
         record = by_evidence[envelope["evidence_id"]]
         assert record["result_sha256"] == hashlib.sha256(canonical_json_bytes(envelope)).hexdigest()
         assert record["seq"] == envelope["provenance"]["ledger_ref"]["seq"]

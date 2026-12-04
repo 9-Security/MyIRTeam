@@ -26,7 +26,7 @@
 四個 server 都透過 MCP initialization `instructions` 宣告共通入口與禁止繞過規則，
 讓不會自動讀取 workspace 文件的 client 也能取得最低限度的執行提示。
 
-所有 `local-forensic`、`ir-collect` 與 `artifact-forensic` 工具預設回傳 `response_format="evidence_v1"`,取得統一的 evidence ID、snapshot、狀態、errors、limitations 與 provenance。為相容既有 client,仍可明確指定 `response_format="legacy"`。
+所有 `local-forensic`、`ir-collect` 與 `artifact-forensic` 工具預設回傳 `response_format="evidence_v1"`,取得統一的 evidence ID、snapshot、狀態、errors、limitations 與 provenance。`response_format="legacy"` 已預設關閉：未經 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 時，legacy 請求在工具執行前即被拒絕並回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`；此開關僅供尚未遷移的整合在移除前暫時使用。
 
 ## Source-only repository
 

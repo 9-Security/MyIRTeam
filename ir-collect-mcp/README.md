@@ -12,9 +12,11 @@ and [`../agent-manifest.json`](../agent-manifest.json).
 `analyze_triage_zip`, `ingest_analysis_report`, `correlate_hosts`, `expand_investigation_graph`.
 **Gated live-collection tool (opt-in, off by default):** `collect_triage_package`.
 
-Every tool preserves its legacy response by default and accepts
-`response_format="evidence_v1"` for the shared MyIRTeam Evidence Envelope. The
-envelope carries a snapshot ID, transport status, errors, limitations, and the
+Every tool returns the shared MyIRTeam Evidence Envelope
+(`response_format="evidence_v1"`) by default. The historical response shape
+(`response_format="legacy"`) is off by default and refused with
+`LEGACY_RESPONSE_FORMAT_DISABLED` unless the operator sets
+`MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` until its removal. The envelope carries a snapshot ID, transport status, errors, limitations, and the
 original IR_Collect provenance without turning Guided Hunt leads into verdicts.
 Every engine-backed operation re-hashes `IR_Collect.exe` immediately before use and
 rejects a mismatch when `IRCOLLECT_EXPECTED_SHA256` is configured.

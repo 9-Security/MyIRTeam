@@ -4,9 +4,10 @@ An Evidence Envelope is returned as a ``CallToolResult`` whose
 ``structuredContent`` is the envelope object and whose text content is the
 same object serialised as JSON (for clients that only read text content).
 
-Tools deliberately do NOT declare an ``outputSchema``: the same tools still
-serve ``response_format="legacy"`` (plain strings or historical dict shapes),
-which could not conform to the envelope schema, and MCP clients reject
+Tools deliberately do NOT declare an ``outputSchema``: while legacy can still
+be re-enabled by the operator, the same tools may serve
+``response_format="legacy"`` (plain strings or historical dict shapes), which
+could not conform to the envelope schema, and MCP clients reject
 structured results that violate a declared schema. The envelope schema is
 published as the resource ``myirteam://schemas/evidence-envelope-v1`` instead.
 Declaring ``outputSchema`` is planned once the legacy format is retired.

@@ -10,7 +10,8 @@ vendor, role system, or slash-command support.
    `myirteam-core/get_workflow` and execute that state machine without asking whether
    to start.
 3. Call evidence-server tools with `response_format="evidence_v1"`. New deployments
-   use this format by default; `legacy` is explicit compatibility mode only.
+   use this format by default; `legacy` is off by default and served only when the
+   operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` (temporary compatibility mode).
 4. A generic request such as "幫我分析電腦有沒有異常" targets the Windows host
    running `local-forensic` and selects `infection-investigation`. It does not require
    an uploaded evidence file and never authorizes live collection.

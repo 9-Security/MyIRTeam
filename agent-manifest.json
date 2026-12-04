@@ -35,12 +35,12 @@
     "legacy_response_default": false,
     "legacy_response_available": true,
     "legacy_response_retirement": {
-      "status": "deprecated",
+      "status": "default_off",
       "switch_env": "MYIRTEAM_LEGACY_RESPONSE_FORMAT",
       "disabled_error_code": "LEGACY_RESPONSE_FORMAT_DISABLED",
       "phases": [
-        "1 deprecated: legacy available by default; operators may set the switch to off",
-        "2 default off: legacy rejected unless the switch is explicitly on",
+        "1 deprecated (done): legacy available by default; operators may set the switch to off",
+        "2 default off (current): legacy rejected unless the switch is explicitly on",
         "3 removed: response_format accepts evidence_v1 only; tools declare outputSchema"
       ]
     },

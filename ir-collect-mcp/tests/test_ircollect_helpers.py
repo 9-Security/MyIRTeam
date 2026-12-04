@@ -1,6 +1,7 @@
 """Helper unit tests for the ir-collect MCP server. No IR_Collect.exe required."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -13,6 +14,23 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_PATH = ROOT / "server.py"
+
+
+@contextlib.contextmanager
+def legacy_switch(value: str | None):
+    """Temporarily set MYIRTEAM_LEGACY_RESPONSE_FORMAT (None unsets it)."""
+    previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    if value is None:
+        os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+    else:
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = value
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous
 
 
 class FakeFastMCP:
@@ -66,12 +84,17 @@ def main() -> None:
     assert m._nonzero({"a": 3, "b": 0, "c": 1}) == {"a": 3, "c": 1}
     assert m._nonzero(None) == {}
 
-    # Public MCP wrappers default to Evidence Envelope v1 and retain explicit legacy.
+    # Public MCP wrappers default to Evidence Envelope v1; legacy is off by
+    # default and served only when the operator explicitly enables it.
     original_config = m.CONFIG
     m.CONFIG = m.Config(exe_path=Path("definitely-missing.exe"), evidence_roots=())
     try:
-        legacy_info = m.get_ircollect_info(response_format="legacy")
-        assert "error" in legacy_info and "evidence_id" not in legacy_info
+        with legacy_switch(None):
+            refused_info = m.get_ircollect_info(response_format="legacy")
+            assert refused_info["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+        with legacy_switch("on"):
+            legacy_info = m.get_ircollect_info(response_format="legacy")
+            assert "error" in legacy_info and "evidence_id" not in legacy_info
         structured_info = m.get_ircollect_info()
         assert structured_info["status"] == "FAILED"
         assert structured_info["tool"] == "ir-collect/get_ircollect_info"

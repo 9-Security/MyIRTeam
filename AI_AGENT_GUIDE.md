@@ -40,7 +40,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - 入口：`mcp-server/autoruns_mcp.py`（實作模組與固定 PowerShell 腳本在 `mcp-server/local_forensic/`）。
 - 性質：受限、唯讀、具輸出上限的現場 triage。
 - 能力：Autoruns、簽章、程序、程序樹、網路、DLL、Handle、Event Log、Service、Scheduled Task、WMI、Defender、帳號、網路背景、檔案 Metadata 與外部工具 inventory。
-- 回應：預設 `evidence_v1` 共用 Evidence Envelope；舊 client 可明確傳入 `response_format="legacy"`。
+- 回應：預設 `evidence_v1` 共用 Evidence Envelope；舊 client 須由 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 後才能明確傳入 `response_format="legacy"`（預設關閉）。
 
 ### `ir-collect`
 
@@ -48,7 +48,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - 入口：`ir-collect-mcp/server.py`（實作模組在 `ir-collect-mcp/ir_collect/`）。
 - 性質：離線分析；輸入路徑必須位於 `IRCOLLECT_EVIDENCE_ROOTS`，每次 engine-backed 操作前重驗已設定的 IR_Collect SHA-256 pin。
 - 能力：facts、ATT&CK Guided Hunt 線索、跨主機關聯及多跳調查圖；ZIP 會先做 bounded 安全串流解壓並記錄來源前後 SHA-256，缺少 source/entity count map 時明確標為 `coverage_reporting=UNAVAILABLE`，不代表 artifact 不存在。
-- 回應：預設 `evidence_v1` 共用 Evidence Envelope並保留 IR_Collect provenance；舊 client 可明確傳入 `response_format="legacy"`。
+- 回應：預設 `evidence_v1` 共用 Evidence Envelope並保留 IR_Collect provenance；舊 client 須由 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 後才能明確傳入 `response_format="legacy"`（預設關閉）。
 - `collect_triage_package` 是唯一非唯讀工具，具有部署、呼叫與 MCP elicitation 人員核准三道閘門（見 §5），且不得進入任何預設自動工作流。
 
 ### `artifact-forensic`
@@ -58,13 +58,13 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - 性質：唯讀的 Windows Hayabusa／capa／YARA capability pack；不執行樣本、不提供 live-analysis 或規則更新。
 - 能力：`get_artifact_forensic_info` 驗證版本與 SHA-256；`inventory_evidence_path` 建立 bounded metadata／hash manifest；`inventory_archive_members` 不解壓內容地盤點 ZIP member、候選 artifact 類型與明確 coverage；`verify_sha256_manifest` 驗證 USB sidecar／sha256sum；`inspect_binary_file` 與 `inspect_archive_member_binary` 回傳格式、雜湊、entropy、PE sections／overlay 與 bounded strings；`parse_windows_artifact_with_eztools` 解析 standalone EVTX、Prefetch、Amcache、Registry、MFT／USN；`parse_archive_member_with_eztools` 對單一安全 ZIP member 的內部暫存副本執行相同解析，Registry 可額外指定同目錄 hive `.LOG1/.LOG2`；Hayabusa、capa 與 YARA 均有 standalone 與 ZIP-member 定向補證工具。
 - YARA backend：`auto` 優先選已 pin SHA-256 的 bundled YARA-X 1.19.0 `yr.exe`；若部署者另行設定並 pin 傳統 YARA，才作為 fallback。未驗證執行檔一律拒絕。
-- 回應：預設 `evidence_v1` 共用 Evidence Envelope；舊 client 可明確傳入 `response_format="legacy"`。所有工具命中都是待關聯線索，不是 MCP verdict。
+- 回應：預設 `evidence_v1` 共用 Evidence Envelope；舊 client 須由 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 後才能明確傳入 `response_format="legacy"`（預設關閉）。所有工具命中都是待關聯線索，不是 MCP verdict。
 
 ## 3. Agent-neutral 證據契約
 
 不同 agent runtime 必須遵守相同規則：
 
-- `local-forensic`、`ir-collect` 與 `artifact-forensic` 預設回傳 `evidence_v1`；工作流仍應明確傳入此值，只有相容舊整合時才明確要求 `legacy`。
+- `local-forensic`、`ir-collect` 與 `artifact-forensic` 預設回傳 `evidence_v1`；工作流仍應明確傳入此值，只有相容舊整合且 operator 已啟用開關時才明確要求 `legacy`。
 - 蒐證與離線分析只使用目前對話／執行上下文中的 `local-forensic`、`ir-collect` 或 `artifact-forensic` MCP 回應。
 - MCP 回傳 facts、原始工具語意及受限輸出；AI agent 負責風險、因果、反證與結論。
 - 每項判讀區分 `CONFIRMED`、`LIKELY`、`UNCONFIRMED`、`CONTRADICTED`、`NOT_OBSERVED`。
@@ -186,9 +186,9 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 |---|---|
 | Prompts | `myirteam-core` 依 manifest 為每個 workflow 自動產生一個 prompt（名稱即 workflow ID，參數為該 workflow 的必要輸入與選填 `request`）。Claude Code 顯示為 `/mcp__myirteam-core__<workflow_id>`。Prompt 仍要求先呼叫 `resolve_investigation_intent`，resolver 結果為準 |
 | Resources | `myirteam://manifest`、`myirteam://bootstrap`、`myirteam://schemas/evidence-envelope-v1`、`myirteam://schemas/workflow-v1`、`myirteam://workflows/{workflow_id}`；原有 tools 保留給不支援 resources 的 client |
-| Structured content | `evidence_v1` 回應以 MCP `structuredContent` 回傳 envelope，text content 為同一份 JSON；`legacy` 維持原本純文字或舊格式 |
-| `outputSchema` | 暫不宣告：同一工具仍提供 `legacy`，無法符合 envelope schema，client 會拒絕不符合宣告 schema 的結果。待 legacy 退場後再宣告 |
-| Legacy 退場 | 三階段：deprecated（現行，可用 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=off` 停用，legacy 請求回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`）→ default off → removed（只接受 `evidence_v1` 並宣告 `outputSchema`）。目前階段見 manifest `policy.legacy_response_retirement` |
+| Structured content | `evidence_v1` 回應以 MCP `structuredContent` 回傳 envelope，text content 為同一份 JSON；`legacy`（僅在 operator 啟用時）維持原本純文字或舊格式 |
+| `outputSchema` | 暫不宣告：operator 仍可重新啟用 `legacy`，無法符合 envelope schema，client 會拒絕不符合宣告 schema 的結果。待 legacy 退場後再宣告 |
+| Legacy 退場 | 三階段：deprecated（已完成）→ default off（現行：預設拒絕 legacy 並回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`，工具不執行；僅 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 可暫時啟用，未設定或無法辨識的值一律視為關閉）→ removed（只接受 `evidence_v1` 並宣告 `outputSchema`）。目前階段見 manifest `policy.legacy_response_retirement` |
 
 ## 6. 工具錯誤語意
 

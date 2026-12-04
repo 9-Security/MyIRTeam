@@ -24,7 +24,7 @@
 
 - 蒐證與分析只能透過 MCP：`local-forensic` 負責 live 主機蒐證；`ir-collect` 負責對「指定的已採集 artifact 資料夾／ZIP」做離線深度分析；`artifact-forensic` 負責對 allowlisted `.evtx`／檔案及 ZIP 內單一安全 member 做 EZ Tools、Hayabusa、capa、YARA 離線 hunt（離線工具皆 read-only，不碰 live 主機、不執行樣本）。不得調用未列出的其他管道。
 - 只能使用 MCP 在目前 agent 執行上下文中回傳的證據。
-- evidence server 預設使用 `response_format="evidence_v1"`；機器可讀工作流仍應明確要求此格式，legacy 只能由舊 client 明確指定作相容用途。
+- evidence server 預設使用 `response_format="evidence_v1"`；機器可讀工作流仍應明確要求此格式，legacy 已預設關閉，只有 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 後，舊 client 才能明確指定作相容用途。
 - 不得使用 Bash、PowerShell、Python、Node、Sysinternals CLI 或 IR_Collect CLI 繞過 MCP。
 - 不得讀取 agent runtime 的 brain、scratch、`.system_generated`、內部步驟輸出檔或舊報告。
 - 不得建立臨時解析腳本。

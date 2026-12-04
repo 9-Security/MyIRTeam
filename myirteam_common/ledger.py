@@ -390,7 +390,10 @@ def _bind_arguments(signature: inspect.Signature, args: tuple, kwargs: dict) -> 
 def _legacy_refusal(
     ledger: EvidenceLedger, tool_name: str, arguments: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """Refuse a disabled legacy request before the tool runs (no host or evidence access)."""
+    """Refuse a legacy request before the tool runs unless legacy is enabled.
+
+    No host or evidence access happens for a refused request.
+    """
     if "response_format" not in arguments:
         return None
     if not is_disabled_legacy_request(arguments["response_format"]):
@@ -405,9 +408,10 @@ def audited(ledger: EvidenceLedger) -> Callable[[Callable[..., Any]], Callable[.
     (see ``myirteam_common.transport``); the ledger ``result_sha256`` is the
     SHA-256 of the canonical JSON of that structured content.
 
-    A ``response_format="legacy"`` request is refused before the tool runs when
-    the operator disabled legacy output (``MYIRTEAM_LEGACY_RESPONSE_FORMAT``);
-    the refusal is sealed like any other call.
+    A ``response_format="legacy"`` request is refused before the tool runs
+    unless the operator explicitly enabled legacy output
+    (``MYIRTEAM_LEGACY_RESPONSE_FORMAT=on``); the refusal is sealed like any
+    other call.
 
     Apply it below ``@mcp.tool(...)`` so FastMCP registers the audited wrapper.
     ``functools.wraps`` keeps the original signature and docstring, which

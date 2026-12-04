@@ -4,9 +4,10 @@ The helpers are intentionally dependency-free so every MCP server can use the
 same response contract. Evidence Envelope v1 is the safe default; callers that
 still require the historical shape can explicitly request response_format="legacy".
 
-The legacy format is deprecated. Operators can switch it off before its removal
-with MYIRTEAM_LEGACY_RESPONSE_FORMAT=off; legacy requests then fail closed with
-an Evidence Envelope carrying LEGACY_RESPONSE_FORMAT_DISABLED.
+The legacy format is being retired and is off by default: legacy requests fail
+closed with an Evidence Envelope carrying LEGACY_RESPONSE_FORMAT_DISABLED, and
+the tool is not run. Operators with an integration that still needs it can
+re-enable it temporarily with MYIRTEAM_LEGACY_RESPONSE_FORMAT=on until removal.
 """
 
 from __future__ import annotations
@@ -25,12 +26,19 @@ ALLOWED_RESPONSE_FORMATS = (LEGACY_RESPONSE_FORMAT, EVIDENCE_RESPONSE_FORMAT)
 MAX_TARGET_IDENTIFIER_LENGTH = 2048
 ENV_LEGACY_RESPONSE_FORMAT = "MYIRTEAM_LEGACY_RESPONSE_FORMAT"
 LEGACY_DISABLED_CODE = "LEGACY_RESPONSE_FORMAT_DISABLED"
+# Retirement phase "default_off": legacy is refused unless explicitly enabled.
+# static_validate keeps this in step with policy.legacy_response_retirement.
+LEGACY_RESPONSE_FORMAT_DEFAULT = "off"
+_LEGACY_ENABLED_VALUES = frozenset({"on", "1", "true", "yes", "enabled"})
 
 
 def legacy_response_format_enabled() -> bool:
-    """Legacy stays available by default during deprecation; 'off' disables it."""
-    value = os.environ.get(ENV_LEGACY_RESPONSE_FORMAT, "on").strip().lower()
-    return value not in {"off", "0", "false", "no", "disabled"}
+    """True only when the operator explicitly enabled legacy output.
+
+    Unset, empty, or unrecognised values keep legacy disabled (fail closed).
+    """
+    value = os.environ.get(ENV_LEGACY_RESPONSE_FORMAT, LEGACY_RESPONSE_FORMAT_DEFAULT)
+    return value.strip().lower() in _LEGACY_ENABLED_VALUES
 
 
 def utc_now() -> str:
@@ -288,7 +296,8 @@ def legacy_disabled_envelope(
         target_identifier=target_identifier,
         data={
             "error": (
-                f'response_format="legacy" is disabled on this server by {ENV_LEGACY_RESPONSE_FORMAT}. '
+                f'response_format="legacy" is disabled on this server (off by default; '
+                f'{ENV_LEGACY_RESPONSE_FORMAT}=on re-enables it until removal). '
                 'Use response_format="evidence_v1". The tool was not run.'
             ),
             "code": LEGACY_DISABLED_CODE,

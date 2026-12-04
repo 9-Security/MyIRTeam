@@ -288,6 +288,13 @@ def main() -> int:
         or evidence_constants.get("LEGACY_DISABLED_CODE") != retirement.get("disabled_error_code")
     ):
         fail("Legacy retirement policy does not match myirteam_common/evidence.py.")
+    # The code default must match the declared phase: on while deprecated, off afterwards.
+    expected_default = "on" if retirement.get("status") == "deprecated" else "off"
+    if evidence_constants.get("LEGACY_RESPONSE_FORMAT_DEFAULT") != expected_default:
+        fail(
+            "LEGACY_RESPONSE_FORMAT_DEFAULT in myirteam_common/evidence.py must be "
+            f"{expected_default!r} for retirement status {retirement.get('status')!r}."
+        )
     if (retirement.get("status") == "removed") != (policy.get("legacy_response_available") is False):
         fail("legacy_response_available must be false exactly when legacy is removed.")
 

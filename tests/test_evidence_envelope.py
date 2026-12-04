@@ -17,14 +17,26 @@ from myirteam_common.evidence import (
 
 
 def main() -> None:
+    import os
+
+    # Legacy is off by default (retirement phase default_off); with the switch
+    # explicitly on, the historical object is returned unchanged.
     legacy = {"value": 1}
-    assert format_tool_response(
-        "legacy",
-        tool="local-forensic/example",
-        target_type="live_host",
-        target_identifier="HOST1",
-        data=legacy,
-    ) is legacy
+    previous_switch = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "on"
+    try:
+        assert format_tool_response(
+            "legacy",
+            tool="local-forensic/example",
+            target_type="live_host",
+            target_identifier="HOST1",
+            data=legacy,
+        ) is legacy
+    finally:
+        if previous_switch is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous_switch
 
     default_envelope = format_tool_response(
         None,
@@ -118,11 +130,20 @@ def main() -> None:
     )
     assert "error" in invalid and invalid["allowed_response_formats"] == ["legacy", "evidence_v1"]
 
-    import os
-
     previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
     try:
-        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "on"
+        # Phase default_off: unset, empty, and unrecognised values refuse legacy.
+        for value in (None, "", "maybe"):
+            if value is None:
+                os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+            else:
+                os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = value
+            default_refused = format_tool_response(
+                "legacy", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+            )
+            assert default_refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED", value
+            assert "MYIRTEAM_LEGACY_RESPONSE_FORMAT=on" in default_refused["data"]["error"]
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = " ON "
         assert format_tool_response(
             "legacy", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
         ) == "raw"

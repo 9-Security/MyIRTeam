@@ -1,6 +1,7 @@
 """Unit tests for artifact-forensic MCP. No real Hayabusa scan is performed."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -15,6 +16,23 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_PATH = ROOT / "server.py"
+
+
+@contextlib.contextmanager
+def legacy_switch(value: str | None):
+    """Temporarily set MYIRTEAM_LEGACY_RESPONSE_FORMAT (None unsets it)."""
+    previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    if value is None:
+        os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+    else:
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = value
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous
 
 
 class FakeFastMCP:
@@ -703,11 +721,17 @@ def main() -> None:
             assert archive_hayabusa_envelope["tool"] == "artifact-forensic/analyze_evtx_archive_member_with_hayabusa"
             assert archive_hayabusa_envelope["target"]["type"] == "archive_member"
 
-            legacy = m.analyze_evtx_with_hayabusa(
-                str(evtx),
-                max_records=2,
-                response_format="legacy",
-            )
+            with legacy_switch(None):
+                refused = m.analyze_evtx_with_hayabusa(
+                    str(evtx), max_records=2, response_format="legacy"
+                )
+                assert refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+            with legacy_switch("on"):
+                legacy = m.analyze_evtx_with_hayabusa(
+                    str(evtx),
+                    max_records=2,
+                    response_format="legacy",
+                )
             assert legacy["record_count"] == 3 and "evidence_id" not in legacy
             envelope = m.analyze_evtx_with_hayabusa(
                 str(evtx), max_records=2

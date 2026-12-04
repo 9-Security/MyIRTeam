@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 from pathlib import Path
 import os
@@ -8,6 +9,23 @@ import types
 
 ROOT = Path(__file__).resolve().parent.parent
 MODULE_PATH = ROOT / "mcp-server" / "autoruns_mcp.py"
+
+
+@contextlib.contextmanager
+def legacy_switch(value: str | None):
+    """Temporarily set MYIRTEAM_LEGACY_RESPONSE_FORMAT (None unsets it)."""
+    previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    if value is None:
+        os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+    else:
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = value
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous
 
 
 class FakeFastMCP:
@@ -57,10 +75,11 @@ def main() -> None:
     assert module.normalize_event_ids([4624, "4625", 4624]) == [4624, 4625]
     assert module.normalize_iso_time("2026-07-18T00:00:00Z", "start") == "2026-07-18T00:00:00+00:00"
     assert module.validate_limit(10, 100, "limit") == 10
-    assert module.list_network_connections(
-        "bad path\\x.exe",
-        response_format="legacy",
-    ).startswith("Error:")
+    with legacy_switch("on"):
+        assert module.list_network_connections(
+            "bad path\\x.exe",
+            response_format="legacy",
+        ).startswith("Error:")
     version_row = {"path": "C:\\Tools\\autorunsc.exe", "file_version": "1.0"}
     assert module.normalize_tool_version_rows({"tools": [version_row]}) == [version_row]
     assert module.normalize_tool_version_rows(version_row) == [version_row]
@@ -84,7 +103,13 @@ def main() -> None:
             300,
         )
         assert evidence["target"]["type"] == "live_host"
-        assert module.collect_autoruns("st", response_format="legacy") == "ok"
+        with legacy_switch(None):
+            calls_before = len(calls)
+            refused = module.collect_autoruns("st", response_format="legacy")
+            assert refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+            assert len(calls) == calls_before, "legacy is off by default; the tool must not run"
+        with legacy_switch("on"):
+            assert module.collect_autoruns("st", response_format="legacy") == "ok"
     finally:
         module.run_sysinternals_tool = original
 

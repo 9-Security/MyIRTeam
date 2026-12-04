@@ -349,7 +349,8 @@ def test_disabled_legacy_is_refused_before_execution(root: Path) -> None:
 
     previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
     try:
-        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "false"
+        # Phase default_off: an unset switch refuses legacy before the tool runs.
+        os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
         refused = unwrap(host_changing_tool("C:\\x", response_format=" LEGACY "))
         assert calls == [], "a disabled legacy request must not run the tool"
         assert refused["status"] == "FAILED"
@@ -359,6 +360,9 @@ def test_disabled_legacy_is_refused_before_execution(root: Path) -> None:
         assert refused["provenance"]["ledger_ref"]["seq"] == 1, "the refusal is sealed"
         async_refused = unwrap(asyncio.run(async_tool(object(), "C:\\y", response_format="legacy")))
         assert calls == [] and async_refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "false"
+        assert unwrap(host_changing_tool("C:\\v", response_format="legacy"))["status"] == "FAILED"
+        assert calls == []
 
         # evidence_v1 is unaffected by the switch.
         assert host_changing_tool("C:\\z") == "collected" and calls == ["C:\\z"]
