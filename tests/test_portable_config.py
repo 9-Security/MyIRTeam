@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -57,15 +56,49 @@ def main() -> None:
     assert ir_env["IRCOLLECT_EVIDENCE_ROOTS"] == str((ROOT / "evidence").resolve())
     assert artifact_env["ARTIFACT_EVIDENCE_ROOTS"] == str((ROOT / "evidence").resolve())
     assert artifact_env["YARA_RULE_ROOTS"] == str((ROOT / "yara-rules").resolve())
-    assert ir_env["IRCOLLECT_EXPECTED_SHA256"] == setup.IRCOLLECT_SHA256
-    assert artifact_env["HAYABUSA_EXPECTED_SHA256"] == setup.HAYABUSA_SHA256
-    assert artifact_env["CAPA_EXPECTED_SHA256"] == setup.CAPA_SHA256
-    assert artifact_env["YARAX_EXPECTED_SHA256"] == setup.YARAX_SHA256
-    assert artifact_env["EVTXECMD_EXPECTED_SHA256"] == setup.EVTXECMD_SHA256
-    assert artifact_env["PECMD_EXPECTED_SHA256"] == setup.PECMD_SHA256
-    assert artifact_env["AMCACHEPARSER_EXPECTED_SHA256"] == setup.AMCACHEPARSER_SHA256
-    assert artifact_env["RECMD_EXPECTED_SHA256"] == setup.RECMD_SHA256
-    assert artifact_env["MFTECMD_EXPECTED_SHA256"] == setup.MFTECMD_SHA256
+    external = json.loads(
+        (ROOT / "External Tools" / "external_tools_manifest.json").read_text(encoding="utf-8")
+    )
+    expected_pins = {
+        tool["mcp_env_pin"]["env"]: (tool["mcp_env_pin"]["server"], tool["sha256"].lower())
+        for tool in external["tools"]
+        if "mcp_env_pin" in tool
+    }
+    assert len(expected_pins) == 9, sorted(expected_pins)
+    for env_name, (server_id, digest) in expected_pins.items():
+        assert servers[server_id]["env"][env_name] == digest, env_name
+
+    # Committed reference configs are generated from the same manifest.
+    assert setup.check_reference_configs(ROOT) == []
+    reference = setup.build_reference_config(ROOT)
+    assert reference["mcpServers"]["ir-collect"]["args"] == ["portable_mcp.py", "ir-collect"]
+    with tempfile.TemporaryDirectory() as temp_dir:
+        fake_root = Path(temp_dir)
+        (fake_root / "External Tools").mkdir()
+        tampered = json.loads(json.dumps(external))
+        for tool in tampered["tools"]:
+            if tool["id"] == "capa":
+                tool["sha256"] = "0" * 64
+        (fake_root / "External Tools" / "external_tools_manifest.json").write_text(
+            json.dumps(tampered), encoding="utf-8"
+        )
+        (fake_root / "mcp-config.example.json").write_text(
+            (ROOT / "mcp-config.example.json").read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        drift = setup.check_reference_configs(fake_root)
+        assert len(drift) == 1 and "out of date" in drift[0], drift
+        for tool in tampered["tools"]:
+            if tool["id"] == "capa":
+                tool["sha256"] = "not-a-hash"
+        (fake_root / "External Tools" / "external_tools_manifest.json").write_text(
+            json.dumps(tampered), encoding="utf-8"
+        )
+        try:
+            setup.load_tool_pins(fake_root)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid SHA-256 pins must be rejected")
 
     rendered = json.dumps(config)
     for variable in ("IRCOLLECT_EXE", "HAYABUSA_EXE", "CAPA_EXE", "YARA_EXE", "YARAX_EXE"):

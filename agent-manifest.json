@@ -34,6 +34,16 @@
     "preferred_response_format": "evidence_v1",
     "legacy_response_default": false,
     "legacy_response_available": true,
+    "legacy_response_retirement": {
+      "status": "deprecated",
+      "switch_env": "MYIRTEAM_LEGACY_RESPONSE_FORMAT",
+      "disabled_error_code": "LEGACY_RESPONSE_FORMAT_DISABLED",
+      "phases": [
+        "1 deprecated: legacy available by default; operators may set the switch to off",
+        "2 default off: legacy rejected unless the switch is explicitly on",
+        "3 removed: response_format accepts evidence_v1 only; tools declare outputSchema"
+      ]
+    },
     "html_report_requires_user_opt_in": true,
     "role_phases_require_subagents": false,
     "tool_annotations_required": true,

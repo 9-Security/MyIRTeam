@@ -686,7 +686,13 @@ def verify_sha256_manifest_impl(
             implicit_target_used = True
             candidate = manifest.with_suffix("")
         else:
-            expanded = Path(os.path.expandvars(os.path.expanduser(str(target_text))))
+            target_value = str(target_text)
+            if os.sep == "/":
+                # Manifests are usually written on Windows. On POSIX a backslash is
+                # a filename character, which would hide '..\\' traversal from the
+                # root check, so treat it as a path separator.
+                target_value = target_value.replace("\\", "/")
+            expanded = Path(os.path.expandvars(os.path.expanduser(target_value)))
             candidate = expanded if expanded.is_absolute() else manifest.parent / expanded
         try:
             target = candidate.resolve()

@@ -1,0 +1,84 @@
+"""Run every standalone test script as one pytest suite.
+
+The project's tests are self-contained programs (``python -B <script>``) so that
+they also run on a bare Windows host without pytest. This module is the single
+list of those scripts: pytest runs each one in a subprocess and maps its exit
+code. Scripts that print a line starting with ``SKIP:`` (for example when the
+MCP SDK is not installed) are reported as skipped.
+
+Manual end-to-end scripts (``e2e_*.py``) need real tools or a live host and are
+intentionally excluded.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+SOURCE_SCRIPTS = (
+    "tests/static_validate.py",
+    "tests/static_validate_adapters.py",
+    "tests/test_core_distribution.py",
+    "tests/test_evidence_envelope.py",
+    "core-mcp/tests/test_core_helpers.py",
+    "tests/test_mcp_helpers.py",
+    "ir-collect-mcp/tests/test_ircollect_helpers.py",
+    "ir-collect-mcp/tests/test_real_triage_fixture.py",
+    "artifact-forensic-mcp/tests/test_artifact_helpers.py",
+    "tests/test_portable_config.py",
+    "tests/test_evidence_ledger.py",
+    "tests/test_claude_guard.py",
+    "tests/test_autoruns_summary.py",
+)
+SDK_SCRIPTS = (
+    "ir-collect-mcp/tests/test_elicitation_sdk.py",
+    "tests/test_mcp_sdk_contract.py",
+    "tests/test_contract_schemas.py",
+)
+ALL_SCRIPTS = SOURCE_SCRIPTS + SDK_SCRIPTS
+SCRIPT_TIMEOUT_SECONDS = 600
+
+
+def discovered_scripts() -> set[str]:
+    found: set[str] = set()
+    for pattern in ("tests/test_*.py", "*/tests/test_*.py"):
+        found.update(path.relative_to(ROOT).as_posix() for path in ROOT.glob(pattern))
+    found.update({"tests/static_validate.py", "tests/static_validate_adapters.py"})
+    return found
+
+
+def test_every_script_is_listed() -> None:
+    """A new test script must be added here, or CI would silently skip it."""
+    assert discovered_scripts() == set(ALL_SCRIPTS)
+
+
+@pytest.mark.parametrize("script", ALL_SCRIPTS)
+def test_script(script: str) -> None:
+    environment = dict(os.environ)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    environment["PYTHONUTF8"] = "1"
+    result = subprocess.run(
+        [sys.executable, "-B", str(ROOT / script)],
+        cwd=ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=SCRIPT_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if result.returncode == 0 and any(
+        line.startswith("SKIP:") for line in result.stdout.splitlines()
+    ):
+        pytest.skip(result.stdout.strip().splitlines()[-1])
+    assert result.returncode == 0, (
+        f"{script} exited with {result.returncode}\n"
+        f"stdout:\n{result.stdout[-4000:]}\nstderr:\n{result.stderr[-4000:]}"
+    )

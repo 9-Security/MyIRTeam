@@ -118,6 +118,29 @@ def main() -> None:
     )
     assert "error" in invalid and invalid["allowed_response_formats"] == ["legacy", "evidence_v1"]
 
+    import os
+
+    previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    try:
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "on"
+        assert format_tool_response(
+            "legacy", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+        ) == "raw"
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "off"
+        refused = format_tool_response(
+            "legacy", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+        )
+        assert refused["status"] == "FAILED", refused
+        assert refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+        assert format_tool_response(
+            "evidence_v1", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+        )["status"] == "SUCCESS", "evidence_v1 is unaffected by the legacy switch"
+    finally:
+        if previous is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous
+
     print("Evidence Envelope helper tests passed.")
 
 

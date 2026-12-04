@@ -3,12 +3,17 @@
 The helpers are intentionally dependency-free so every MCP server can use the
 same response contract. Evidence Envelope v1 is the safe default; callers that
 still require the historical shape can explicitly request response_format="legacy".
+
+The legacy format is deprecated. Operators can switch it off before its removal
+with MYIRTEAM_LEGACY_RESPONSE_FORMAT=off; legacy requests then fail closed with
+an Evidence Envelope carrying LEGACY_RESPONSE_FORMAT_DISABLED.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import os
 from typing import Any
 import uuid
 
@@ -18,6 +23,14 @@ LEGACY_RESPONSE_FORMAT = "legacy"
 EVIDENCE_RESPONSE_FORMAT = "evidence_v1"
 ALLOWED_RESPONSE_FORMATS = (LEGACY_RESPONSE_FORMAT, EVIDENCE_RESPONSE_FORMAT)
 MAX_TARGET_IDENTIFIER_LENGTH = 2048
+ENV_LEGACY_RESPONSE_FORMAT = "MYIRTEAM_LEGACY_RESPONSE_FORMAT"
+LEGACY_DISABLED_CODE = "LEGACY_RESPONSE_FORMAT_DISABLED"
+
+
+def legacy_response_format_enabled() -> bool:
+    """Legacy stays available by default during deprecation; 'off' disables it."""
+    value = os.environ.get(ENV_LEGACY_RESPONSE_FORMAT, "on").strip().lower()
+    return value not in {"off", "0", "false", "no", "disabled"}
 
 
 def utc_now() -> str:
@@ -268,7 +281,21 @@ def format_tool_response(
             "allowed_response_formats": list(ALLOWED_RESPONSE_FORMATS),
         }
     if normalized == LEGACY_RESPONSE_FORMAT:
-        return data
+        if legacy_response_format_enabled():
+            return data
+        return build_evidence_envelope(
+            tool=tool,
+            target_type=target_type,
+            target_identifier=target_identifier,
+            data={
+                "error": (
+                    'response_format="legacy" is disabled on this server '
+                    f"({ENV_LEGACY_RESPONSE_FORMAT}=off). Use response_format=\"evidence_v1\"."
+                ),
+                "code": LEGACY_DISABLED_CODE,
+            },
+            snapshot_id=snapshot_id,
+        )
     return build_evidence_envelope(
         tool=tool,
         target_type=target_type,

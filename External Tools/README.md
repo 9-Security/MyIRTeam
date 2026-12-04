@@ -11,6 +11,11 @@ plugins, rule bundles, or runtime files.
 2. Review and accept that project's license or EULA yourself.
 3. Place the complete distribution at the manifest's `stable_relative_path`.
 4. Verify the version and SHA-256 against `external_tools_manifest.json`.
+
+The manifest is the single source of truth for pins. A tool's `mcp_env_pin`
+names the MCP server and environment variable that receive its SHA-256;
+`portable_setup.py` generates MCP configs from it (`--check-reference` detects
+drift in the committed reference configs).
 5. Restart the MCP client and call the corresponding server info tool.
 
 MyIRTeam never downloads or updates external tools automatically. A missing tool is a

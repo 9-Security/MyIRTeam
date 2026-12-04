@@ -1,0 +1,64 @@
+# Development and CI configuration for MyIRTeam.
+#
+# The MCP servers are launched as scripts (portable_mcp.py <server-id>), not as
+# an installed package, so this file declares dependencies and tool settings
+# only. Per-server requirements.txt files remain for portable/offline installs.
+#
+#   uv sync --extra dev                       (or: python -m pip install -r requirements-dev.txt)
+#   uv run pytest                             every source and SDK test
+#   uv run ruff check .
+#   uv run mypy
+
+[project]
+name = "myirteam"
+version = "1.4.0"
+description = "MCP-based DFIR toolkit: forensic evidence servers, workflows, and agent contracts."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.27,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "jsonschema>=4.20",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+# The test scripts under tests/ and */tests/ are standalone programs; pytest runs
+# each of them through tests/suite/test_scripts.py instead of collecting them.
+testpaths = ["tests/suite"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["External Tools", "usb-collect", "evidence", "cases", "reports"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+# Long lines are mostly embedded PowerShell scripts and JSON-like literals.
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Servers and tests add the project root to sys.path before importing shared code.
+"*/server.py" = ["E402"]
+"mcp-server/autoruns_mcp.py" = ["E402"]
+"tests/*.py" = ["E402"]
+"*/tests/*.py" = ["E402"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["myirteam_common", "portable_setup.py", "portable_mcp.py"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true

@@ -1,0 +1,6 @@
+# Development and CI dependencies (mirrors [project.optional-dependencies].dev in pyproject.toml).
+mcp>=1.27,<2
+pytest>=8
+ruff>=0.6
+mypy>=1.10
+jsonschema>=4.20

@@ -132,7 +132,7 @@ def main() -> int:
         # 2) path allowlist must reject a path outside the evidence roots
         outside = m.analyze_artifact_folder_impl(m.CONFIG, str(exe.parent))
         assert "error" in outside and "evidence roots" in outside["error"], outside
-        print(f"[guard] outside-root path rejected: OK")
+        print("[guard] outside-root path rejected: OK")
 
         # 3) analyze each host and assert the documented Guided Hunt rule IDs
         failures = []

@@ -7,7 +7,8 @@
     "redistribution_review_required": true,
     "require_sha256": true,
     "require_version": true,
-    "instructions": "Obtain tools separately from their official project sources, record version and SHA-256, then place at stable_relative_path. Executables, rule packs, maps, plugins, and runtime files are intentionally excluded from the source repository."
+    "instructions": "Obtain tools separately from their official project sources, record version and SHA-256, then place at stable_relative_path. Executables, rule packs, maps, plugins, and runtime files are intentionally excluded from the source repository.",
+    "pin_source_of_truth": "This manifest. portable_setup.py reads mcp_env_pin entries to generate MCP configs; server BUNDLED_* constants are runtime fallbacks that static validation keeps equal."
   },
   "tools": [
     {
@@ -16,7 +17,11 @@
       "risk": "LOW",
       "sha256": "8542ae4b444e83fae10db3f0a492f6ca0be67871bf522f6904444c5e6c42db20",
       "purpose": "EVTX Sigma hunting and timeline generation.",
-      "version": "3.10.0"
+      "version": "3.10.0",
+      "mcp_env_pin": {
+        "server": "artifact-forensic",
+        "env": "HAYABUSA_EXPECTED_SHA256"
+      }
     },
     {
       "id": "evtxecmd",
@@ -24,7 +29,11 @@
       "risk": "LOW",
       "sha256": "de169b2ac7f6b1e54a684e0cddda30223651937b75941b21ea53a98f5a2502ee",
       "purpose": "EVTX parsing and normalization.",
-      "version": "2026.5.0"
+      "version": "2026.5.0",
+      "mcp_env_pin": {
+        "server": "artifact-forensic",
+        "env": "EVTXECMD_EXPECTED_SHA256"
+      }
     },
     {
       "id": "pecmd",
@@ -32,7 +41,11 @@
       "risk": "LOW",
       "sha256": "8ef7357917c363641af503c95ae63cf132a717e0bb86748ae01ee2584c517cbe",
       "purpose": "Windows Prefetch parsing.",
-      "version": "2026.5.0"
+      "version": "2026.5.0",
+      "mcp_env_pin": {
+        "server": "artifact-forensic",
+        "env": "PECMD_EXPECTED_SHA256"
+      }
     },
     {
       "id": "amcacheparser",
@@ -40,7 +53,11 @@
       "risk": "LOW",
       "sha256": "344f5c8f289777677d2f7f93ca8525705f4670025331a56e88fdfd8bb8fa5f1a",
       "purpose": "Amcache parsing.",
-      "version": "2026.5.0"
+      "version": "2026.5.0",
+      "mcp_env_pin": {
+        "server": "artifact-forensic",
+        "env": "AMCACHEPARSER_EXPECTED_SHA256"
+      }
     },
     {
       "id": "recmd",
@@ -48,7 +65,11 @@
       "risk": "LOW",
       "sha256": "89b1ff3ad30d79bf919f5bfefa755b25cc067815e8e11052c2d52392122c0387",
       "purpose": "Registry artifact parsing.",
-      "version": "2026.5.0"
+      "version": "2026.5.0",
+      "mcp_env_pin": {
+        "server": "artifact-forensic",
+        "env": "RECMD_EXPECTED_SHA256"
+      }
     },
     {
       "id": "mftecmd",
@@ -56,7 +77,11 @@
       "risk": "LOW",
       "sha256": "2f0251ff15e5c3559967523661e2bb77dc4a1cbc7ae56aa146c9c65270a517f6",
       "purpose": "MFT and USN artifact parsing.",
-      "version": "2026.5.0"
+      "version": "2026.5.0",
+      "mcp_env_pin": {
+        "server": "artifact-forensic",
+        "env": "MFTECMD_EXPECTED_SHA256"
+      }
     },
     {
       "id": "srumecmd",
@@ -72,7 +97,11 @@
       "risk": "LOW",
       "sha256": "33e6f1beafd79b9906521fcf1dcce91d347700d1ca77e9ceb97f613568418dda",
       "purpose": "Executable capability inference.",
-      "version": "7.1.0"
+      "version": "7.1.0",
+      "mcp_env_pin": {
+        "server": "artifact-forensic",
+        "env": "CAPA_EXPECTED_SHA256"
+      }
     },
     {
       "id": "yara",
@@ -88,7 +117,11 @@
       "risk": "MEDIUM",
       "sha256": "d6a7b3e120b422c057bc958edcd09f0454ab1d607c613e7c164f9d478eabbf9f",
       "purpose": "Primary explicit-file rule scanning backend using the YARA-X yr CLI.",
-      "version": "1.19.0"
+      "version": "1.19.0",
+      "mcp_env_pin": {
+        "server": "artifact-forensic",
+        "env": "YARAX_EXPECTED_SHA256"
+      }
     },
     {
       "id": "kape",
@@ -120,7 +153,11 @@
       "risk": "LOW",
       "sha256": "d8e846c82d39592a4cb53a78d021a9b194754025a35268d74fd0370b198fac0a",
       "purpose": "Offline analysis of an already-collected artifact folder (facts + ATT&CK Guided Hunt leads + cross-host correlation + investigation graph). Read-only; never collects from a live host. Wrapped by the ir-collect MCP server.",
-      "version": "0.24.2"
+      "version": "0.24.2",
+      "mcp_env_pin": {
+        "server": "ir-collect",
+        "env": "IRCOLLECT_EXPECTED_SHA256"
+      }
     }
   ]
 }

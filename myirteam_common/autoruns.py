@@ -159,7 +159,7 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
             parse_errors.append(
                 f"line {line_number}: {len(fields)} field(s), header has {len(columns)}"
             )
-        values = {
+        values: dict[str, Any] = {
             column: (fields[position] if position < len(fields) else "")
             for position, column in enumerate(columns)
         }
@@ -169,7 +169,12 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
             key: (fields[position] if position is not None and position < len(fields) else None)
             for key, position in key_positions.items()
         }
-        row = {"row_index": len(rows), "line_number": line_number, "values": values, **normalised}
+        row: dict[str, Any] = {
+            "row_index": len(rows),
+            "line_number": line_number,
+            "values": values,
+            **normalised,
+        }
         row["flags"] = row_flags(row)
         rows.append(row)
     return {"columns": columns, "rows": rows, "quoted_fields": quoted, "parse_errors": parse_errors}

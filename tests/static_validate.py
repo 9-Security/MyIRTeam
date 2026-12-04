@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -92,7 +93,7 @@ def mcp_tool_parameter_defaults(server_path: Path, parameter_name: str) -> dict[
             positional_defaults[positional[index].arg] = default
         keyword_defaults = {
             argument.arg: default
-            for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults)
+            for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True)
             if default is not None
         }
         default_node = positional_defaults.get(parameter_name) or keyword_defaults.get(parameter_name)
@@ -272,6 +273,23 @@ def main() -> int:
     ):
         if policy.get(policy_name) != expected:
             fail(f"Unexpected policy value for {policy_name}.")
+
+    retirement = policy.get("legacy_response_retirement", {})
+    if (
+        not isinstance(retirement, dict)
+        or retirement.get("switch_env") != "MYIRTEAM_LEGACY_RESPONSE_FORMAT"
+        or retirement.get("disabled_error_code") != "LEGACY_RESPONSE_FORMAT_DISABLED"
+        or retirement.get("status") not in {"deprecated", "default_off", "removed"}
+    ):
+        fail("policy.legacy_response_retirement must declare the switch, error code, and status.")
+    evidence_constants = string_constants(ROOT / "myirteam_common" / "evidence.py")
+    if (
+        evidence_constants.get("ENV_LEGACY_RESPONSE_FORMAT") != retirement.get("switch_env")
+        or evidence_constants.get("LEGACY_DISABLED_CODE") != retirement.get("disabled_error_code")
+    ):
+        fail("Legacy retirement policy does not match myirteam_common/evidence.py.")
+    if (retirement.get("status") == "removed") != (policy.get("legacy_response_available") is False):
+        fail("legacy_response_available must be false exactly when legacy is removed.")
 
     routing = manifest.get("intent_routing", {})
     if routing.get("schema_version") != "1.0":
@@ -638,19 +656,16 @@ def main() -> int:
         "recmd": (ARTIFACT_MCP_SERVER, "BUNDLED_RECMD_SHA256"),
         "mftecmd": (ARTIFACT_MCP_SERVER, "BUNDLED_MFTECMD_SHA256"),
     }
-    setup_pin_by_tool = {
-        "hayabusa": "HAYABUSA_SHA256",
-        "capa": "CAPA_SHA256",
-        "yara_x": "YARAX_SHA256",
-        "ir_collect": "IRCOLLECT_SHA256",
-        "evtxecmd": "EVTXECMD_SHA256",
-        "pecmd": "PECMD_SHA256",
-        "amcacheparser": "AMCACHEPARSER_SHA256",
-        "recmd": "RECMD_SHA256",
-        "mftecmd": "MFTECMD_SHA256",
-    }
     source_constant_cache: dict[Path, dict[str, str]] = {}
     setup_constants = string_constants(PORTABLE_SETUP)
+    hardcoded_setup_pins = sorted(
+        name for name, value in setup_constants.items() if re.fullmatch(r"[0-9a-fA-F]{64}", value)
+    )
+    if hardcoded_setup_pins:
+        fail(
+            "portable_setup.py must read SHA-256 pins from external_tools_manifest.json, "
+            f"not hard-code them: {hardcoded_setup_pins}"
+        )
     external_tools = external_manifest.get("tools", [])
     external_policy = external_manifest.get("policy", {})
     if external_policy.get("repository_includes_binaries") is not False:
@@ -684,9 +699,9 @@ def main() -> int:
         )
         if source_constants.get(source_constant_name, "").lower() != expected_sha256:
             fail(f"{tool_id} built-in server pin does not match the external tool manifest.")
-        setup_constant_name = setup_pin_by_tool[tool_id]
-        if setup_constants.get(setup_constant_name, "").lower() != expected_sha256:
-            fail(f"{tool_id} portable setup pin does not match the external tool manifest.")
+        declared_pin = entry.get("mcp_env_pin")
+        if declared_pin != {"server": server_id, "env": env_name}:
+            fail(f"{tool_id} mcp_env_pin must be {{'server': {server_id!r}, 'env': {env_name!r}}}.")
         configured_hash = (
             generic_config["mcpServers"][server_id]["env"].get(env_name, "").lower()
         )
@@ -742,4 +757,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except AssertionError as exc:
         print(f"Validation failed: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None

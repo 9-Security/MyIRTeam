@@ -619,7 +619,8 @@ def read_autoruns_snapshot(
     belongs to the same point-in-time snapshot and carries its original
     collection time. Filter by Category substring (case-insensitive) and/or
     flagged_only. limit is 1-500. Snapshots are kept in this server process only
-    (the 8 most recent); if one is gone, collect a new summary. Set
+    (the 8 most recent, at most 100,000 rows in total); if one is gone, collect
+    a new summary. Set
     response_format='evidence_v1' for the common Evidence Envelope."""
     normalized_id = str(snapshot_id or "").strip()
     if not autoruns_view.SNAPSHOT_ID_RE.fullmatch(normalized_id):

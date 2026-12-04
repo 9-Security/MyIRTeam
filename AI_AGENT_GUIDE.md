@@ -188,6 +188,7 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 | Resources | `myirteam://manifest`、`myirteam://bootstrap`、`myirteam://schemas/evidence-envelope-v1`、`myirteam://schemas/workflow-v1`、`myirteam://workflows/{workflow_id}`；原有 tools 保留給不支援 resources 的 client |
 | Structured content | `evidence_v1` 回應以 MCP `structuredContent` 回傳 envelope，text content 為同一份 JSON；`legacy` 維持原本純文字或舊格式 |
 | `outputSchema` | 暫不宣告：同一工具仍提供 `legacy`，無法符合 envelope schema，client 會拒絕不符合宣告 schema 的結果。待 legacy 退場後再宣告 |
+| Legacy 退場 | 三階段：deprecated（現行，可用 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=off` 停用，legacy 請求回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`）→ default off → removed（只接受 `evidence_v1` 並宣告 `outputSchema`）。目前階段見 manifest `policy.legacy_response_retirement` |
 
 ## 6. 工具錯誤語意
 
@@ -202,7 +203,7 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 | Guided Hunt 命中 | 形成待驗證假設，不直接提升為惡意判決 |
 | `LEDGER_WRITE_FAILED` limitation | 證據本身仍可用，但該次回應沒有保管鏈紀錄；在報告限制中列出 |
 | Client hook 拒絕 | 屬政策決定而非工具故障；不得改用其他工具繞過，回報被阻擋的動作 |
-| `AUTORUNS_SNAPSHOT_NOT_FOUND` | Snapshot 只存在於該 server process（最近 8 份）；重新取得摘要，不得混用不同 snapshot 的列 |
+| `AUTORUNS_SNAPSHOT_NOT_FOUND` | Snapshot 只存在於該 server process（最近 8 份，且合計最多 100,000 列）；重新取得摘要，不得混用不同 snapshot 的列 |
 | Elicitation 被拒或不可用 | Live collection 未執行；不得重試繞過，改分析已採集的證據 |
 
 ## 7. Runtime adapter

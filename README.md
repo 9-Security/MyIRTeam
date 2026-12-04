@@ -115,28 +115,27 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 
 細節見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5。
 
-## 驗證
+## 驗證與開發
+
+全部測試由 [`tests/suite/test_scripts.py`](tests/suite/test_scripts.py) 統一執行；每支測試仍是可單獨執行的腳本（`python -B <script>`），方便在沒有 pytest 的現場 Windows 主機上驗證。新增測試腳本必須登錄到該清單，否則 suite 會失敗。
 
 ```powershell
-python tests\static_validate.py                          # manifest/schema/workflow/tool 一致性
-python tests\static_validate_adapters.py                 # Codex/Claude/AGY adapter 一致性
-python tests\test_core_distribution.py                  # 無 AGENTS/CLAUDE/.agents 的核心發行驗證
-python tests\test_evidence_envelope.py                   # 共用 Evidence Envelope
-python core-mcp\tests\test_core_helpers.py              # agent-neutral core helper
-python tests\test_mcp_helpers.py                         # local-forensic helper
-python ir-collect-mcp\tests\test_ircollect_helpers.py    # ir-collect helper
-python ir-collect-mcp\tests\test_real_triage_fixture.py  # 匿名化真實 triage stable assertions
-python artifact-forensic-mcp\tests\test_artifact_helpers.py # artifact-forensic helper（mocked）
-python tests\test_portable_config.py                    # project-root / launcher / config generator
-python tests\test_evidence_ledger.py                    # hash-chained evidence ledger
-python tests\test_claude_guard.py                       # Claude Code investigation-mode hook
-python ir-collect-mcp\tests\test_elicitation_sdk.py     # real MCP SDK: annotations + elicitation + ledger (SKIP without SDK)
-python tests\test_autoruns_summary.py                   # Autoruns summary flags and snapshot paging
-python tests\test_mcp_sdk_contract.py                   # real MCP SDK: prompts, resources, structured content (SKIP without SDK)
-python tests\test_contract_schemas.py                   # workflows and envelope vs JSON Schemas (SKIP without jsonschema)
+python -m pip install -r requirements-dev.txt            # 或 uv sync --extra dev
+python -m pytest -q -rs                                  # 全部 source + MCP SDK 測試（缺 SDK 時 SKIP）
+python -m ruff check .                                   # lint
+python -m mypy                                           # myirteam_common、portable_setup.py、portable_mcp.py
+python portable_setup.py --check-reference               # 已提交的 MCP config 與工具 pin 是否一致
+```
+
+需要實際外部工具或主機的手動 e2e 不在 suite 內：
+
+```powershell
 python artifact-forensic-mcp\tests\e2e_static_tools.py   # installed pinned tools; missing tools are SKIP
 python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_Collect.exe; missing tool is SKIP
 ```
+
+- **工具 pin 單一事實來源**：外部工具版本與 SHA-256 只在 [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json) 維護；`mcp_env_pin` 指定對應的 server 環境變數。`portable_setup.py` 由此產生 per-machine config，`--write-reference` 重產 `mcp-config.example.json` 與 `.agents/mcp_config.json`。Server 內建的 `BUNDLED_*` 常數是執行期備援，由 `static_validate.py` 強制與 manifest 相同。
+- **CI**：`source-only`（Windows、無 SDK）驗證核心不依賴 SDK；`full`（Windows／Ubuntu × Python 3.11／3.13）跑 lint、型別、config drift 與全部測試。Dependabot 每週檢查 pip 與 GitHub Actions。
 
 ## 其他文件
 
