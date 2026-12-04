@@ -5,7 +5,7 @@
 ## Runtime
 
 - Windows 10/11 or Windows Server
-- Python 3.10+
+- Python 3.11+
 - PowerShell 5.1+ or PowerShell 7+
 - `pip install -r mcp-server/requirements.txt`
 

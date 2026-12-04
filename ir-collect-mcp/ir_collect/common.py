@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,13 +46,15 @@ def pe_file_version(path: Path) -> str | None:
     """Read a Windows PE FileVersion (e.g. '0.24.2.0') via ctypes; None off Windows
     or on any failure. Used so get_ircollect_info can report a version despite the
     winexe stdout being unreadable headless."""
-    if os.name != "nt":
+    # sys.platform (not os.name) lets type checkers skip the Windows-only
+    # ctypes.windll access below on other platforms without an ignore comment.
+    if sys.platform != "win32":
         return None
     try:
         import ctypes
         from ctypes import wintypes
 
-        ver = ctypes.windll.version  # type: ignore[attr-defined]  # Windows-only API
+        ver = ctypes.windll.version
         size = ver.GetFileVersionInfoSizeW(str(path), None)
         if not size:
             return None

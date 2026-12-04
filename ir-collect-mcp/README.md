@@ -21,7 +21,7 @@ rejects a mismatch when `IRCOLLECT_EXPECTED_SHA256` is configured.
 
 ## Requirements
 
-- Python 3.10+ and the `mcp` package (`pip install -r requirements.txt`).
+- Python 3.11+ and the `mcp` package (`pip install -r requirements.txt`).
 - A separately installed `External Tools/IR_Collect/IR_Collect.exe` (Windows / .NET Framework 4.5+), or an explicitly configured replacement with a SHA-256 pin. The executable is not included in the public source repository.
 
 ## Configuration (environment variables)

@@ -50,6 +50,9 @@ def main() -> None:
     m = _load_module()
     assert "myirteam-core" in m.mcp.instructions
 
+    # The server and ir_collect.config each derive PROJECT_ROOT; _resolve uses
+    # the package copy, so both must agree.
+    assert m.PROJECT_ROOT.resolve() == sys.modules["ir_collect.config"].PROJECT_ROOT.resolve()
     assert m._resolve("evidence") == (m.PROJECT_ROOT / "evidence").resolve()
     assert m.DEFAULT_IRCOLLECT_EXE == (
         m.PROJECT_ROOT / "External Tools" / "IR_Collect" / "IR_Collect.exe"
