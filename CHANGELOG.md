@@ -11,6 +11,17 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Added
+
+- `resolve_investigation_intent` now reports `resolution.resolved_input_kind`
+  and `resolution.input_kind_resolution` (`explicit`, `single_route_kind`, or
+  `unresolved`). With `input_kind=auto`, the kind is filled in only when the
+  matched route declares a single kind; it is never inferred from a path suffix
+  or a keyword, because a wrong guess could let an agent skip an input-specific
+  gate such as the ZIP sidecar check. `resolution.input_kind` still echoes the
+  caller's value. Routing cases in
+  `core-mcp/tests/fixtures/intent-routing-cases.json` pin both fields.
+
 ### Changed
 
 - The resolver recognizes more everyday ways of asking for a host check and

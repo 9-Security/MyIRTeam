@@ -105,6 +105,29 @@ def bootstrap_instructions_impl() -> dict[str, Any]:
     }
 
 
+def resolve_input_kind(
+    requested_kind: str, selected: dict[str, Any] | None
+) -> tuple[str | None, str]:
+    """Settle the input kind from the request and the manifest alone.
+
+    An explicit kind is kept. With auto, a route that declares exactly one
+    concrete kind supplies it. Nothing is inferred from a path, a file suffix,
+    or a keyword: a wrong guess could let the agent skip an input-specific
+    gate, so an ambiguous kind stays unresolved for the agent to settle.
+    """
+    if requested_kind != "auto":
+        return requested_kind, "explicit"
+    if selected is not None:
+        route_kinds = [
+            str(value)
+            for value in selected.get("input_kinds", [])
+            if isinstance(value, str) and value != "auto"
+        ]
+        if len(route_kinds) == 1:
+            return route_kinds[0], "single_route_kind"
+    return None, "unresolved"
+
+
 def resolve_investigation_intent_impl(
     user_request: str,
     input_kind: str = "auto",
@@ -164,6 +187,7 @@ def resolve_investigation_intent_impl(
             if selected is not None:
                 break
 
+    resolved_input_kind, input_kind_resolution = resolve_input_kind(normalized_kind, selected)
     provided_inputs = {
         "input_path": bool(str(input_path or "").strip()),
         "member_path": bool(str(member_path or "").strip()),
@@ -213,6 +237,8 @@ def resolve_investigation_intent_impl(
             "matched_by": matched_by,
             "matched_signal": matched_signal,
             "input_kind": normalized_kind,
+            "resolved_input_kind": resolved_input_kind,
+            "input_kind_resolution": input_kind_resolution,
             "workflow_id": workflow_id,
             "workflow_definition": (
                 workflow_manifest.get("definition") if workflow_manifest else None
@@ -425,7 +451,10 @@ def resolve_investigation_intent(
     identify live_host, event, live_file, artifact_folder, triage_zip,
     analysis_report, offline_artifact, archive_member, or offline_file; auto uses
     ordered multilingual keyword rules. Paths are checked only for presence and are
-    never opened. The result identifies the workflow, required inputs, evidence
+    never opened. resolved_input_kind is the explicit kind, or the only kind the
+    matched route declares; otherwise it is null with input_kind_resolution
+    "unresolved", and the agent settles the kind from the supplied input. It is
+    never inferred from a path suffix or a keyword. The result identifies the workflow, required inputs, evidence
     servers, clarification state, and prohibited fallbacks. It never authorizes the
     gated live-collection tool.
     """

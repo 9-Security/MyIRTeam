@@ -152,6 +152,25 @@ def main() -> None:
             case["id"],
             result,
         )
+        # input_kind echoes the request; the resolved kind comes only from an
+        # explicit kind or a route with a single declared kind, never a path.
+        assert resolution["input_kind"] == case.get("input_kind", "auto"), (case["id"], result)
+        assert resolution["input_kind_resolution"] in {
+            "explicit",
+            "single_route_kind",
+            "unresolved",
+        }, (case["id"], result)
+        assert (resolution["resolved_input_kind"] is None) is (
+            resolution["input_kind_resolution"] == "unresolved"
+        ), (case["id"], result)
+        if "expected_input_kind_resolution" in case:
+            assert resolution["resolved_input_kind"] == case["expected_resolved_input_kind"], (
+                case["id"],
+                result,
+            )
+            assert (
+                resolution["input_kind_resolution"] == case["expected_input_kind_resolution"]
+            ), (case["id"], result)
 
     public_resolution = module.resolve_investigation_intent(
         "Check this computer for suspicious activity"

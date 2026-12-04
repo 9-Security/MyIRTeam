@@ -6,7 +6,9 @@
       "user_request": "幫我分析電腦有沒有異常",
       "expected_route_id": "generic-endpoint-anomaly",
       "expected_workflow_id": "infection-investigation",
-      "expected_clarification": false
+      "expected_clarification": false,
+      "expected_resolved_input_kind": "live_host",
+      "expected_input_kind_resolution": "single_route_kind"
     },
     {
       "id": "generic_en",
@@ -146,7 +148,9 @@
       "user_request": "請調查可疑 RDP 登入事件",
       "expected_route_id": "event-investigation",
       "expected_workflow_id": "event-investigation",
-      "expected_clarification": false
+      "expected_clarification": false,
+      "expected_resolved_input_kind": "event",
+      "expected_input_kind_resolution": "single_route_kind"
     },
     {
       "id": "event_beats_generic",
@@ -162,7 +166,9 @@
       "input_path": "X:/synthetic.zip",
       "expected_route_id": "deep-analysis",
       "expected_workflow_id": "deep-analysis",
-      "expected_clarification": false
+      "expected_clarification": false,
+      "expected_resolved_input_kind": "triage_zip",
+      "expected_input_kind_resolution": "explicit"
     },
     {
       "id": "triage_zip_missing_path",
@@ -172,7 +178,19 @@
       "expected_clarification": true,
       "expected_missing_inputs": [
         "input_path"
-      ]
+      ],
+      "expected_resolved_input_kind": null,
+      "expected_input_kind_resolution": "unresolved"
+    },
+    {
+      "id": "deep_analysis_auto_zip_path_not_inferred",
+      "user_request": "分析這個 triage zip",
+      "input_path": "X:/synthetic.zip",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": false,
+      "expected_resolved_input_kind": null,
+      "expected_input_kind_resolution": "unresolved"
     },
     {
       "id": "archive_mft",
@@ -183,7 +201,9 @@
       "artifact_type": "ntfs",
       "expected_route_id": "offline-archive-member-investigation",
       "expected_workflow_id": "offline-artifact-investigation",
-      "expected_clarification": false
+      "expected_clarification": false,
+      "expected_resolved_input_kind": "archive_member",
+      "expected_input_kind_resolution": "explicit"
     },
     {
       "id": "offline_file",
@@ -211,7 +231,9 @@
       "expected_clarification": true,
       "expected_missing_inputs": [
         "investigation_target_or_evidence_path"
-      ]
+      ],
+      "expected_resolved_input_kind": null,
+      "expected_input_kind_resolution": "unresolved"
     },
     {
       "id": "not_generic_virustotal",

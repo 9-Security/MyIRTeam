@@ -100,6 +100,8 @@ preflight
 
 自然語言入口必須先交給 `myirteam-core/resolve_investigation_intent`。其中 generic endpoint anomaly 會固定導向目前 `local-forensic` 主機的 `infection-investigation`，不要求證據上傳；這不會授權 `collect_triage_package`。若 resolver 回傳 missing inputs，才針對缺少欄位詢問使用者。
 
+resolver 在 `resolution.resolved_input_kind` 回報輸入類型，並以 `input_kind_resolution` 說明來源：`explicit`（呼叫端有傳 `input_kind`）、`single_route_kind`（命中的路由只宣告一種類型，例如 `live_host` 或 `event`），或 `unresolved`（值為 `null`；例如 `deep-analysis` 可接受資料夾、triage ZIP 或報告）。resolver 不會依路徑副檔名或關鍵字猜測類型。未解析時由 agent 依實際提供的輸入判斷，且仍須執行各輸入類型的閘門，例如 ZIP sidecar 檢查。
+
 ### `infection-investigation`
 
 適用：詢問 live Windows 主機是否中毒、是否有可疑持久化。

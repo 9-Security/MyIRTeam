@@ -194,6 +194,15 @@ and asks for no evidence upload; this does not authorize
 `collect_triage_package`. Ask the user only for the fields the resolver reports
 as missing inputs.
 
+The resolver reports the input kind in `resolution.resolved_input_kind`, with
+`input_kind_resolution` saying where it came from: `explicit` (the caller passed
+`input_kind`), `single_route_kind` (the matched route declares only one kind,
+such as `live_host` or `event`), or `unresolved` (`null`; for example
+`deep-analysis`, which accepts a folder, a triage ZIP, or a report). The resolver
+never guesses a kind from a path suffix or a keyword. When it is unresolved, the
+agent decides the kind from the supplied input and still runs every
+input-specific gate, such as the ZIP sidecar check.
+
 ### `infection-investigation`
 
 Use for: whether a live Windows host is infected or has suspicious persistence.
