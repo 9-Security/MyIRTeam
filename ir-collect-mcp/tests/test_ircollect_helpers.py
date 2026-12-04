@@ -254,6 +254,53 @@ def main() -> None:
             m.Config(exe_path=dummy_exe, expected_sha256="0" * 64)
         )
         assert rejected_integrity["status"] == "FAILED"
+        assert rejected_integrity["code"] == "IRCOLLECT_PIN_MISMATCH"
+        assert rejected_integrity["verified"] is False
+        # a missing pin refuses: an unpinned replacement executable is never run
+        for no_pin in (None, "", "   "):
+            unpinned = m.ircollect_integrity_status(m.Config(exe_path=dummy_exe, expected_sha256=no_pin))
+            assert unpinned["status"] == "FAILED", unpinned
+            assert unpinned["code"] == m.PIN_MISSING_CODE == "IRCOLLECT_PIN_MISSING"
+            assert unpinned["verified"] is False and unpinned["expected_sha256"] is None
+            assert "IRCOLLECT_EXPECTED_SHA256" in unpinned["error"]
+            assert "sha256" not in unpinned, "the pin must not be derived from the file itself"
+        missing_exe = m.ircollect_integrity_status(
+            m.Config(exe_path=root / "absent.exe", expected_sha256=hashlib.sha256(b"x").hexdigest())
+        )
+        assert missing_exe["status"] == "FAILED" and missing_exe["code"] == "IRCOLLECT_EXE_MISSING"
+        assert missing_exe["expected_sha256"] == hashlib.sha256(b"x").hexdigest()
+        # the gate and get_ircollect_info share one pin normalisation, so they always agree
+        x_digest = hashlib.sha256(b"x").hexdigest()
+        for raw_pin in (x_digest.upper(), f"  {x_digest}\t", x_digest):
+            padded = m.Config(exe_path=dummy_exe, expected_sha256=raw_pin)
+            gate = m.ircollect_integrity_status(padded)
+            assert gate["status"] == "SUCCESS" and gate["verified"] is True, (raw_pin, gate)
+            assert gate["expected_sha256"] == x_digest
+            shown = m.ircollect_info_impl(padded)["integrity"]
+            assert shown == {"expected_sha256": x_digest, "match": True}, (raw_pin, shown)
+        for blank_pin in (None, "", "   "):
+            blank = m.Config(exe_path=dummy_exe, expected_sha256=blank_pin)
+            info = m.ircollect_info_impl(blank)
+            assert info["integrity"] == {"expected_sha256": None, "match": None}, (blank_pin, info)
+            assert any(m.PIN_MISSING_CODE in note for note in info["notes"]), info["notes"]
+        wrong = m.Config(exe_path=dummy_exe, expected_sha256="0" * 64)
+        assert m.ircollect_info_impl(wrong)["integrity"]["match"] is False
+        # get_ircollect_info reports an unreadable executable instead of raising
+        integrity_module = sys.modules["ir_collect.integrity"]
+        original_hash = integrity_module.sha256_file
+
+        def unreadable(_path):
+            raise PermissionError("locked by another process")
+
+        integrity_module.sha256_file = unreadable
+        try:
+            unreadable_info = m.ircollect_info_impl(m.Config(exe_path=dummy_exe, expected_sha256=f" {x_digest.upper()} "))
+            unreadable_gate = m.ircollect_integrity_status(m.Config(exe_path=dummy_exe, expected_sha256=x_digest))
+        finally:
+            integrity_module.sha256_file = original_hash
+        assert "could not read IR_Collect.exe" in unreadable_info["error"], unreadable_info
+        assert unreadable_info["integrity"] == {"expected_sha256": x_digest, "match": None}
+        assert unreadable_gate["status"] == "FAILED" and unreadable_gate["code"] == "IRCOLLECT_HASH_FAILED"
 
         assert m.safe_evidence_id("MyCase-01") == "MyCase-01"
         assert m.safe_evidence_id("").startswith("triage_")
@@ -272,7 +319,8 @@ def main() -> None:
 
         # gate 2: enabled but caller did not acknowledge
         on = m.Config(exe_path=dummy_exe, evidence_roots=(root,), work_dir=root / "w",
-                      allow_collection=True, collect_dir=root / "col")
+                      allow_collection=True, collect_dir=root / "col",
+                      expected_sha256=hashlib.sha256(b"x").hexdigest())
         r = m.collect_triage_package_impl(on, "C1", acknowledge_live_response=False)
         assert r.get("requires_acknowledgement") is True
 
@@ -322,6 +370,12 @@ def main() -> None:
         # gate evaluation must return one stable auto-generated evidence ID
         gates = m.collect_triage_package_gates(on, "", acknowledge_live_response=True)
         assert gates["ready"] is True and gates["evidence_id"].startswith("triage_")
+
+        # gate 4: an unpinned engine refuses even after both deployment gates open
+        on_unpinned = m.Config(**{**on.__dict__, "expected_sha256": None})
+        refused = m.collect_triage_package_gates(on_unpinned, "C1", acknowledge_live_response=True)
+        assert refused.get("ready") is not True and "error" in refused
+        assert refused["integrity"]["code"] == "IRCOLLECT_PIN_MISSING"
 
     # analyze_triage_zip: safe extraction accepts benign, rejects Zip-Slip traversal
     with tempfile.TemporaryDirectory() as td:
@@ -388,6 +442,7 @@ def main() -> None:
         dummy_exe.write_bytes(b"fake")
         cfg = m.Config(
             exe_path=dummy_exe,
+            expected_sha256=hashlib.sha256(b"fake").hexdigest(),
             evidence_roots=(root,),
             work_dir=root / "analysis_work",
             max_zip_bytes=1024 * 1024,

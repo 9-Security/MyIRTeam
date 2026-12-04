@@ -95,8 +95,11 @@ from ir_collect.workspace import (  # noqa: F401
     validate_evidence_file,
 )
 from ir_collect.integrity import (  # noqa: F401
+    PIN_MISSING_CODE,
+    EngineIntegrityError,
     ircollect_info_impl,
     ircollect_integrity_status,
+    verified_engine,
 )
 from ir_collect.shaping import (  # noqa: F401
     SHAPERS,
@@ -218,23 +221,33 @@ CONFIG = load_config()
 def run_ircollect(cfg: Config, args: list[str], cwd: Path | None = None,
                   timeout: int | None = None) -> tuple[int, str, str]:
     """Run IR_Collect.exe with args. Returns (exit_code, stdout_text, stderr_text).
-    stdout is unreliable for winexe — callers read the output FILE, not this."""
+    stdout is unreliable for winexe — callers read the output FILE, not this.
+
+    This is the only place the engine is launched, and it verifies the pin itself:
+    the executable is hashed and held by ``verified_engine`` for the whole run, so
+    no caller can run an unpinned or swapped binary. Raises ``EngineIntegrityError``
+    (carrying the structured integrity result) instead of running."""
     cmd = [str(cfg.exe_path), *args]
     eff_timeout = timeout if timeout is not None else cfg.analyze_timeout
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            timeout=eff_timeout,
-            check=False,
-            creationflags=CREATE_NO_WINDOW,
-            cwd=(str(cwd) if cwd else None),
-        )
+        with verified_engine(cfg):
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                timeout=eff_timeout,
+                check=False,
+                creationflags=CREATE_NO_WINDOW,
+                cwd=(str(cwd) if cwd else None),
+            )
     except subprocess.TimeoutExpired:
         return (-1, "", f"IR_Collect timed out after {eff_timeout}s.")
     except OSError as exc:
         return (-1, "", f"failed to launch IR_Collect ({cfg.exe_path}): {exc}")
     return (result.returncode, decode_output(result.stdout), decode_output(result.stderr))
+
+
+def _integrity_refusal(exc: EngineIntegrityError) -> dict[str, Any]:
+    return {"error": exc.integrity["error"], "integrity": exc.integrity}
 
 
 def is_admin() -> bool | None:
@@ -268,7 +281,10 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
             except (OSError, ValueError) as exc:
                 return {"error": f"could not safely copy evidence folder: {exc}"}
         out_path = work / "summary.json"
-        rc, out_txt, err_txt = run_ircollect(cfg, ["-analyze", str(target), str(out_path)])
+        try:
+            rc, out_txt, err_txt = run_ircollect(cfg, ["-analyze", str(target), str(out_path)])
+        except EngineIntegrityError as exc:
+            return _integrity_refusal(exc)
         if not out_path.is_file():
             return {
                 "error": "IR_Collect produced no summary JSON (analysis failed).",
@@ -328,7 +344,10 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
         except (zipfile.BadZipFile, ValueError, OSError) as exc:
             return {"error": f"could not extract ZIP: {exc}"}
         out_path = work / "summary.json"
-        rc, out_txt, err_txt = run_ircollect(cfg, ["-analyze", str(extract_dir), str(out_path)])
+        try:
+            rc, out_txt, err_txt = run_ircollect(cfg, ["-analyze", str(extract_dir), str(out_path)])
+        except EngineIntegrityError as exc:
+            return _integrity_refusal(exc)
         if not out_path.is_file():
             return {"error": "IR_Collect produced no summary JSON (analysis failed).",
                     "exit_code": rc, "stdout": out_txt[:2000], "stderr": err_txt[:2000]}
@@ -382,7 +401,10 @@ def _run_multi_folder(cfg: Config, folder_paths: list[str], work_on_copy: bool,
         args = build_args(out_path, targets)
         if isinstance(args, dict):  # build_args may reject with an error dict
             return args
-        rc, out_txt, err_txt = run_ircollect(cfg, args)
+        try:
+            rc, out_txt, err_txt = run_ircollect(cfg, args)
+        except EngineIntegrityError as exc:
+            return _integrity_refusal(exc)
         if not out_path.is_file():
             return {"error": "IR_Collect produced no output JSON.", "exit_code": rc,
                     "stdout": out_txt[:2000], "stderr": err_txt[:2000]}
@@ -533,7 +555,10 @@ def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
         return {"error": f"could not create collection dir {out_dir}: {exc}"}
 
     # IR_Collect -c writes <evidence_id>.zip into the current directory, so run it with cwd=out_dir.
-    rc, out_txt, err_txt = run_ircollect(cfg, ["-c", eid], cwd=out_dir, timeout=cfg.collect_timeout)
+    try:
+        rc, out_txt, err_txt = run_ircollect(cfg, ["-c", eid], cwd=out_dir, timeout=cfg.collect_timeout)
+    except EngineIntegrityError as exc:
+        return _integrity_refusal(exc)
     zip_path = out_dir / (eid + ".zip")
     if not zip_path.is_file():
         return {"error": "collection produced no ZIP (it may have failed, lacked privileges, or been blocked "

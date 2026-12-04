@@ -64,6 +64,35 @@ Changes to the standalone ledger package are listed in
   default to `response_format="evidence_v1"`, and legacy output is off unless
   `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`.
 
+### Security
+
+- `ir-collect` now refuses to run `IR_Collect.exe` when no SHA-256 pin is
+  configured. Before, a custom `IRCOLLECT_EXE` without
+  `IRCOLLECT_EXPECTED_SHA256` passed the integrity check unverified and ran.
+  Every engine-backed tool (`analyze_artifact_folder`, `analyze_triage_zip`,
+  `correlate_hosts`, `expand_investigation_graph`, and the gated
+  `collect_triage_package`) now fails closed with `integrity.code:
+  IRCOLLECT_PIN_MISSING` and an error naming `IRCOLLECT_EXPECTED_SHA256`. The
+  refusal does not include the file's hash and tells the operator to take the
+  pin from the manifest or vendor release; this is guidance, not a control,
+  since `get_ircollect_info` still reports the hash. The default executable path keeps its
+  built-in pin, so deployments using it are unaffected. The other integrity
+  failures also carry a code (`IRCOLLECT_EXE_MISSING`, `IRCOLLECT_HASH_FAILED`,
+  `IRCOLLECT_PIN_MISMATCH`). `get_ircollect_info` stays informational: it still
+  reports the executable's SHA-256 and notes that engine operations refuse until
+  a pin is set, and it normalises the pin the same way as the execution check,
+  so the two always agree on whether it is set and matches.
+- `run_ircollect`, the only function that launches `IR_Collect.exe`, now verifies
+  the pin itself and raises `EngineIntegrityError` instead of running, so a caller
+  cannot skip the check. It hashes the executable through a handle held until the
+  process exits; on Windows the handle denies writers and deleters, closing the
+  window in which the binary could be swapped between the check and the launch
+  (previously minutes long, since evidence copy and ZIP extraction ran in
+  between). The early per-tool check remains, so refusal still happens before any
+  work. On non-Windows hosts a small race window remains.
+- `get_ircollect_info` reports an unreadable executable in `error` instead of
+  raising.
+
 ## 1.5.0 — 2026-12-04
 
 Everything since the initial import (1.2.0). Versions 1.3.0 and 1.4.0 were
