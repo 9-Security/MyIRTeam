@@ -17,9 +17,11 @@ updates:
     ignore:
       # The servers are pinned to the stable MCP Python SDK v1 line and
       # tests/static_validate.py enforces it. Moving to a new major version is
-      # a planned migration, not an automatic update.
+      # a planned migration, not an automatic update. Ignore by version range:
+      # with a ranged requirement (mcp>=1.27,<2) Dependabot widens the upper
+      # bound, which the semver-major update type did not catch (PR #24).
       - dependency-name: "mcp"
-        update-types: ["version-update:semver-major"]
+        versions: [">=2"]
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions
