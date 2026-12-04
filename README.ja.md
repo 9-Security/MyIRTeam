@@ -14,8 +14,10 @@ Codex、Cursor、AGY、独自エージェントのいずれでも同じコア機
 この形式に対応するエージェントの入口であり、[`.agents/`](.agents/) は任意の AGY アダプターで
 あってコア依存ではありません。
 
-> この README 以外の運用ドキュメント（BOOTSTRAP、AI_AGENT_GUIDE、PORTABLE、デプロイ
-> チェックリスト、USB 収集マニュアル）は現在、繁体字中国語で書かれています。
+> 他のドキュメントの言語：`BOOTSTRAP.md`、`CLAUDE.md`、`SECURITY.md`、
+> `ir-collect-mcp/README.md` は英語です。`AGENTS.md`、`AI_AGENT_GUIDE.md`、`PORTABLE.md`、
+> `DEPLOYMENT_CHECKLIST.md`、`usb-collect/` のマニュアル、`ir-collect-mcp/DESIGN.md`、
+> `mcp-server/` と `artifact-forensic-mcp/` の README は現在、繁体字中国語です。
 
 ## エージェント非依存のコア
 
