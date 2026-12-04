@@ -268,10 +268,23 @@ def main() -> None:
             m.Config(exe_path=root / "absent.exe", expected_sha256=hashlib.sha256(b"x").hexdigest())
         )
         assert missing_exe["status"] == "FAILED" and missing_exe["code"] == "IRCOLLECT_EXE_MISSING"
-        pinned_upper = m.ircollect_integrity_status(
-            m.Config(exe_path=dummy_exe, expected_sha256=hashlib.sha256(b"x").hexdigest().upper())
-        )
-        assert pinned_upper["status"] == "SUCCESS" and pinned_upper["verified"] is True
+        assert missing_exe["expected_sha256"] == hashlib.sha256(b"x").hexdigest()
+        # the gate and get_ircollect_info share one pin normalisation, so they always agree
+        x_digest = hashlib.sha256(b"x").hexdigest()
+        for raw_pin in (x_digest.upper(), f"  {x_digest}\t", x_digest):
+            padded = m.Config(exe_path=dummy_exe, expected_sha256=raw_pin)
+            gate = m.ircollect_integrity_status(padded)
+            assert gate["status"] == "SUCCESS" and gate["verified"] is True, (raw_pin, gate)
+            assert gate["expected_sha256"] == x_digest
+            shown = m.ircollect_info_impl(padded)["integrity"]
+            assert shown == {"expected_sha256": x_digest, "match": True}, (raw_pin, shown)
+        for blank_pin in (None, "", "   "):
+            blank = m.Config(exe_path=dummy_exe, expected_sha256=blank_pin)
+            info = m.ircollect_info_impl(blank)
+            assert info["integrity"] == {"expected_sha256": None, "match": None}, (blank_pin, info)
+            assert any(m.PIN_MISSING_CODE in note for note in info["notes"]), info["notes"]
+        wrong = m.Config(exe_path=dummy_exe, expected_sha256="0" * 64)
+        assert m.ircollect_info_impl(wrong)["integrity"]["match"] is False
 
         assert m.safe_evidence_id("MyCase-01") == "MyCase-01"
         assert m.safe_evidence_id("").startswith("triage_")

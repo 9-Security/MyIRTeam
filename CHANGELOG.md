@@ -72,14 +72,16 @@ Changes to the standalone ledger package are listed in
   Every engine-backed tool (`analyze_artifact_folder`, `analyze_triage_zip`,
   `correlate_hosts`, `expand_investigation_graph`, and the gated
   `collect_triage_package`) now fails closed with `integrity.code:
-  IRCOLLECT_PIN_MISSING` and an error naming `IRCOLLECT_EXPECTED_SHA256`; the
-  observed hash is not echoed, so the pin comes from the manifest or vendor
-  release rather than from the file. The default executable path keeps its
+  IRCOLLECT_PIN_MISSING` and an error naming `IRCOLLECT_EXPECTED_SHA256`. The
+  refusal does not include the file's hash and tells the operator to take the
+  pin from the manifest or vendor release; this is guidance, not a control,
+  since `get_ircollect_info` still reports the hash. The default executable path keeps its
   built-in pin, so deployments using it are unaffected. The other integrity
   failures also carry a code (`IRCOLLECT_EXE_MISSING`, `IRCOLLECT_HASH_FAILED`,
   `IRCOLLECT_PIN_MISMATCH`). `get_ircollect_info` stays informational: it still
   reports the executable's SHA-256 and notes that engine operations refuse until
-  a pin is set.
+  a pin is set, and it normalises the pin the same way as the execution check,
+  so the two always agree on whether it is set and matches.
 
 ## 1.5.0 — 2026-12-04
 

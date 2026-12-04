@@ -281,10 +281,15 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
         # --- a missing pin refuses with a structured code; get_ircollect_info stays informational
         unpinned = m.Config(exe_path=exe.resolve(), evidence_roots=cfg.evidence_roots, work_dir=work_dir)
         m.CONFIG = unpinned
-        refused = m.analyze_artifact_folder(str(host_a))
-        assert refused["status"] == "FAILED", refused
-        assert refused["data"]["integrity"]["code"] == "IRCOLLECT_PIN_MISSING", refused["data"]
-        assert "IRCOLLECT_EXPECTED_SHA256" in refused["data"]["error"]
+        for refused in (
+            m.analyze_artifact_folder(str(host_a)),
+            m.analyze_triage_zip(str(triage_zip)),
+            m.correlate_hosts([str(host_a), str(host_b)]),
+            m.expand_investigation_graph("Hash", "abc", 1, [str(host_a)]),
+        ):
+            assert refused["status"] == "FAILED", refused
+            assert refused["data"]["integrity"]["code"] == "IRCOLLECT_PIN_MISSING", refused["data"]
+            assert "IRCOLLECT_EXPECTED_SHA256" in refused["data"]["error"]
         unpinned_info = assert_envelope(m.get_ircollect_info(), "get_ircollect_info", "project_contract", "SUCCESS")
         assert unpinned_info["data"]["integrity"] == {"expected_sha256": None, "match": None}
         assert unpinned_info["data"]["exe"]["sha256"] == hashlib.sha256(b"engine").hexdigest()

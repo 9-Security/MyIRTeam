@@ -15,6 +15,15 @@ HASH_FAILED_CODE = "IRCOLLECT_HASH_FAILED"
 PIN_MISMATCH_CODE = "IRCOLLECT_PIN_MISMATCH"
 
 
+def normalized_pin(cfg: Config) -> str | None:
+    """The configured SHA-256 pin, lower-cased and stripped; None when absent or blank.
+
+    Both the execution gate and the informational tool use this, so they always
+    agree on whether a pin is set and whether it matches.
+    """
+    return (cfg.expected_sha256 or "").strip().lower() or None
+
+
 def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
     """Verify the analysis executable immediately before an engine operation.
 
@@ -29,10 +38,11 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
             "status": "FAILED",
             "code": EXE_MISSING_CODE,
             "error": f"IR_Collect.exe not found at {cfg.exe_path}. Set IRCOLLECT_EXE.",
+            "expected_sha256": normalized_pin(cfg),
             "verified": False,
         }
-    expected = (cfg.expected_sha256 or "").strip().lower()
-    if not expected:
+    expected = normalized_pin(cfg)
+    if expected is None:
         # The observed digest is deliberately not returned here: the pin must come
         # from a verified source (the external tool manifest), not from the file.
         return {
@@ -105,10 +115,11 @@ def ircollect_info_impl(cfg: Config) -> dict[str, Any]:
         "sha256": digest,
         "file_version": pe_file_version(exe),
     })
-    if cfg.expected_sha256:
+    expected = normalized_pin(cfg)
+    if expected is not None:
         info["integrity"] = {
-            "expected_sha256": cfg.expected_sha256,
-            "match": digest == cfg.expected_sha256,
+            "expected_sha256": expected,
+            "match": digest.lower() == expected,
         }
     else:
         info["integrity"] = {"expected_sha256": None, "match": None}
