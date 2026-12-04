@@ -103,11 +103,61 @@ def test_analysis_is_reachable_only_through_the_gates() -> None:
     assert reachable_from(states, workflow["initial_state"]) == set(states)
 
 
+def test_unparsed_layouts_route_to_artifact_forensic() -> None:
+    states = load_states("deep-analysis")
+    router = "input-layout-decision"
+    # A failed engine or ZIP extraction still reaches routing: input_layout comes with the error.
+    assert set(states["offline-analysis"]["transitions"].values()) == {router}
+    decision = states[router]
+    assert decision["kind"] == "agent_reasoning"
+    assert decision["transitions"] == {
+        "engine_zip": "archive-enrichment-decision",
+        "raw_layout_zip": "archive-inventory",
+        "raw_layout_folder": "raw-folder-preflight",
+        "all_inputs_routed": "optional-correlation",
+        "nothing_analyzable": "stopped",
+    }
+    for marker in (
+        "one at a time",
+        "unrecognized or undetermined",
+        "fact_count 0",
+        "failed",
+        "mixed",
+        "unmarked_subtrees",
+        "UAC",
+        "never as evidence",
+    ):
+        assert marker in decision["description"], marker
+
+    # The folder branch uses only artifact-forensic and inventories recursively.
+    folder_states = [s for s in states if s.startswith("raw-folder-")]
+    for state_id in folder_states:
+        tools = states[state_id].get("tools") or [states[state_id].get("tool")]
+        assert all(t is None or t.startswith("artifact-forensic/") for t in tools), state_id
+    inventory = states["raw-folder-inventory"]
+    assert inventory["tool"] == "artifact-forensic/inventory_evidence_path"
+    assert inventory["arguments"]["recursive"] is True
+    assert inventory["arguments"]["max_files"] == 5000
+
+    # Each per-item loop is bounded and hands back to the router for the next input.
+    for state_id in ("raw-folder-artifact-decision", "archive-member-decision"):
+        description = states[state_id]["description"]
+        assert "at most 12" in description and "never the same" in description, state_id
+        assert router in states[state_id]["transitions"].values(), state_id
+    # No branch skips the remaining inputs: only the router leaves for correlation or the report.
+    branch_states = folder_states + [s for s in states if s.startswith("archive-")]
+    for state_id in branch_states:
+        targets = set(states[state_id]["transitions"].values())
+        assert not targets & {"optional-correlation", "causal-analysis", "stopped"}, (state_id, targets)
+        assert router in reachable_from(states, state_id), state_id
+    assert "causal-analysis" in reachable_from(states, router)
+
 def main() -> None:
     test_engine_preflight_is_gated_on_a_matching_pin()
     test_zip_sidecar_path_fails_closed()
     test_analysis_is_reachable_only_through_the_gates()
-    print("workflow gate tests passed (3 cases).")
+    test_unparsed_layouts_route_to_artifact_forensic()
+    print("workflow gate tests passed (4 cases).")
 
 
 if __name__ == "__main__":

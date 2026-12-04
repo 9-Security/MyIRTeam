@@ -231,6 +231,28 @@ def main() -> None:
         assert inventory["truncated"] is True
         assert inventory["status"] == "DEGRADED"
         assert all(row["sha256"] for row in inventory["files"])
+        # Candidate counts cover every discovered file, and artifact candidates are
+        # listed first, so truncating the file list cannot hide an artifact type.
+        assert inventory["artifact_candidate_counts"] == {"evtx": 1, "prefetch": 1}, inventory
+        assert inventory["artifact_coverage"]["amcache"]["collection_status"] == "NOT_OBSERVED"
+        assert sorted(row["relative_path"] for row in inventory["files"]) == [
+            "Security.evtx",
+            "TESTAPP.EXE-12345678.pf",
+        ], inventory["files"]
+        # Entries that were never examined leave absence undetermined.
+        incomplete = sys.modules["artifact_forensic.inventory"]._folder_artifact_coverage({"evtx": 1}, True)
+        assert incomplete["evtx"]["collection_status"] == "PRESENT"
+        assert incomplete["amcache"]["collection_status"] == "NOT_DETERMINED"
+
+        full_inventory = m.inventory_evidence_path_impl(cfg, str(evidence), True, True, 1000)
+        assert full_inventory["truncated"] is False
+        assert full_inventory["artifact_candidate_counts"] == {"evtx": 1, "prefetch": 1}, full_inventory
+        assert full_inventory["artifact_coverage"]["evtx"]["collection_status"] == "PRESENT"
+        assert full_inventory["artifact_coverage"]["prefetch"]["candidate_count"] == 1
+        assert full_inventory["artifact_coverage"]["amcache"]["collection_status"] == "NOT_OBSERVED"
+        by_name = {row["relative_path"]: row for row in full_inventory["files"]}
+        assert by_name["Security.evtx"]["candidate_artifact_types"] == ["evtx"]
+        assert by_name["notes.txt"]["candidate_artifact_types"] == []
 
         archive_inventory = m.inventory_archive_members_impl(cfg, str(archive), 100, True)
         assert archive_inventory["status"] == "SUCCESS"

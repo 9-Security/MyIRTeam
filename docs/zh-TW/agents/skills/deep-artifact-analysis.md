@@ -7,7 +7,7 @@ description: 對已採集的 artifact 資料夾以 ir-collect MCP 做離線深�
 
 [English](../../../../.agents/skills/deep-artifact-analysis.md) | 繁體中文
 
-此技能用於「已採集好的 artifact 資料夾」（KAPE／triage 輸出、解壓後的 IR_Collect case、或收集器 CSV 目錄），不是 live 主機蒐證。全程唯讀，不碰 live 主機。
+此技能用於「已採集好的 artifact 資料夾」或 triage ZIP（解壓後的 IR_Collect case、UAC 收集結果，或 KAPE、Velociraptor 等其他收集工具的封包），不是 live 主機蒐證。引擎只從 IR_Collect 輸出與 UAC 收集結果建立 facts；其他封包請以 `artifact-forensic` 分析原始證物。全程唯讀，不碰 live 主機。
 
 ## 前置條件
 
@@ -25,7 +25,7 @@ description: 對已採集的 artifact 資料夾以 ir-collect MCP 做離線深�
 - `correlate_hosts`
 - `expand_investigation_graph`
 
-ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `artifact-forensic` MCP：
+ZIP sidecar、member 盤點、必要的定向 raw-artifact 補證，以及引擎無法解析的封包之原始證物，可調用 `artifact-forensic` MCP：
 
 - `get_artifact_forensic_info`
 - `inventory_evidence_path`
@@ -36,6 +36,11 @@ ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `arti
 - `inspect_archive_member_binary`
 - `analyze_archive_member_with_capa`
 - `scan_archive_member_with_yara`
+- `parse_windows_artifact_with_eztools`
+- `analyze_evtx_with_hayabusa`
+- `inspect_binary_file`
+- `analyze_file_with_capa`
+- `scan_file_with_yara`
 
 不得使用 Shell、臨時腳本，也不得用 `local-forensic` 或 IR_Collect CLI 繞過 `ir-collect`。
 
@@ -47,10 +52,11 @@ ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `arti
 4. sidecar 存在時，以 `verify_sha256_manifest` 驗證 ZIP。只有 ZIP 本身一筆乾淨的 `MATCH` 才繼續；出現 `MISMATCH`、`MISSING`、`INVALID`、`SKIPPED`、無效行、截斷或無法確認 ZIP 目標時立即停止。
 5. 對每個主機資料夾呼叫 `analyze_artifact_folder`（預設 `work_on_copy=true`）；ZIP 呼叫 `analyze_triage_zip`。保留 `guided_hunt.rule_matches`、`fact_source_counts`、`provenance`（`tool_version`／`evidence_digest`）。
 6. ZIP 的 bounded 回應留下實質 raw-artifact 覆蓋缺口時，才用 `inventory_archive_members` 取得明確 coverage 並找精確 member；結構化 artifact 用 `parse_archive_member_with_eztools`，Registry companion 只限同目錄 hive `.LOG1/.LOG2`，EVTX／程式檔補證則使用對應 ZIP-member Hayabusa／binary inspection／capa／YARA 工具。不得把 member 送進 standalone 工具或用 Shell 解壓。
-7. 有兩台以上主機時，呼叫 `correlate_hosts` 找跨主機共享實體（Hash／User／Path／IP／AppId）。
-8. 出現值得追的種子實體（例如可疑檔案 Hash）時，用 `expand_investigation_graph` 展開多跳關係。
-9. 若已有既存的 IR_Collect JSON 報告，用 `ingest_analysis_report` 納入，不重跑引擎。
-10. 同一份分析已在目前對話取得時不得重複執行。
+7. 依各輸入的 `input_layout`（錯誤結果也會附帶）逐一分流，全部輸入處理完才進行步驟 8。`input_layout.kind` 為 `unrecognized` 或 `undetermined`、`fact_count` 為 0，或引擎、ZIP 解壓失敗時，代表引擎無法解析這份封包：記錄引擎 facts、Guided Hunt 與關聯都不涵蓋它，改為分析原始證物。ZIP 依步驟 6 使用 `inventory_archive_members`；資料夾先呼叫 `get_artifact_forensic_info`，以 `inventory_evidence_path`（`recursive=true`）盤點，再逐一選精確檔案用 `parse_windows_artifact_with_eztools` 解析，規則線索有意義時對 EVTX 再用 `analyze_evtx_with_hayabusa`，可疑執行檔則用 `inspect_binary_file`／`analyze_file_with_capa`／`scan_file_with_yara`。涵蓋與問題相關的證物類型，每個輸入最多 12 項、不重複同一項，其餘列為證據缺口。`mixed` 時保留引擎結果，只對其 `unmarked_subtrees` 這樣分析；沒有 fact 的 `uac` 收集結果記錄為限制，因為這些解析工具是給 Windows 用的。
+8. 有兩台以上主機時，呼叫 `correlate_hosts` 找跨主機共享實體（Hash／User／Path／IP／AppId）。
+9. 出現值得追的種子實體（例如可疑檔案 Hash）時，用 `expand_investigation_graph` 展開多跳關係。
+10. 若已有既存的 IR_Collect JSON 報告，用 `ingest_analysis_report` 納入，不重跑引擎。
+11. 同一份分析已在目前對話取得時不得重複執行。
 
 ## 關聯注意事項
 
@@ -66,6 +72,7 @@ ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `arti
 - `cross_host_correlation`（若適用）
 - `investigation_graph`（若適用）
 - `analysis_provenance`（`tool_name`／`tool_version`／`evidence_digest`／是否對複本分析）
+- `input_layout_routing`（每個輸入的 `input_layout.kind`、引擎 facts 是否涵蓋，以及改為分析的原始證物）
 - `evidence_gaps`
 
 完成狀態：`DEEP_ANALYSIS_COMPLETE` 或 `DEEP_ANALYSIS_DEGRADED`。此階段不輸出主機整體判定；判定由 `strict-study` 完成。

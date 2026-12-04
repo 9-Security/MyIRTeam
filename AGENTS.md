@@ -81,10 +81,12 @@ Available workflow IDs (the AGY adapter also provides slash aliases):
 - `/file-investigation <path>`: targeted investigation of an explicit suspicious
   file.
 - `/deep-analysis <folder-or-zip>`: offline deep analysis with `ir-collect` of an
-  already-collected artifact folder or triage ZIP (KAPE/triage output, an
-  extracted IR_Collect case, a collector CSV directory). When a ZIP has a
-  substantive raw-artifact coverage gap, `artifact-forensic` inventories it and
-  parses the exact member (read-only, never touching the live host).
+  already-collected artifact folder or triage ZIP (an extracted IR_Collect case
+  or a UAC collection). When a ZIP has a substantive raw-artifact coverage gap,
+  `artifact-forensic` inventories it and parses the exact member. A package from
+  another collector, such as KAPE or Velociraptor, gets no engine facts: its
+  `input_layout` routes its raw artifacts to `artifact-forensic` instead
+  (read-only, never touching the live host).
 - `/offline-artifact-investigation <path> <type>`: inventory and parse a single
   allowlisted standalone artifact with `artifact-forensic`. If the source is in a
   ZIP, give the ZIP path, the exact member path, and the type instead; the

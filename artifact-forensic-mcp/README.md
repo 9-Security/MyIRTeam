@@ -13,7 +13,7 @@ analysis, and never updates rules or parser maps.
 ## Tools
 
 - `get_artifact_forensic_info`: checks executable versions, SHA-256 hashes, the rule packaging, and the safety limits.
-- `inventory_evidence_path`: inventories an allowlisted file / folder within a file-count and hashed-byte budget.
+- `inventory_evidence_path`: inventories an allowlisted file / folder within a file-count and hashed-byte budget, and tags each file with name-based candidate artifact types. Per-type `PRESENT` / `NOT_OBSERVED` / `NOT_DETERMINED` coverage counts every discovered file, and the bounded list puts artifact candidates first, then executables.
 - `inventory_archive_members`: inventories the members of an allowlisted ZIP without extracting content: size, CRC, compression ratio, candidate artifact type, and the counts of `PRESENT` / `NOT_OBSERVED`, parseable, and blocked members.
 - `verify_sha256_manifest`: verifies a `.sha256` sidecar or a sha256sum manifest; every target must stay inside the evidence roots.
 - `inspect_binary_file`: without executing the file, returns the format, MD5 / SHA-1 / SHA-256, entropy, PE header / sections / overlay, and bounded ASCII / UTF-16 strings.

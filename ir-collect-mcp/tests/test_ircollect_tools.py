@@ -167,6 +167,9 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
         assert data["copy_summary"]["copied_file_count"] == 1, data["copy_summary"]
         analyzed = Path(engine.calls[-1][1])
         assert analyzed != host_a.resolve() and work_dir.resolve() in analyzed.resolve().parents
+        # A folder of arbitrary CSVs carries no IR_Collect or UAC marker.
+        assert data["input_layout"]["kind"] == "unrecognized", data["input_layout"]
+        assert data["input_layout"]["scanned_file_count"] == 1
 
         # work_on_copy=False analyzes the source in place and says so
         direct = m.analyze_artifact_folder(str(host_a), work_on_copy=False)
@@ -180,6 +183,7 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
         assert provenance["source_zip_sha256_before"] == hashlib.sha256(triage_zip.read_bytes()).hexdigest()
         assert zipped["data"]["archive_extraction"]["extracted_bytes"] == len("name\nx.exe\n")
         assert "changed during offline analysis" not in json.dumps(zipped["data"].get("load_warnings", []))
+        assert zipped["data"]["input_layout"]["kind"] == "unrecognized"
 
         # --- correlate_hosts / expand_investigation_graph
         correlated = assert_envelope(
@@ -219,7 +223,10 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
             assert "error" in envelope["data"]
         bad_zip = evidence / "broken.zip"
         bad_zip.write_bytes(b"not a zip")
-        assert "could not extract ZIP" in m.analyze_triage_zip(str(bad_zip))["data"]["error"]
+        broken = m.analyze_triage_zip(str(bad_zip))["data"]
+        assert "could not extract ZIP" in broken["error"]
+        # Routing metadata survives the failure: a ZIP that cannot be read is undetermined.
+        assert broken["input_layout"]["kind"] == "undetermined", broken
         bad_zip.unlink()
         assert len(engine.calls) == runs, "refused requests must not run IR_Collect"
 
@@ -232,6 +239,9 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
                 m.correlate_hosts([str(host_a), str(host_b)]),
             ):
                 assert envelope["status"] == "FAILED" and expected in envelope["data"]["error"], envelope["data"]
+            for envelope in (m.analyze_artifact_folder(str(host_a)), m.analyze_triage_zip(str(triage_zip))):
+                # An engine failure still carries input_layout so the workflow can route raw artifacts.
+                assert envelope["data"]["input_layout"]["kind"] == "unrecognized", envelope["data"]
             no_output = m.analyze_artifact_folder(str(host_a))
             if mode == "no_output":
                 assert no_output["data"]["exit_code"] == 3 and no_output["data"]["stderr"] == "stderr text"

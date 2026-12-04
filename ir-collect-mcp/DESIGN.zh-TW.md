@@ -127,9 +127,10 @@ def get_ircollect_info() -> dict[str, Any]:
 @mcp.tool()
 def analyze_artifact_folder(folder_path: str, work_on_copy: bool = True) -> dict[str, Any]:
     """Run IR_Collect offline analysis on an already-collected artifact folder
-    (a KAPE/triage output, an unzipped IR_Collect case, or a folder of collector
-    CSVs) and return validated facts plus ATT&CK-mapped Guided Hunt leads. Never
-    touches a live host. Guided Hunt matches are investigative LEADS, not verdicts."""
+    (an unzipped IR_Collect case or a UAC collection) and return validated facts
+    plus ATT&CK-mapped Guided Hunt leads, with input_layout classified from file
+    names. Never touches a live host. Guided Hunt matches are investigative LEADS,
+    not verdicts."""
 ```
 
 **CLI 對應**:`9SEC_EvidW.exe -analyze <work_folder> <work_dir>\summary.json` → 讀 `summary.json`。

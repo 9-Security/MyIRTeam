@@ -13,6 +13,41 @@ Changes to the standalone ledger package are listed in
 
 ### Added
 
+- `deep-analysis` now routes packages that the IR_Collect engine cannot parse
+  to `artifact-forensic`. The engine builds facts only from IR_Collect output and
+  UAC collections, so a KAPE, Velociraptor, or CyLR collection used to come back
+  empty or sparse, which could read as "nothing found".
+  - `analyze_artifact_folder` and `analyze_triage_zip` return `input_layout`,
+    classified from file names only before the engine runs (a ZIP from its
+    member names, before extraction): `ir_collect`, `uac`, `mixed` (with the
+    `unmarked_subtrees` that carry no marker), `unrecognized`, or
+    `undetermined` (scan truncated or failed). Error results carry it too, so
+    an engine failure or a ZIP over the extraction limits can still be routed.
+    The walk does not follow links and stops after 100,000 files.
+  - A new `input-layout-decision` state routes the inputs one at a time, and
+    every branch returns to it, so a KAPE folder next to an IR_Collect case no
+    longer ends the run before the other inputs and correlation. It sends
+    `unrecognized`, `undetermined`, and `mixed` input, results without facts,
+    and engine or extraction failures to raw-artifact analysis, and records
+    that engine facts, Guided Hunt, and correlation do not cover it. A ZIP uses
+    the existing archive-member path; a folder uses a new path:
+    `get_artifact_forensic_info`, a recursive `inventory_evidence_path`, then one
+    file at a time through `parse_windows_artifact_with_eztools`,
+    `analyze_evtx_with_hayabusa`, or the binary tools. A UAC collection without
+    facts is recorded as a limitation, since these parsers are for Windows.
+  - Both the ZIP-member and folder paths now loop over one item at a time, up to
+    12 items per input, never the same item twice, and report the rest as a gap.
+    Before, the ZIP path parsed at most one member.
+  - `inventory_evidence_path` tags each file with name-based
+    `candidate_artifact_types` and returns `artifact_candidate_counts` and
+    per-type `artifact_coverage`, counted over every discovered file. The
+    bounded file list puts artifact candidates first, then executables, so a
+    large collection does not push its EVTX, Prefetch, or hives out of the
+    list. When entries were skipped (unreadable, links, outside the evidence
+    roots), an absent type is `NOT_DETERMINED` instead of `NOT_OBSERVED`.
+  - `e2e_sample_case.py` checks the real engine: a KAPE-style folder comes back
+    `unrecognized` with no facts, and IR_Collect output comes back `ir_collect`.
+
 - `resolve_investigation_intent` now reports `resolution.resolved_input_kind`
   and `resolution.input_kind_resolution` (`explicit`, `single_route_kind`, or
   `unresolved`). With `input_kind=auto`, the kind is filled in only when the

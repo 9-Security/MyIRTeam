@@ -137,15 +137,16 @@ resolver 在 `resolution.resolved_input_kind` 回報輸入類型，並以 `input
 
 ### `deep-analysis`
 
-適用：已有 KAPE／triage 輸出、解壓後的 IR_Collect case、collector CSV 資料夾或 triage ZIP。
+適用：解壓後的 IR_Collect case、UAC 收集結果、triage ZIP，或 KAPE、Velociraptor 等其他收集工具的封包。引擎只從 IR_Collect 輸出與 UAC 收集結果建立 facts；其他封包由步驟 5 改送 `artifact-forensic`。
 
 1. `get_ircollect_info` 確認 exe、版本、SHA-256、schema 與 evidence roots。只有引擎存在、已設定可信 SHA-256 pin 且相符時才算通過驗證。引擎缺失或未通過驗證時，若輸入全部是既有的 IR_Collect JSON 報告（`summary_v3`、`correlation_v1`、`graph_v1`），仍可只用 `ingest_analysis_report` 分析（不執行引擎），並把引擎狀態列為限制；資料夾、ZIP、`correlate_hosts` 與 `expand_investigation_graph` 需要已驗證的引擎，否則停止並回報阻礙。
 2. ZIP 先以 `get_artifact_forensic_info` 記錄 artifact-forensic 的版本、完整性、roots 與 limits，再以 `inventory_evidence_path`（`recursive=false`）盤點 ZIP 的父目錄，找相鄰的 `<zip>.sha256`（檔名比對不分大小寫）；存在時以 `verify_sha256_manifest` 驗證。盤點不完整或 ZIP 沒有一筆乾淨的 `MATCH` 時立即停止，不得分析未通過驗證的 ZIP。有多個 ZIP 時，全部檢查完才開始分析。
 3. 資料夾用 `analyze_artifact_folder`；ZIP 用 `analyze_triage_zip`；既有 JSON 用 `ingest_analysis_report`。
 4. ZIP 的 bounded 回應無法確認 raw artifact 覆蓋或需要定向驗證時，用 `inventory_archive_members` 取得各類 `PRESENT`／`NOT_OBSERVED`、可解析與阻擋數量，再找精確 member。結構化 artifact 用 `parse_archive_member_with_eztools`；EVTX 規則補證用 `analyze_evtx_archive_member_with_hayabusa`；程式檔依需要用 `inspect_archive_member_binary`、`analyze_archive_member_with_capa` 與 `scan_archive_member_with_yara`。不得把 ZIP member 送入 standalone 工具，也不得用 Shell 解壓替代。
-5. 兩台以上主機時用 `correlate_hosts`；有明確種子實體時用 `expand_investigation_graph`。
-6. 將 facts、Guided Hunt leads、共享實體及圖關係交給主 AI agent 做因果與反證覆核。
-7. 保留 `tool_version`、`evidence_digest`、ZIP／member digest、是否分析複本及所有降級資訊。
+5. 依每個資料夾或 ZIP 結果的 `input_layout`（錯誤結果也會附帶）逐一分流各輸入，全部輸入處理完才進行步驟 6。`kind` 為 `unrecognized` 或 `undetermined`、`fact_count` 為 0，或引擎、ZIP 解壓失敗時，代表引擎無法解析這份封包：說明引擎 facts、Guided Hunt 與關聯都不涵蓋它，不得把空結果解讀為沒有活動，改為分析原始證物。ZIP 依步驟 4；資料夾先 `get_artifact_forensic_info`，再以遞迴的 `inventory_evidence_path` 盤點，逐一用 `parse_windows_artifact_with_eztools`、`analyze_evtx_with_hayabusa`，或 `inspect_binary_file`、`analyze_file_with_capa` 與 `scan_file_with_yara` 分析精確檔案。每個輸入最多 12 項，其餘列為缺口。`mixed` 時保留引擎結果，並對其 `unmarked_subtrees` 這樣做；沒有 fact 的 `uac` 收集結果記錄為限制，因為這些解析工具是給 Windows 用的。
+6. 兩台以上主機時用 `correlate_hosts`；有明確種子實體時用 `expand_investigation_graph`。
+7. 將 facts、Guided Hunt leads、共享實體及圖關係交給主 AI agent 做因果與反證覆核。
+8. 保留 `tool_version`、`evidence_digest`、ZIP／member digest、是否分析複本及所有降級資訊。
 
 此工作流不得以 live collection 代替缺少的 artifact 路徑。
 

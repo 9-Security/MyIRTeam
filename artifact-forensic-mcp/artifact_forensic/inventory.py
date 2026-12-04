@@ -30,6 +30,21 @@ from artifact_forensic.paths import (
 )
 
 
+def _folder_artifact_coverage(candidate_counts: dict[str, int], incomplete: bool) -> dict[str, Any]:
+    """Per-type PRESENT/NOT_OBSERVED from the names of every discovered file. When
+    some entries could not be examined (unreadable, links, outside the evidence
+    roots), absence cannot be established, so an absent type is NOT_DETERMINED."""
+    absent = "NOT_DETERMINED" if incomplete else "NOT_OBSERVED"
+    return {
+        artifact_type: {
+            "collection_status": "PRESENT" if candidate_counts.get(artifact_type, 0) else absent,
+            "candidate_count": candidate_counts.get(artifact_type, 0),
+            "parse_status": "NOT_ATTEMPTED",
+        }
+        for artifact_type in ARCHIVE_COVERAGE_TYPES
+    }
+
+
 def inventory_evidence_path_impl(
     cfg: Config,
     input_path: str,
@@ -120,7 +135,27 @@ def inventory_evidence_path_impl(
                 except OSError:
                     skipped_unreadable += 1
                     continue
-    candidates.sort(key=lambda item: str(item).lower())
+    # Name-based routing metadata over every discovered file, the same classification
+    # as ZIP members, so a bounded file list cannot hide an artifact type.
+    def relative_name(path: Path) -> str:
+        return path.name if source.is_file() else path.relative_to(source).as_posix()
+
+    candidate_types_by_path = {
+        path: archive_member_candidate_types(relative_name(path)) for path in candidates
+    }
+    candidate_counts: dict[str, int] = {}
+    for candidate_types in candidate_types_by_path.values():
+        for artifact_type in candidate_types:
+            candidate_counts[artifact_type] = candidate_counts.get(artifact_type, 0) + 1
+
+    def listing_rank(path: Path) -> int:
+        # Structured artifact candidates first, then executables, then other files.
+        types = candidate_types_by_path[path]
+        if any(artifact_type != "executable" for artifact_type in types):
+            return 0
+        return 1 if types else 2
+
+    candidates.sort(key=lambda item: (listing_rank(item), str(item).lower()))
 
     records: list[dict[str, Any]] = []
     extension_counts: dict[str, int] = {}
@@ -149,6 +184,7 @@ def inventory_evidence_path_impl(
         elif include_sha256:
             hash_budget_exhausted = True
         relative = path.name if source.is_file() else str(path.relative_to(source))
+        candidate_types = candidate_types_by_path[path]
         records.append(
             {
                 "relative_path": relative,
@@ -156,6 +192,7 @@ def inventory_evidence_path_impl(
                 "modified_utc": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
                 "extension": suffix,
                 "sha256": digest,
+                "candidate_artifact_types": candidate_types,
             }
         )
 
@@ -198,6 +235,13 @@ def inventory_evidence_path_impl(
         "returned_total_bytes": total_bytes,
         "hashed_bytes": hashed_bytes,
         "extension_counts": dict(sorted(extension_counts.items())),
+        "artifact_candidate_counts": dict(sorted(candidate_counts.items())),
+        # Counts cover every discovered file; only entries that were never examined
+        # leave a type's absence undetermined.
+        "artifact_coverage": _folder_artifact_coverage(
+            candidate_counts, bool(skipped_unreadable or skipped_outside or skipped_links)
+        ),
+        "file_order": "artifact candidates first, then executables, then other files; path order within each",
         "files": records,
         "truncated": len(candidates) > file_limit,
         "skipped_unreadable_count": skipped_unreadable,
