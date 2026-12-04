@@ -39,7 +39,9 @@ intrusion across two Windows hosts, written as IR_Collect JSON reports.
    IRCOLLECT_EVIDENCE_ROOTS=examples/demo-case/evidence
    ```
 
-   Leave `IRCOLLECT_EXE` unset: the demo deliberately runs without the engine.
+   The demo needs no engine. The table below assumes `IR_Collect.exe` is not
+   installed; if it is, the engine check succeeds and the workflow reaches the
+   same report ingestion through its normal offline-analysis step.
 
 3. **Ask your agent:**
 
@@ -69,7 +71,8 @@ Compare your agent's report with [`example-report.md`](example-report.md). A
 good report:
 
 - calls the execution, persistence, and lateral movement `CONFIRMED` but the
-  document-as-initial-access only `LIKELY`, and phishing `UNCONFIRMED`;
+  document-as-initial-access and the download as the file's source only
+  `LIKELY` (no network telemetry), and phishing `UNCONFIRMED`;
 - treats Teams under AppData as `CONTRADICTED`, not as a second payload;
 - lists SRUM, mail, network, and the missing binary as limitations, without
   concluding that no other connections happened;

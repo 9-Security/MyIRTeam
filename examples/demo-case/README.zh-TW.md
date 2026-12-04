@@ -36,7 +36,8 @@ MyIRTeam 調查。案例是一起跨兩台 Windows 主機的虛構入侵，以 I
    IRCOLLECT_EVIDENCE_ROOTS=examples/demo-case/evidence
    ```
 
-   不要設定 `IRCOLLECT_EXE`：示範刻意在沒有引擎的情況下執行。
+   示範不需要引擎。下方流程表假設沒有安裝 `IR_Collect.exe`；若已安裝，引擎檢查會成功，
+   workflow 會經由一般的離線分析步驟，同樣走到讀入報告。
 
 3. **向 agent 提出請求：**
 
@@ -64,8 +65,8 @@ MyIRTeam 調查。案例是一起跨兩台 Windows 主機的虛構入侵，以 I
 
 把 agent 的報告和 [`example-report.md`](example-report.md) 比較。好的報告應該：
 
-- 把執行、持久化與橫向移動判為 `CONFIRMED`，但「文件是初始入侵途徑」只到 `LIKELY`，
-  釣魚郵件則是 `UNCONFIRMED`；
+- 把執行、持久化與橫向移動判為 `CONFIRMED`，但「文件是初始入侵途徑」與「檔案來自該下載」
+  只到 `LIKELY`（沒有網路紀錄佐證），釣魚郵件則是 `UNCONFIRMED`；
 - 把 AppData 下的 Teams 判為 `CONTRADICTED`，而不是第二個惡意程式；
 - 把 SRUM、郵件、網路紀錄與缺少的執行檔列為限制，且不據此推論「沒有其他連線」；
 - 以建議的形式提出 L2 升級與圍堵，而不是宣稱自己已經執行；

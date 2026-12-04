@@ -10,8 +10,9 @@
 
 - **Conclusion:** A macro-enabled document opened on WKSTN-DEMO-01 most likely
   started an encoded PowerShell download of `updsvc.exe` (`LIKELY`). The binary
-  ran, persisted as a scheduled task (`CONFIRMED`), and three hours later used
-  the `DEMO\svc_backup` account to copy itself to SRV-DEMO-02 and install the
+  ran and persisted as a scheduled task (`CONFIRMED`). Three hours later it used
+  the `DEMO\svc_backup` credentials against SRV-DEMO-02, where the same binary
+  was written through `ADMIN$` with that account and installed as the
   auto-start service `NetSyncSvc` (`CONFIRMED`).
 - **Confidence:** High for execution, persistence, and lateral movement (direct
   event, Prefetch, and Amcache evidence on both hosts). Medium for the initial
@@ -40,7 +41,8 @@
 |---|---|---|---|---|
 | F1 | `WINWORD.EXE` started `powershell.exe -nop -w hidden -enc ...` as `DEMO\alice` | `CONFIRMED` | E1 `GH-OFFICE-CHILD-001` (Security 4688) | Parent-child relationship is recorded directly. |
 | F2 | The opened document `Invoice_8841.docm` triggered F1 | `LIKELY` | E1 `GH-OFFICE-CHILD-001` (USN create 35 s before 4688) | No evidence links the document to the WINWORD process; mail delivery not in scope. |
-| F3 | PowerShell downloaded `updsvc.exe` from `cdn-update[.]invalid` and it executed | `CONFIRMED` | E1 `GH-PS-ENC-001` (4104, USN create 6 s later), `GH-EXEC-SUSPATH-001` (Prefetch, BAM, Amcache) | Download success is inferred from the file appearing at the script's target path; network telemetry was unavailable (section 8). |
+| F3a | `updsvc.exe` was created under `%APPDATA%\Microsoft\Network` and executed | `CONFIRMED` | E1 `GH-PS-ENC-001` (USN create), `GH-EXEC-SUSPATH-001` (Prefetch, BAM, Amcache) | |
+| F3b | The file came from `hxxp://cdn-update[.]invalid/u/updsvc.exe` via the PowerShell download | `LIKELY` | E1 `GH-PS-ENC-001` (4104 script with that URL and target path, USN create 6 s later) | Inferred from the file appearing at the script's target path; no network telemetry confirms the transfer (section 8). |
 | F4 | Scheduled task `\Microsoft\Windows\NetSync\Updater` runs `updsvc.exe` at logon | `CONFIRMED` | E1 `GH-TASK-001` (4698, task definition) | The name imitates a Windows component path. |
 | F5 | `updsvc.exe` on WKSTN-DEMO-01 used `DEMO\svc_backup` credentials against SRV-DEMO-02 | `CONFIRMED` | E1 `GH-CRED-EXPLICIT-001` (4648 with process path), E2 `GH-LOGON-NET-001` (4624 type 3 from 10.20.30.41) | How the credentials were obtained is unknown. |
 | F6 | `updsvc.exe` was written to `ADMIN$\Temp` and installed as service `NetSyncSvc` (LocalSystem, auto start), then ran | `CONFIRMED` | E2 `GH-LOGON-NET-001` (5145), `GH-SVC-001` (USN, 7045, Prefetch, Amcache) | |
@@ -54,7 +56,7 @@
 | 2026-10-27 08:03:12 | WKSTN-DEMO-01 | `Teams.exe` first recorded in Amcache (publisher Microsoft) | E1 | context |
 | 2026-11-18 01:12:05 | WKSTN-DEMO-01 | `Invoice_8841.docm` created in Downloads | E1 | `CONFIRMED` |
 | 2026-11-18 01:12:40 | WKSTN-DEMO-01 | WINWORD starts encoded PowerShell | E1 | `CONFIRMED` |
-| 2026-11-18 01:12:41 | WKSTN-DEMO-01 | Script block downloads `hxxp://cdn-update[.]invalid/u/updsvc.exe` | E1 | `CONFIRMED` |
+| 2026-11-18 01:12:41 | WKSTN-DEMO-01 | Script block calls a download of `hxxp://cdn-update[.]invalid/u/updsvc.exe` | E1 | `CONFIRMED` (call); `LIKELY` (transfer) |
 | 2026-11-18 01:12:47 | WKSTN-DEMO-01 | `updsvc.exe` created under `%APPDATA%\Microsoft\Network` | E1 | `CONFIRMED` |
 | 2026-11-18 01:12:51 | WKSTN-DEMO-01 | `updsvc.exe` executes (Prefetch, BAM, Amcache) | E1 | `CONFIRMED` |
 | 2026-11-18 01:13:30 | WKSTN-DEMO-01 | Scheduled task `\Microsoft\Windows\NetSync\Updater` created | E1 | `CONFIRMED` |
@@ -88,7 +90,7 @@
 | Execution | `T1204.002` User Execution: Malicious File | F2 | `LIKELY` |
 | Execution | `T1059.001` Command and Scripting Interpreter: PowerShell | F1 | `CONFIRMED` |
 | Defense Evasion | `T1027.010` Obfuscated Files or Information: Command Obfuscation | F1 | `CONFIRMED` |
-| Command and Control | `T1105` Ingress Tool Transfer | F3 | `CONFIRMED` |
+| Command and Control | `T1105` Ingress Tool Transfer | F3b | `LIKELY` |
 | Persistence | `T1053.005` Scheduled Task/Job: Scheduled Task | F4 | `CONFIRMED` |
 | Lateral Movement | `T1021.002` Remote Services: SMB/Windows Admin Shares | F6 | `CONFIRMED` |
 | Defense Evasion, Persistence | `T1078.002` Valid Accounts: Domain Accounts | F5 | `CONFIRMED` (use); `LIKELY` (misuse) |
@@ -99,7 +101,7 @@
 
 | Type | Value (defanged) | Context | First seen (UTC) | Evidence | State |
 |---|---|---|---|---|---|
-| URL | `hxxp://cdn-update[.]invalid/u/updsvc.exe` | Download source in script block | 2026-11-18 01:12:41 | E1 | `CONFIRMED` |
+| URL | `hxxp://cdn-update[.]invalid/u/updsvc.exe` | Download source in script block | 2026-11-18 01:12:41 | E1 | `CONFIRMED` (in script); `LIKELY` (served the file) |
 | Domain | `cdn-update[.]invalid` | Download host | 2026-11-18 01:12:41 | E1 | `CONFIRMED` |
 | SHA1 | `5df7e547af1609c6abf134cb4429c7c9cf822b15` | `updsvc.exe` on both hosts | 2026-11-18 01:12:51 | E1, E2, E3 | `CONFIRMED` |
 | File path | `C:\Users\alice\AppData\Roaming\Microsoft\Network\updsvc.exe` | Payload on workstation | 2026-11-18 01:12:47 | E1 | `CONFIRMED` |

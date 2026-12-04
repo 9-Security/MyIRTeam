@@ -89,6 +89,11 @@ def test_only_reserved_network_values() -> None:
         for match in re.finditer(r"(?:hxxps?|https?)://([^/\s'\"`]+)", text):
             host = match.group(1).lower()
             assert host.endswith(RESERVED_DOMAIN_SUFFIXES), f"{path.name}: non-reserved host {host}"
+        # Defanged host names (IoC notation) must use reserved names too.
+        raw = path.read_text(encoding="utf-8")
+        for match in re.finditer(r"\b((?:[A-Za-z0-9-]+\[\.\])+[A-Za-z]{2,})\b", raw):
+            host = match.group(1).replace("[.]", ".").lower()
+            assert host.endswith(RESERVED_DOMAIN_SUFFIXES), f"{path.name}: non-reserved defanged host {host}"
 
 
 def section_headings(text: str) -> list[str]:
