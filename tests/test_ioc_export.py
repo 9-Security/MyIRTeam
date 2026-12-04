@@ -84,6 +84,10 @@ def test_deterministic_ids_and_report() -> None:
     report = first["objects"][-1]
     assert report["type"] == "report" and report["x_myirteam_case_id"] == "DEMO-2026-001"
     assert report["object_refs"] == [obj["id"] for obj in first["objects"][:-1]]
+    # Re-exporting a case yields a new report snapshot, not a conflicting version.
+    again = json.loads(ioc_export.export_iocs(sample_iocs()[:2], now=later, case_id="DEMO-2026-001")["content"])
+    assert again["objects"][-1]["id"] != report["id"]
+    assert again["objects"][0]["id"] == first["objects"][0]["id"]
     # URL paths are case-sensitive; hashes and domains are not.
     upper = ioc_export.export_iocs([{"type": "url", "value": "http://a.example/X", "assessment": "LIKELY",
                                      "evidence_ids": ["e"]}], now=NOW)
@@ -134,6 +138,23 @@ def test_validation_and_duplicates() -> None:
     assert pattern(quoted) == "[file:name = 'o\\'brien.exe']", pattern(quoted)
     network = single(type="ipv4", value="203.0.113.0/24")
     assert pattern(network) == "[ipv4-addr:value ISSUBSET '203.0.113.0/24']"
+
+    # Defanging notation is undone only for network indicators.
+    defang_cases: list[tuple[dict[str, object], str]] = [
+        ({"type": "file_name", "value": "fxpsetup[.]exe"}, "[file:name = 'fxpsetup[.]exe']"),
+        ({"type": "domain", "value": "hxxpress[.]example"}, "[domain-name:value = 'hxxpress.example']"),
+        ({"type": "url", "value": "fxp[:]//files[.]example/a"}, "[url:value = 'ftp://files.example/a']"),
+        ({"type": "url", "value": "HXXPS://a[.]example/"}, "[url:value = 'https://a.example/']"),
+    ]
+    for case_fields, expected_pattern in defang_cases:
+        actual = pattern(single(**case_fields))
+        assert actual == expected_pattern, (case_fields, actual)
+    senders = ioc_export.export_iocs([
+        {"type": "email", "value": "Billing@X.example", "assessment": "CONFIRMED", "evidence_ids": ["e1"]},
+        {"type": "email", "value": "billing@x.example", "assessment": "LIKELY", "evidence_ids": ["e2"]},
+        {"type": "email", "value": "Billing@x.EXAMPLE", "assessment": "CONFIRMED", "evidence_ids": ["e3"]},
+    ], now=NOW)
+    assert senders["status"] == "SUCCESS" and senders["exported_count"] == 2, senders
 
     merged = ioc_export.export_iocs([
         {"type": "domain", "value": "a.example", "assessment": "LIKELY", "evidence_ids": ["e1"],

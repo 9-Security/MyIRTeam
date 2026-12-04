@@ -15,9 +15,11 @@ Policy (safe defaults):
   machine-usable. Values echoed back in ``skipped`` are defanged again.
 - Output carries a TLP 2.0 marking (default ``amber+strict``). Marking
   definitions are referenced by their well-known STIX IDs and not embedded.
-- STIX IDs are UUIDv5 values derived from the indicator type and normalized
-  value, so re-exporting the same indicator yields the same ID and platforms
-  such as OpenCTI merge it instead of duplicating it.
+- Indicator STIX IDs are UUIDv5 values derived from the indicator type and
+  normalized value, so re-exporting the same indicator yields the same ID and
+  platforms such as OpenCTI merge it instead of duplicating it. ``created`` and
+  ``modified`` are the export time. Each export's Report object (``case_id``)
+  gets its own ID, because its contents can differ between exports.
 
 Standard library only, so it runs where the MCP SDK is not installed.
 """
@@ -119,11 +121,22 @@ def parse_timestamp(value: Any, field: str) -> str:
     return utc_timestamp(moment)
 
 
-def refang(value: str) -> str:
-    """Undo common defanging notations."""
+NETWORK_TYPES = ("ipv4", "ipv6", "domain", "url", "email")
+DEFANGED_SCHEME = re.compile(r"^(hxxp|hxxps|fxp)(\[:\]|:)//", re.IGNORECASE)
+
+
+def refang(value: str, indicator_type: str = "url") -> str:
+    """Undo common defanging notations in network indicators.
+
+    File names, registry keys, and hashes are returned unchanged (apart from
+    surrounding whitespace): text such as "fxp" or "[.]" may be part of them.
+    """
     text = value.strip()
-    text = re.sub(r"^hxxp", "http", text, flags=re.IGNORECASE)
-    text = re.sub(r"^fxp", "ftp", text, flags=re.IGNORECASE)
+    if indicator_type not in NETWORK_TYPES:
+        return text
+    text = DEFANGED_SCHEME.sub(
+        lambda match: {"hxxp": "http", "hxxps": "https", "fxp": "ftp"}[match.group(1).lower()] + "://", text
+    )
     for pattern, replacement in (
         (r"\[\.\]|\(\.\)|\{\.\}|\[dot\]", "."),
         (r"\[:\]", ":"),
@@ -159,7 +172,7 @@ def normalize_domain(value: str) -> str:
 
 def normalize_value(indicator_type: str, raw: str) -> tuple[str, list[str]]:
     """Return the normalized value and warnings, or raise IndicatorError."""
-    value = refang(raw)
+    value = refang(raw, indicator_type)
     warnings: list[str] = []
     if not value:
         raise IndicatorError("value is empty")
@@ -334,7 +347,7 @@ def skipped_entry(index: int, item: Any, reason: str) -> dict[str, Any]:
         if isinstance(item.get("type"), str):
             entry["type"] = item["type"][:64]
         if isinstance(item.get("value"), str):
-            entry["value_defanged"] = defang(refang(item["value"][:MAX_VALUE_LENGTH]))
+            entry["value_defanged"] = defang(refang(item["value"][:MAX_VALUE_LENGTH], str(item.get("type"))))
     return entry
 
 
@@ -389,8 +402,17 @@ def select_indicators(
 
 
 def canonical_key(indicator_type: str, value: str) -> str:
-    """Identity of an indicator: URL paths are case-sensitive, the other types are not."""
-    return value if indicator_type == "url" else value.lower()
+    """Identity of an indicator.
+
+    URL paths and email local parts may be case-sensitive; host names, hashes,
+    Windows file names, and registry keys are not.
+    """
+    if indicator_type == "url":
+        return value
+    if indicator_type == "email":
+        local, _, domain = value.rpartition("@")
+        return f"{local}@{domain.lower()}"
+    return value.lower()
 
 
 def deterministic_id(object_type: str, *parts: str) -> str:
@@ -440,7 +462,9 @@ def stix_bundle(
             {
                 "type": "report",
                 "spec_version": "2.1",
-                "id": deterministic_id("report", case_id),
+                # Each export is its own report snapshot: a fixed ID with a new
+                # `created` and different object_refs would break STIX versioning.
+                "id": deterministic_id("report", case_id, generated_at),
                 "created": generated_at,
                 "modified": generated_at,
                 "name": f"MyIRTeam indicators for case {case_id}"[:250],
