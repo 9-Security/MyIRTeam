@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable, Iterator
+import contextlib
+import hashlib
+import os
+from pathlib import Path
+import sys
+from typing import Any, BinaryIO
 
 from ir_collect.common import pe_file_version, sha256_file, utc_now
 from ir_collect.config import Config
@@ -24,15 +30,69 @@ def normalized_pin(cfg: Config) -> str | None:
     return (cfg.expected_sha256 or "").strip().lower() or None
 
 
-def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
-    """Verify the analysis executable immediately before an engine operation.
+class EngineIntegrityError(RuntimeError):
+    """Raised by ``verified_engine`` when IR_Collect.exe must not run.
 
-    Fails closed: the executable runs only when its SHA-256 matches a configured
-    pin. A missing pin refuses, because an unpinned replacement executable could be
-    anything. ``load_config`` supplies the built-in pin for the default path, so a
-    pin is missing only for a custom ``IRCOLLECT_EXE`` without
-    ``IRCOLLECT_EXPECTED_SHA256``.
+    ``integrity`` is the same structured FAILED result that
+    ``ircollect_integrity_status`` returns, so callers can surface its ``code``.
     """
+
+    def __init__(self, integrity: dict[str, Any]) -> None:
+        super().__init__(str(integrity.get("error") or "IR_Collect.exe integrity check failed."))
+        self.integrity = integrity
+
+
+def _sha256_stream(handle: BinaryIO) -> str:
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _open_engine_for_verification(path: Path) -> BinaryIO:
+    """Open the executable for hashing; on Windows, deny writers and deleters.
+
+    On Windows the handle is opened with FILE_SHARE_READ only. While it stays open
+    no other process can open the file for writing, rename it, delete it, or
+    replace it, but the loader can still open it to execute (execute access is
+    checked as read access for sharing). On other platforms this is a plain read
+    and gives no such guarantee.
+    """
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        import msvcrt
+
+        generic_read = 0x80000000
+        file_share_read = 0x00000001
+        open_existing = 3
+        file_attribute_normal = 0x00000080
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        create_file = kernel32.CreateFileW
+        create_file.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        ]
+        create_file.restype = wintypes.HANDLE
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = [wintypes.HANDLE]
+        close_handle.restype = wintypes.BOOL
+        raw = create_file(
+            str(path), generic_read, file_share_read, None, open_existing, file_attribute_normal, None
+        )
+        invalid = wintypes.HANDLE(-1).value
+        if raw is None or raw == invalid:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            fd = msvcrt.open_osfhandle(raw, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        except OSError:
+            close_handle(raw)
+            raise
+        return os.fdopen(fd, "rb")
+    return open(path, "rb")
+
+
+def _verify(cfg: Config, hash_file: Callable[[Path], str]) -> dict[str, Any]:
     if not cfg.exe_path.is_file():
         return {
             "status": "FAILED",
@@ -58,7 +118,7 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
             "verified": False,
         }
     try:
-        digest = sha256_file(cfg.exe_path)
+        digest = hash_file(cfg.exe_path)
     except OSError as exc:
         return {
             "status": "FAILED",
@@ -82,6 +142,49 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
         "expected_sha256": expected,
         "verified": True,
     }
+
+
+def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
+    """Verify the analysis executable before an engine operation (fail fast).
+
+    Fails closed: the executable runs only when its SHA-256 matches a configured
+    pin. A missing pin refuses, because an unpinned replacement executable could be
+    anything. ``load_config`` supplies the built-in pin for the default path, so a
+    pin is missing only for a custom ``IRCOLLECT_EXE`` without
+    ``IRCOLLECT_EXPECTED_SHA256``.
+
+    Callers use this to refuse before any work. The binding check is
+    ``verified_engine``, which ``run_ircollect`` enters around the subprocess.
+    """
+    return _verify(cfg, sha256_file)
+
+
+@contextlib.contextmanager
+def verified_engine(cfg: Config) -> Iterator[dict[str, Any]]:
+    """Verify IR_Collect.exe and keep it pinned for the duration of the block.
+
+    The executable is hashed through the handle that stays open until the block
+    exits. On Windows that handle denies writers and deleters, so the file that
+    was hashed is the file that runs. Elsewhere the hash is taken immediately
+    before execution and a small race window remains.
+
+    Raises ``EngineIntegrityError`` when the engine must not run.
+    """
+    held: list[BinaryIO] = []
+
+    def hash_and_hold(path: Path) -> str:
+        handle = _open_engine_for_verification(path)
+        held.append(handle)
+        return _sha256_stream(handle)
+
+    try:
+        integrity = _verify(cfg, hash_and_hold)
+        if integrity["status"] != "SUCCESS":
+            raise EngineIntegrityError(integrity)
+        yield integrity
+    finally:
+        for handle in held:
+            handle.close()
 
 
 # --------------------------------------------------------------------------- #
@@ -108,8 +211,14 @@ def ircollect_info_impl(cfg: Config) -> dict[str, Any]:
     if not exists:
         info["error"] = f"IR_Collect.exe not found at {exe}. Set IRCOLLECT_EXE."
         return info
-    stat = exe.stat()
-    digest = sha256_file(exe)
+    try:
+        stat = exe.stat()
+        digest = sha256_file(exe)
+    except OSError as exc:
+        # Informational tool: report the failure instead of raising.
+        info["error"] = f"could not read IR_Collect.exe at {exe}: {exc}"
+        info["integrity"] = {"expected_sha256": normalized_pin(cfg), "match": None}
+        return info
     info["exe"].update({
         "size_bytes": stat.st_size,
         "sha256": digest,

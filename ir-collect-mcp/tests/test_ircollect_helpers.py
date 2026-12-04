@@ -285,6 +285,22 @@ def main() -> None:
             assert any(m.PIN_MISSING_CODE in note for note in info["notes"]), info["notes"]
         wrong = m.Config(exe_path=dummy_exe, expected_sha256="0" * 64)
         assert m.ircollect_info_impl(wrong)["integrity"]["match"] is False
+        # get_ircollect_info reports an unreadable executable instead of raising
+        integrity_module = sys.modules["ir_collect.integrity"]
+        original_hash = integrity_module.sha256_file
+
+        def unreadable(_path):
+            raise PermissionError("locked by another process")
+
+        integrity_module.sha256_file = unreadable
+        try:
+            unreadable_info = m.ircollect_info_impl(m.Config(exe_path=dummy_exe, expected_sha256=f" {x_digest.upper()} "))
+            unreadable_gate = m.ircollect_integrity_status(m.Config(exe_path=dummy_exe, expected_sha256=x_digest))
+        finally:
+            integrity_module.sha256_file = original_hash
+        assert "could not read IR_Collect.exe" in unreadable_info["error"], unreadable_info
+        assert unreadable_info["integrity"] == {"expected_sha256": x_digest, "match": None}
+        assert unreadable_gate["status"] == "FAILED" and unreadable_gate["code"] == "IRCOLLECT_HASH_FAILED"
 
         assert m.safe_evidence_id("MyCase-01") == "MyCase-01"
         assert m.safe_evidence_id("").startswith("triage_")

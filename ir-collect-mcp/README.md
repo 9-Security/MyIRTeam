@@ -23,6 +23,11 @@ runs it only when the hash matches a pin. The default path uses the built-in pin
 replacement `IRCOLLECT_EXE` needs `IRCOLLECT_EXPECTED_SHA256`, and without it the
 operation is refused with `IRCOLLECT_PIN_MISSING`. A mismatch is refused with
 `IRCOLLECT_PIN_MISMATCH`. `get_ircollect_info` only reports and never refuses.
+The binding check is inside `run_ircollect`, the only function that launches the
+engine: it hashes the executable through a handle it keeps open until the process
+exits. On Windows that handle denies writers and deleters, so the binary cannot be
+replaced between the check and the run. On other platforms the hash is taken
+immediately before launch and a small race window remains.
 
 ## Requirements
 

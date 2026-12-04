@@ -297,6 +297,31 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
         assert len(engine.calls) == runs, "an unpinned engine must never run"
         m.CONFIG = cfg
 
+        # --- the binding check is inside run_ircollect: a binary swapped after the
+        # fail-fast check (here, during the evidence copy) is refused at launch
+        launched: list[Any] = []
+
+        def record_launch(cmd, **kwargs):
+            launched.append(cmd)
+            raise AssertionError("a swapped engine must never be launched")
+
+        original_copy, original_subprocess_run = m._safe_copy_evidence_tree, m.subprocess.run
+
+        def copy_then_swap(src, dst):
+            summary = original_copy(src, dst)
+            exe.write_bytes(b"swapped")
+            return summary
+
+        m.run_ircollect, m.subprocess.run, m._safe_copy_evidence_tree = original_run, record_launch, copy_then_swap
+        try:
+            swapped = m.analyze_artifact_folder(str(host_a))
+        finally:
+            m.run_ircollect, m.subprocess.run, m._safe_copy_evidence_tree = engine, original_subprocess_run, original_copy
+            exe.write_bytes(b"engine")
+        assert swapped["status"] == "FAILED", swapped
+        assert swapped["data"]["integrity"]["code"] == "IRCOLLECT_PIN_MISMATCH", swapped["data"]
+        assert launched == []
+
         # --- get_ircollect_info and ingest_analysis_report through the tool layer
         info = assert_envelope(m.get_ircollect_info(), "get_ircollect_info", "project_contract", "SUCCESS")
         assert info["data"]["integrity"]["match"] is True
@@ -323,7 +348,11 @@ class FakeCompleted:
 
 
 def check_run_ircollect(m: types.ModuleType, temp: Path) -> None:
-    cfg = m.Config(exe_path=temp / "IR_Collect.exe", analyze_timeout=11)
+    exe = temp / "run" / "IR_Collect.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"pinned-engine")
+    pin = hashlib.sha256(b"pinned-engine").hexdigest()
+    cfg = m.Config(exe_path=exe, analyze_timeout=11, expected_sha256=pin)
     seen: list[dict[str, Any]] = []
     outcome: dict[str, Any] = {}
 
@@ -346,8 +375,75 @@ def check_run_ircollect(m: types.ModuleType, temp: Path) -> None:
         outcome["raise"] = OSError("denied")
         rc, _out, err = m.run_ircollect(cfg, [])
         assert rc == -1 and err.startswith("failed to launch IR_Collect")
+        outcome.pop("raise")
+
+        # run_ircollect verifies the pin itself: a direct call cannot run an unverified engine
+        launches = len(seen)
+        for bad_cfg, code in (
+            (m.Config(exe_path=exe, analyze_timeout=11), "IRCOLLECT_PIN_MISSING"),
+            (m.Config(exe_path=exe, analyze_timeout=11, expected_sha256="0" * 64), "IRCOLLECT_PIN_MISMATCH"),
+            (m.Config(exe_path=temp / "run" / "absent.exe", expected_sha256=pin), "IRCOLLECT_EXE_MISSING"),
+        ):
+            try:
+                m.run_ircollect(bad_cfg, ["-analyze", "a", "b"])
+            except m.EngineIntegrityError as exc:
+                assert exc.integrity["status"] == "FAILED" and exc.integrity["code"] == code, exc.integrity
+            else:
+                raise AssertionError(f"run_ircollect ran an engine that should fail with {code}")
+        # the fail-fast check passes, then the binary is swapped before the run
+        assert m.ircollect_integrity_status(cfg)["status"] == "SUCCESS"
+        exe.write_bytes(b"swapped-engine")
+        try:
+            m.run_ircollect(cfg, ["-analyze", "a", "b"])
+        except m.EngineIntegrityError as exc:
+            assert exc.integrity["code"] == "IRCOLLECT_PIN_MISMATCH"
+        else:
+            raise AssertionError("a binary swapped after the fail-fast check must not run")
+        assert len(seen) == launches, "subprocess.run must never be reached for an unverified engine"
+        exe.write_bytes(b"pinned-engine")
+        # the verifying handle is released after the run, so the file can be replaced again
+        assert m.run_ircollect(cfg, [])[0] == 0
+        exe.write_bytes(b"pinned-engine")
     finally:
         m.subprocess.run = original
+
+
+def check_engine_lock_windows(m: types.ModuleType, temp: Path) -> None:
+    """On Windows the verified engine cannot be written, deleted, or replaced while it runs."""
+    if os.name != "nt":
+        print("note: engine file-lock checks run on Windows only.")
+        return
+    system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    source = system_root / "System32" / "hostname.exe"
+    if not source.is_file():
+        print(f"note: {source} not found; skipping the engine file-lock check.")
+        return
+    lock_dir = temp / "lock"
+    lock_dir.mkdir()
+    exe = lock_dir / "IR_Collect.exe"
+    exe.write_bytes(source.read_bytes())
+    other = lock_dir / "other.exe"
+    other.write_bytes(b"replacement")
+    cfg = m.Config(exe_path=exe, analyze_timeout=30, expected_sha256=hashlib.sha256(exe.read_bytes()).hexdigest())
+    with m.verified_engine(cfg) as integrity:
+        assert integrity["verified"] is True
+        for attempt in (
+            lambda: open(exe, "r+b").close(),
+            lambda: exe.unlink(),
+            lambda: os.replace(other, exe),
+            lambda: exe.rename(lock_dir / "moved.exe"),
+        ):
+            try:
+                attempt()
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("the verified engine must be locked against writers and deleters")
+    # the real loader can still start the locked binary
+    rc, out, err = m.run_ircollect(cfg, [])
+    assert rc == 0 and out.strip(), (rc, out, err)
+    # and the lock is released afterwards
+    open(exe, "r+b").close()
 
 
 def check_load_config(m: types.ModuleType, temp: Path) -> None:
@@ -416,6 +512,7 @@ def main() -> None:
         temp = Path(temp_dir).resolve()
         check_offline_tools(m, temp)
         check_run_ircollect(m, temp)
+        check_engine_lock_windows(m, temp)
         check_load_config(m, temp)
     print("ir-collect tool tests passed.")
 

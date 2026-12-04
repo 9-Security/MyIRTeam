@@ -82,6 +82,16 @@ Changes to the standalone ledger package are listed in
   reports the executable's SHA-256 and notes that engine operations refuse until
   a pin is set, and it normalises the pin the same way as the execution check,
   so the two always agree on whether it is set and matches.
+- `run_ircollect`, the only function that launches `IR_Collect.exe`, now verifies
+  the pin itself and raises `EngineIntegrityError` instead of running, so a caller
+  cannot skip the check. It hashes the executable through a handle held until the
+  process exits; on Windows the handle denies writers and deleters, closing the
+  window in which the binary could be swapped between the check and the launch
+  (previously minutes long, since evidence copy and ZIP extraction ran in
+  between). The early per-tool check remains, so refusal still happens before any
+  work. On non-Windows hosts a small race window remains.
+- `get_ircollect_info` reports an unreadable executable in `error` instead of
+  raising.
 
 ## 1.5.0 — 2026-12-04
 
