@@ -9,6 +9,16 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Changed
+
+- `DEPLOYMENT_CHECKLIST.md` and `PORTABLE.md` are now in English and
+  authoritative; the Traditional Chinese originals became
+  `DEPLOYMENT_CHECKLIST.zh-TW.md` and `PORTABLE.zh-TW.md`, kept in step by
+  `tests/test_translations.py`.
+- Changes not yet released go under `## Unreleased` in this file.
+
 ## 1.5.0 — 2026-12-04
 
 Everything since the initial import (1.2.0). Versions 1.3.0 and 1.4.0 were

@@ -14,7 +14,8 @@ For each pair this checks that both versions have:
    dropped workflow step or rule is caught even if it has no code span.
 
 A translation may point at another translated document instead of its
-authoritative version, so `X.zh-TW.md` counts as `X.md` in links and code spans.
+authoritative version, so in the translation `X.zh-TW.md` counts as `X.md` in
+links and code spans; the authoritative version must name `X.md` itself.
 """
 
 from __future__ import annotations
@@ -40,11 +41,12 @@ def authoritative_name(reference: str) -> str:
     return TRANSLATED_SUFFIX.sub(".md", reference)
 
 
-def structure(name: str, counterpart: str) -> dict[str, object]:
+def structure(name: str, counterpart: str, translated: bool) -> dict[str, object]:
     text = (ROOT / name).read_text(encoding="utf-8")
+    normalize = authoritative_name if translated else str
     prose = FENCED_BLOCK.sub("", text)
     links = Counter(
-        authoritative_name(target) for target in re.findall(r"\]\(([^)\s]+)\)", prose)
+        normalize(target) for target in re.findall(r"\]\(([^)\s]+)\)", prose)
         if target.partition("#")[0] != counterpart
     )
     blocks = FENCED_BLOCK.findall(text)
@@ -53,7 +55,7 @@ def structure(name: str, counterpart: str) -> dict[str, object]:
         "code subsections": re.findall(r"^### (`[^`]+`)", prose, flags=re.MULTILINE),
         "fenced blocks": [block for block in blocks if not block.startswith("```text\n")],
         "text diagrams": sum(1 for block in blocks if block.startswith("```text\n")),
-        "code spans": Counter(authoritative_name(span) for span in re.findall(r"`([^`\n]+)`", prose)),
+        "code spans": Counter(normalize(span) for span in re.findall(r"`([^`\n]+)`", prose)),
         "links": links,
         "table rows": sum(1 for line in prose.splitlines() if line.startswith("|")),
         "numbered items": len(re.findall(r"^\s*\d+\. ", prose, flags=re.MULTILINE)),
@@ -64,8 +66,8 @@ def structure(name: str, counterpart: str) -> dict[str, object]:
 
 def test_pairs_agree() -> None:
     for source, translation in PAIRS:
-        expected = structure(source, translation)
-        actual = structure(translation, source)
+        expected = structure(source, translation, translated=False)
+        actual = structure(translation, source, translated=True)
         for key, value in expected.items():
             other = actual[key]
             if isinstance(value, Counter) and isinstance(other, Counter):
