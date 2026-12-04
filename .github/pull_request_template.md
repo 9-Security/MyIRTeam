@@ -14,7 +14,7 @@
 - [ ] No real incident evidence, customer data, credentials, personal information, or third-party binaries; fixtures are synthetic and use reserved names and addresses
 - [ ] Tools still return evidence, not verdicts; nothing new changes a host by default
 - [ ] Contracts kept in step (manifest, workflows, schemas, adapters, report template), as listed in CONTRIBUTING.md
-- [ ] User-visible changes have an entry under the unreleased version in `CHANGELOG.md`
+- [ ] User-visible changes have an entry under `## Unreleased` in `CHANGELOG.md`
 - [ ] Documentation updated (English README and, where they exist, the Traditional Chinese and Japanese versions)
 
 ## Security boundaries
