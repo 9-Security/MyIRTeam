@@ -9,7 +9,7 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
-## Unreleased
+## 1.6.0 — 2026-12-05
 
 ### Added
 
