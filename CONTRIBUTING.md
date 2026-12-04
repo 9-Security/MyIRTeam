@@ -122,6 +122,10 @@ differently, but it must not add, drop, or change a rule.
   If you cannot write the other language, keep the structure in step (the
   test still has to pass) and ask for help with the wording in the pull
   request.
+- **Reporting a problem.** If you find a translation that is wrong or out of
+  date but do not want to fix it yourself, open a
+  [translation fix](https://github.com/9-Security/MyIRTeam/issues/new?template=translation_fix.yml)
+  issue.
 - **Labels the agent shows to users** (conclusion levels, questions, start
   messages) are plain text, not code spans, so each language can word them
   in its own way. The agent writes the dialog and the report in the language

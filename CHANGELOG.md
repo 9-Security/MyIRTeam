@@ -44,6 +44,8 @@ Changes to the standalone ledger package are listed in
 - `CONTRIBUTING.md` explains how translations work (where they go, the
   language lines, what `tests/test_translations.py` compares) and how to add an
   AGY skill or workflow with its translation.
+- A "Translation fix" issue form for reporting a translation that differs
+  from its English source, is out of date, or reads badly.
 - Changes not yet released go under `## Unreleased` in this file.
 
 ### Fixed
