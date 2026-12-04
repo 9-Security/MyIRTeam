@@ -11,6 +11,9 @@ anonymous fixtures included in this repository.
 
 ## Evidence safety
 
+For what bounded tool output may reach a language model, client-side file-access
+caveats, air-gapped deployment, and local models, see [`PRIVACY.md`](PRIVACY.md).
+
 The repository intentionally excludes `evidence/`, collected archives, reports,
 machine-specific MCP configuration, and third-party executables. Contributors must use
 synthetic or explicitly anonymized fixtures and stable assertions. Never commit real

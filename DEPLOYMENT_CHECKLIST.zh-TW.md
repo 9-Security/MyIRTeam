@@ -30,7 +30,7 @@ usb-collect\COLLECT.bat               2. 放到 evidence roots 內
 
 | # | 檢查項目 | 依據／說明 | ☐ |
 |---|---|---|---|
-| 0.1 | 已確認 AI 服務的資料處理條款允許處理客戶證據 | 工具回傳的路徑、帳號、命令列與 IoC 會送到 LLM 服務商；專案不做去識別化。MSSP 環境須確認合約與 DPA | ☐ |
+| 0.1 | 已確認 AI 服務的資料處理條款允許處理客戶證據 | 工具回傳的路徑、帳號、命令列與 IoC 會送到 LLM 服務商；見 [`PRIVACY.zh-TW.md`](PRIVACY.zh-TW.md)。專案不做去識別化。MSSP 環境須確認合約與 DPA | ☐ |
 | 0.2 | 已決定 AI agent：Claude Code、Codex、Cursor、AGY 或其他 stdio MCP client | 只有 Claude Code 會套用 `.claude/settings.json` 的 hooks 與 deny 規則；其他 runtime 須以自身的 permission／sandbox 機制實作同等控制 | ☐ |
 | 0.3 | 分析主機為專用或隔離環境 | 避免分析可疑檔案時污染環境或外流證據 | ☐ |
 | 0.4 | 已規劃證據存放位置與案件資料夾命名（客戶／案件分開） | 對應第 4 節的 evidence roots | ☐ |

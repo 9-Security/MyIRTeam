@@ -32,7 +32,7 @@ Related documents: [`README.md`](README.md), [`PORTABLE.md`](PORTABLE.md),
 
 | # | Check | Basis / notes | ☐ |
 |---|---|---|---|
-| 0.1 | The AI service's data processing terms allow processing customer evidence | Paths, accounts, command lines, and IoCs returned by the tools are sent to the LLM provider; the project does no de-identification. In an MSSP setting, check the contract and DPA | ☐ |
+| 0.1 | The AI service's data processing terms allow processing customer evidence | Paths, accounts, command lines, and IoCs returned by the tools are sent to the LLM provider; see [`PRIVACY.md`](PRIVACY.md). The project does no de-identification. In an MSSP setting, check the contract and DPA | ☐ |
 | 0.2 | The AI agent is chosen: Claude Code, Codex, Cursor, AGY, or another stdio MCP client | Only Claude Code applies the hooks and deny rules in `.claude/settings.json`; other runtimes must implement equivalent controls with their own permission / sandbox mechanisms | ☐ |
 | 0.3 | The analysis host is dedicated or isolated | Avoids contaminating the environment or leaking evidence while analyzing suspicious files | ☐ |
 | 0.4 | Evidence storage and case folder naming are planned (customers and cases kept apart) | Maps to the evidence roots in section 4 | ☐ |

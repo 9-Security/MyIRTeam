@@ -9,6 +9,20 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Added
+
+- [`PRIVACY.md`](PRIVACY.md) and [`PRIVACY.zh-TW.md`](PRIVACY.zh-TW.md) document
+  evidence flow, per-server bounds on model-visible tool output, network behaviour,
+  air-gapped deployment, and local models, including initial local-model runs of the demo
+  case (two models, four runs; not an accuracy validation) and a client compatibility
+  note for Codex CLI with llama.cpp.
+- [`tests/test_no_network.py`](tests/test_no_network.py) statically checks that
+  the MCP runtime code imports no network client library, that the `local-forensic`
+  PowerShell scripts call no network cmdlet, and that external tools run with
+  offline arguments only.
+
 ## 1.6.0 — 2026-12-05
 
 ### Added
