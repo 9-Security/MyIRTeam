@@ -46,6 +46,10 @@ Changes to the standalone ledger package are listed in
   AGY skill or workflow with its translation.
 - A "Translation fix" issue form for reporting a translation that differs
   from its English source, is out of date, or reads badly.
+- CI uses `actions/checkout` and `actions/setup-python` v7. Dependabot now
+  proposes GitHub Actions updates as one pull request, and no longer proposes
+  a new major version of the MCP Python SDK: the servers stay on the v1 line
+  (enforced by `tests/static_validate.py`) until a planned migration.
 - Changes not yet released go under `## Unreleased` in this file.
 
 ### Fixed
