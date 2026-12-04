@@ -1,0 +1,80 @@
+{
+  "export_schema": "correlation_v1",
+  "tool_name": "IR_Collect",
+  "tool_version": "0.24.2",
+  "generated_at": "2026-11-18T09:00:00Z",
+  "evidence_digest": "14744d6e846b9a07f129ddbb4facafb2a27293a8044b8d60f1b974b19b2c7982",
+  "host_count": 2,
+  "ready_hosts": 2,
+  "skipped_hosts": 0,
+  "bucket_minutes": 15,
+  "entity_types": [
+    "Path",
+    "Hash",
+    "User",
+    "IP",
+    "AppId"
+  ],
+  "hosts": [
+    {
+      "host": "WKSTN-DEMO-01",
+      "case_id": "DEMO-2026-001",
+      "fact_count": 15,
+      "evidence_digest": "12e1b5fa9b5c5db3e7a17b63550a3c22163f758475a998fc21117aaf07c19213"
+    },
+    {
+      "host": "SRV-DEMO-02",
+      "case_id": "DEMO-2026-001",
+      "fact_count": 9,
+      "evidence_digest": "4c49e70a4d9062073b91dcf12ce50f8d97615d99a18b2c6baff4b16557691a4a"
+    }
+  ],
+  "shared_entities": [
+    {
+      "entity_type": "Hash",
+      "value": "5df7e547af1609c6abf134cb4429c7c9cf822b15",
+      "host_count": 2,
+      "hosts": [
+        "WKSTN-DEMO-01",
+        "SRV-DEMO-02"
+      ],
+      "fact_count": 2
+    },
+    {
+      "entity_type": "User",
+      "value": "DEMO\\svc_backup",
+      "host_count": 2,
+      "hosts": [
+        "WKSTN-DEMO-01",
+        "SRV-DEMO-02"
+      ],
+      "fact_count": 3
+    },
+    {
+      "entity_type": "IP",
+      "value": "10.20.30.41",
+      "host_count": 2,
+      "hosts": [
+        "WKSTN-DEMO-01",
+        "SRV-DEMO-02"
+      ],
+      "fact_count": 3
+    }
+  ],
+  "temporal_correlations": [
+    {
+      "bucket_start_utc": "2026-11-18T04:15:00Z",
+      "hosts": [
+        "WKSTN-DEMO-01",
+        "SRV-DEMO-02"
+      ],
+      "fact_count": 6,
+      "sources": [
+        "EventLog:Security",
+        "EventLog:System",
+        "Prefetch",
+        "USN"
+      ]
+    }
+  ]
+}

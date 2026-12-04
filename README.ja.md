@@ -52,6 +52,15 @@ EDR でもウイルス対策ソフトでも、結論を自動で出すエンジ�
 受けたアナリストの代わりではなく、より速く、より安全に、より記録の残る形で働くため
 の道具です。封じ込めや報告に使う前に、結果は人が確認する必要があります。
 
+## 5 分で試す
+
+[合成デモケース](examples/demo-case/README.md)では、架空の 2 ホストにまたがる侵入
+（マクロ文書、エンコードされた PowerShell、スケジュールタスク、サービスアカウントによる
+横展開、新規サービス）を、`IR_Collect.exe` や実際の証拠なしに、どの OS でも一通り
+体験できます。エージェントの結果は[レポート例](examples/demo-case/example-report.md)と
+比較してください。レポート例は全ワークフロー共通の
+[調査レポートテンプレート](templates/report-template.md)に沿っています。
+
 ## エージェント非依存のコア
 
 ```text
@@ -73,7 +82,8 @@ EDR でもウイルス対策ソフトでも、結論を自動で出すエンジ�
 
 `myirteam-core` はクロスプラットフォームの読み取り専用ディスカバリーサーバーで、
 `get_bootstrap_instructions`、`resolve_investigation_intent`、
-`get_project_capabilities`、`get_workflow`、`get_evidence_schema` を提供します。ライブ
+`get_project_capabilities`、`get_workflow`、`get_evidence_schema`、`get_report_template`
+（全ワークフローの最終レポートが使う[調査レポートテンプレート](templates/report-template.md)）を提供します。ライブ
 ホストや証拠パスは読みません。リゾルバーは manifest とパラメータの有無だけでワークフローを選び、
 パスを開くことはありません。プロジェクトファイルを直接読めないエージェントでも、MCP 経由で
 同じ契約を取得できます。
@@ -276,6 +286,8 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # 固定版 IR_Collect.
 - 汎用 MCP 設定テンプレート：[`mcp-config.example.json`](mcp-config.example.json)
 - ポータブルデプロイと USB の移設：[`PORTABLE.md`](PORTABLE.md)
 - ラボ解析ホストのデプロイチェックリスト：[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- 調査レポートテンプレート：[`templates/report-template.md`](templates/report-template.md)
+- 合成デモケースとクイックスタート：[`examples/demo-case/`](examples/demo-case/README.md)
 - 証拠／ワークフローのスキーマ：[`schemas/`](schemas/)
 - 機械可読ワークフロー：[`workflows/`](workflows/)
 - 外部ツールの配置規則：[`External Tools/README.md`](External%20Tools/README.md)

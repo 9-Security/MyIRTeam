@@ -38,6 +38,7 @@ CORE_FILES = (
     "myirteam_common/autoruns.py",
     "schemas/evidence-envelope-v1.schema.json",
     "schemas/workflow-v1.schema.json",
+    "templates/report-template.md",
     "tests/static_validate.py",
 )
 

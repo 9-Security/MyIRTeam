@@ -38,6 +38,8 @@ SERVER_SCHEMA_VERSION = "1.0"
 MANIFEST_PATH = ROOT / "agent-manifest.json"
 BOOTSTRAP_PATH = ROOT / "BOOTSTRAP.md"
 EVIDENCE_SCHEMA_PATH = ROOT / "schemas" / "evidence-envelope-v1.schema.json"
+REPORT_TEMPLATE_PATH = ROOT / "templates" / "report-template.md"
+REPORT_TEMPLATE_MARKER = re.compile(r"<!-- myirteam-report-template: (\d+\.\d+) -->")
 WORKFLOWS_DIR = ROOT / "workflows"
 WORKFLOW_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 
@@ -316,6 +318,37 @@ def evidence_schema_impl() -> dict[str, Any]:
     }
 
 
+def report_template_impl() -> dict[str, Any]:
+    """Return the versioned dialog-report template (a fixed project document)."""
+    try:
+        template = REPORT_TEMPLATE_PATH.read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        return error_response(
+            "REPORT_TEMPLATE_UNAVAILABLE",
+            f"Unable to read templates/report-template.md: {exc}",
+        )
+    marker = REPORT_TEMPLATE_MARKER.search(template)
+    if marker is None:
+        return error_response(
+            "REPORT_TEMPLATE_UNAVAILABLE",
+            "templates/report-template.md has no myirteam-report-template version marker.",
+        )
+    return {
+        "schema_version": SERVER_SCHEMA_VERSION,
+        "collected_at_utc": utc_now(),
+        "status": "SUCCESS",
+        "core_version": CORE_VERSION,
+        "template_path": "templates/report-template.md",
+        "template_version": marker.group(1),
+        "media_type": "text/markdown",
+        "template": template,
+        "note": (
+            "Structure the final dialog report with this template in the user's language. "
+            "The template organizes MCP evidence; it never adds facts or authorizes a report file."
+        ),
+    }
+
+
 @mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
 def get_project_capabilities() -> dict[str, Any]:
     """Return MyIRTeam's agent-neutral capability manifest: MCP servers, tool
@@ -379,6 +412,19 @@ def get_evidence_schema() -> dict[str, Any]:
     return evidence_schema_impl()
 
 
+@mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
+def get_report_template() -> dict[str, Any]:
+    """Return the versioned MyIRTeam investigation report template (Markdown).
+
+    Use it to structure the final dialog report: summary and disposition, case
+    fields, findings with assessment states, timeline, counter-evidence, ATT&CK,
+    defanged IoCs, coverage and limitations, the L1-to-L2 escalation decision,
+    recommended actions, and chain-of-custody anchors. It reads only a fixed
+    project document and never accesses evidence.
+    """
+    return report_template_impl()
+
+
 # --------------------------------------------------------------------------- #
 # MCP Resources: the same contract documents, addressable without a tool call.
 # --------------------------------------------------------------------------- #
@@ -389,6 +435,7 @@ STATIC_RESOURCES = {
     f"{RESOURCE_SCHEME}://bootstrap": (BOOTSTRAP_PATH, "text/markdown"),
     f"{RESOURCE_SCHEME}://schemas/evidence-envelope-v1": (EVIDENCE_SCHEMA_PATH, "application/json"),
     f"{RESOURCE_SCHEME}://schemas/workflow-v1": (WORKFLOW_SCHEMA_PATH, "application/json"),
+    f"{RESOURCE_SCHEME}://report-template": (REPORT_TEMPLATE_PATH, "text/markdown"),
 }
 WORKFLOW_RESOURCE_TEMPLATE = f"{RESOURCE_SCHEME}://workflows/{{workflow_id}}"
 
@@ -445,6 +492,16 @@ def evidence_schema_resource() -> str:
 )
 def workflow_schema_resource() -> str:
     return read_contract_document(WORKFLOW_SCHEMA_PATH)
+
+
+@mcp.resource(
+    f"{RESOURCE_SCHEME}://report-template",
+    name="report-template",
+    description="Investigation report template for the final dialog report (same content as get_report_template).",
+    mime_type="text/markdown",
+)
+def report_template_resource() -> str:
+    return read_contract_document(REPORT_TEMPLATE_PATH)
 
 
 @mcp.resource(

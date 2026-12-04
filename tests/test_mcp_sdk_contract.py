@@ -100,6 +100,7 @@ async def check_core(core) -> None:
             "myirteam://bootstrap",
             "myirteam://schemas/evidence-envelope-v1",
             "myirteam://schemas/workflow-v1",
+            "myirteam://report-template",
         }, resources
         templates = [item.uriTemplate for item in (await client.list_resource_templates()).resourceTemplates]
         assert templates == ["myirteam://workflows/{workflow_id}"]
@@ -120,6 +121,12 @@ async def check_core(core) -> None:
 
         manifest_text = (await client.read_resource("myirteam://manifest")).contents[0].text
         assert json.loads(manifest_text) == manifest
+
+        template = (await client.read_resource("myirteam://report-template")).contents[0]
+        assert template.mimeType == "text/markdown"
+        assert template.text == (ROOT / "templates" / "report-template.md").read_text(encoding="utf-8")
+        tool_template = (await client.call_tool("get_report_template", {})).structuredContent
+        assert tool_template["status"] == "SUCCESS" and tool_template["template"] == template.text
 
 
 async def check_local_forensic(local, ledger_root: Path) -> None:

@@ -154,7 +154,7 @@
       "id": "dialog-report",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Return the dialog report in the current chat only. Report scope, completeness, the Autoruns snapshot ID and per-category row counts, every flagged or individually reviewed row, the number of rows per category that were not individually reviewed, causal findings, counter-evidence, conclusion, confidence, limitations, and non-destructive actions. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
+      "description": "Return the dialog report in the current chat only. Structure it with the MyIRTeam report template (myirteam-core/get_report_template or the myirteam://report-template resource) in the user's language. Report scope, completeness, the Autoruns snapshot ID and per-category row counts, every flagged or individually reviewed row, the number of rows per category that were not individually reviewed, causal findings, counter-evidence, conclusion, confidence, limitations, and non-destructive actions. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
       "outputs": [
         "dialog_report"
       ],

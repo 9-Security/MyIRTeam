@@ -1,0 +1,133 @@
+{
+  "export_schema": "graph_v1",
+  "tool_name": "IR_Collect",
+  "tool_version": "0.24.2",
+  "generated_at": "2026-11-18T09:00:00Z",
+  "seed_type": "Hash",
+  "seed_value": "5df7e547af1609c6abf134cb4429c7c9cf822b15",
+  "max_depth": 2,
+  "per_hop_fanout": 25,
+  "host_count": 2,
+  "nodes": [
+    {
+      "type": "Hash",
+      "value": "5df7e547af1609c6abf134cb4429c7c9cf822b15",
+      "depth": 0,
+      "hosts": [
+        "WKSTN-DEMO-01",
+        "SRV-DEMO-02"
+      ]
+    },
+    {
+      "type": "FileName",
+      "value": "updsvc.exe",
+      "depth": 1,
+      "hosts": [
+        "WKSTN-DEMO-01",
+        "SRV-DEMO-02"
+      ]
+    },
+    {
+      "type": "Path",
+      "value": "C:\\Users\\alice\\AppData\\Roaming\\Microsoft\\Network\\updsvc.exe",
+      "depth": 1,
+      "hosts": [
+        "WKSTN-DEMO-01"
+      ]
+    },
+    {
+      "type": "Path",
+      "value": "C:\\Windows\\Temp\\updsvc.exe",
+      "depth": 1,
+      "hosts": [
+        "SRV-DEMO-02"
+      ]
+    },
+    {
+      "type": "User",
+      "value": "DEMO\\alice",
+      "depth": 2,
+      "hosts": [
+        "WKSTN-DEMO-01"
+      ]
+    },
+    {
+      "type": "User",
+      "value": "DEMO\\svc_backup",
+      "depth": 2,
+      "hosts": [
+        "WKSTN-DEMO-01",
+        "SRV-DEMO-02"
+      ]
+    },
+    {
+      "type": "TaskName",
+      "value": "\\Microsoft\\Windows\\NetSync\\Updater",
+      "depth": 2,
+      "hosts": [
+        "WKSTN-DEMO-01"
+      ]
+    },
+    {
+      "type": "ServiceName",
+      "value": "NetSyncSvc",
+      "depth": 2,
+      "hosts": [
+        "SRV-DEMO-02"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from_type": "Hash",
+      "from_value": "5df7e547af1609c6abf134cb4429c7c9cf822b15",
+      "to_type": "FileName",
+      "to_value": "updsvc.exe",
+      "depth": 1
+    },
+    {
+      "from_type": "Hash",
+      "from_value": "5df7e547af1609c6abf134cb4429c7c9cf822b15",
+      "to_type": "Path",
+      "to_value": "C:\\Users\\alice\\AppData\\Roaming\\Microsoft\\Network\\updsvc.exe",
+      "depth": 1
+    },
+    {
+      "from_type": "Hash",
+      "from_value": "5df7e547af1609c6abf134cb4429c7c9cf822b15",
+      "to_type": "Path",
+      "to_value": "C:\\Windows\\Temp\\updsvc.exe",
+      "depth": 1
+    },
+    {
+      "from_type": "Path",
+      "from_value": "C:\\Users\\alice\\AppData\\Roaming\\Microsoft\\Network\\updsvc.exe",
+      "to_type": "User",
+      "to_value": "DEMO\\alice",
+      "depth": 2
+    },
+    {
+      "from_type": "Path",
+      "from_value": "C:\\Users\\alice\\AppData\\Roaming\\Microsoft\\Network\\updsvc.exe",
+      "to_type": "TaskName",
+      "to_value": "\\Microsoft\\Windows\\NetSync\\Updater",
+      "depth": 2
+    },
+    {
+      "from_type": "Path",
+      "from_value": "C:\\Windows\\Temp\\updsvc.exe",
+      "to_type": "ServiceName",
+      "to_value": "NetSyncSvc",
+      "depth": 2
+    },
+    {
+      "from_type": "Path",
+      "from_value": "C:\\Windows\\Temp\\updsvc.exe",
+      "to_type": "User",
+      "to_value": "DEMO\\svc_backup",
+      "depth": 2
+    }
+  ],
+  "node_count": 8,
+  "edge_count": 7
+}

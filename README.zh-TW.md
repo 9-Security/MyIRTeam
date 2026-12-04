@@ -29,6 +29,10 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 
 它不是 EDR、不是防毒軟體，也不是自動下結論的引擎。它不取代受過訓練的分析師，而是讓分析師以更快、更安全、紀錄更完整的方式工作。調查結果在用於圍堵或報告之前，仍需人員覆核。
 
+## 5 分鐘上手
+
+[合成示範案例](examples/demo-case/README.zh-TW.md)帶你走過一起虛構的跨兩台主機入侵（巨集文件、編碼 PowerShell、排程工作、以服務帳號橫向移動、新增服務），任何作業系統都能執行，不需要 `IR_Collect.exe` 或真實證據。可以把 agent 的結果和[報告範例](examples/demo-case/example-report.md)比較；範例依照所有 workflow 共用的[調查報告範本](templates/report-template.md)撰寫。
+
 ## Agent-neutral 核心
 
 ```text
@@ -46,7 +50,7 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 - `@shar` 是 AGY adapter 沿用的 SOC 因果分析別名；其他 agent 直接執行同一推理階段即可。
 - Adapter 可以改變 UI 與命令名稱,不能改變 MCP 證據邊界及「線索不是判決」原則。
 
-`myirteam-core` 是跨平台、唯讀的 discovery server,提供 `get_bootstrap_instructions`、`resolve_investigation_intent`、`get_project_capabilities`、`get_workflow`、`get_evidence_schema`;它不讀 live 主機或 evidence path。resolver 只依 manifest 與參數是否存在決定 workflow，不會開啟路徑。即使 agent 無法直接讀取專案檔案,也能透過 MCP 取得相同契約。
+`myirteam-core` 是跨平台、唯讀的 discovery server,提供 `get_bootstrap_instructions`、`resolve_investigation_intent`、`get_project_capabilities`、`get_workflow`、`get_evidence_schema`、`get_report_template`（所有 workflow 最終報告共用的[調查報告範本](templates/report-template.md)）;它不讀 live 主機或 evidence path。resolver 只依 manifest 與參數是否存在決定 workflow，不會開啟路徑。即使 agent 無法直接讀取專案檔案,也能透過 MCP 取得相同契約。
 
 四個 server 都透過 MCP initialization `instructions` 宣告共通入口與禁止繞過規則，
 讓不會自動讀取 workspace 文件的 client 也能取得最低限度的執行提示。
@@ -183,6 +187,8 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 - 通用 MCP 設定範本:[`mcp-config.example.json`](mcp-config.example.json)
 - 可攜部署與 USB 搬移:[`PORTABLE.md`](PORTABLE.md)
 - 實驗室分析主機部署檢查清單:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- 調查報告範本:[`templates/report-template.md`](templates/report-template.md)
+- 合成示範案例與上手指南:[`examples/demo-case/`](examples/demo-case/README.zh-TW.md)
 - Evidence／Workflow schemas:[`schemas/`](schemas/)
 - 機器可讀工作流:[`workflows/`](workflows/)
 - 外部工具放置規範:[`External Tools/README.md`](External%20Tools/README.md)

@@ -35,6 +35,9 @@ vendor, role system, or slash-command support.
 - `dialog_report` means a response in the current chat only. Do not create Markdown,
   HTML, JSON, or other report files unless the user explicitly requests a file.
 - HTML reports always require explicit user opt-in after the dialog report.
+- Structure the dialog report with the report template
+  (`myirteam-core/get_report_template`, `myirteam://report-template`, or
+  `templates/report-template.md`) in the user's language.
 - Tool matches and Guided Hunt leads are not verdicts. Distinguish observed evidence,
   inference, uncertainty, contradiction, missing evidence, and tool limitations.
 - Never claim a host is safe when a required baseline is unavailable.

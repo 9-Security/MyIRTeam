@@ -11,6 +11,7 @@ It does not inspect a live host, open evidence paths, or run forensic executable
 - `resolve_investigation_intent`
 - `get_workflow`
 - `get_evidence_schema`
+- `get_report_template`
 
 ## Run
 

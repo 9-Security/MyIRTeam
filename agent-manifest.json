@@ -61,6 +61,7 @@
       "myirteam://bootstrap",
       "myirteam://schemas/evidence-envelope-v1",
       "myirteam://schemas/workflow-v1",
+    "myirteam://report-template",
       "myirteam://workflows/{workflow_id}"
     ]
   },
@@ -95,7 +96,9 @@
           "收集包",
           "證據資料夾",
           "artifact folder",
-          "analysis report"
+          "analysis report",
+          "ir_collect report",
+          "ir_collect 報告"
         ]
       },
       {
@@ -266,14 +269,16 @@
         "get_bootstrap_instructions",
         "resolve_investigation_intent",
         "get_workflow",
-        "get_evidence_schema"
+        "get_evidence_schema",
+        "get_report_template"
       ],
       "read_only_tools": [
         "get_project_capabilities",
         "get_bootstrap_instructions",
         "resolve_investigation_intent",
         "get_workflow",
-        "get_evidence_schema"
+        "get_evidence_schema",
+        "get_report_template"
       ],
       "gated_tools": []
     },

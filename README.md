@@ -56,6 +56,15 @@ replace a trained analyst: it gives one a faster, safer, and better-documented
 way to work. Findings still need human review before they drive containment or
 reporting.
 
+## Try it in five minutes
+
+The [synthetic demo case](examples/demo-case/README.md) walks through a fictional
+two-host intrusion (macro document, encoded PowerShell, scheduled task, lateral
+movement with a service account, new service) on any operating system, without
+`IR_Collect.exe` or real evidence. Compare your agent's answer with the
+[example report](examples/demo-case/example-report.md), which follows the
+[investigation report template](templates/report-template.md) every workflow uses.
+
 ## Agent-neutral core
 
 ```text
@@ -77,7 +86,9 @@ Any MCP-capable AI agent
 
 `myirteam-core` is a cross-platform, read-only discovery server that provides
 `get_bootstrap_instructions`, `resolve_investigation_intent`,
-`get_project_capabilities`, `get_workflow`, and `get_evidence_schema`. It never
+`get_project_capabilities`, `get_workflow`, `get_evidence_schema`, and
+`get_report_template` (the [investigation report template](templates/report-template.md)
+every workflow uses for its final report). It never
 reads the live host or an evidence path. The resolver selects a workflow from the
 manifest and from which parameters are present; it does not open paths. Agents that
 cannot read project files directly still receive the same contract through MCP.
@@ -285,6 +296,8 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 - Generic MCP configuration template: [`mcp-config.example.json`](mcp-config.example.json)
 - Portable deployment and USB relocation: [`PORTABLE.md`](PORTABLE.md)
 - Lab analysis host deployment checklist: [`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- Investigation report template: [`templates/report-template.md`](templates/report-template.md)
+- Synthetic demo case and quickstart: [`examples/demo-case/`](examples/demo-case/README.md)
 - Evidence / workflow schemas: [`schemas/`](schemas/)
 - Machine-readable workflows: [`workflows/`](workflows/)
 - External tool placement: [`External Tools/README.md`](External%20Tools/README.md)

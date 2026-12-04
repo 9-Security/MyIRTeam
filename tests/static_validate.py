@@ -16,6 +16,7 @@ ARTIFACT_MCP_SERVER = ROOT / "artifact-forensic-mcp" / "server.py"
 LEDGER_PACKAGE_DIR = ROOT / "packages" / "mcp-evidence-ledger"
 LEDGER_CORE_DIR = LEDGER_PACKAGE_DIR / "src" / "mcp_evidence_ledger"
 AGENT_MANIFEST = ROOT / "agent-manifest.json"
+REPORT_TEMPLATE = ROOT / "templates" / "report-template.md"
 GENERIC_MCP_CONFIG = ROOT / "mcp-config.example.json"
 EXTERNAL_TOOL_MANIFEST = ROOT / "External Tools" / "external_tools_manifest.json"
 PORTABLE_LAUNCHER = ROOT / "portable_mcp.py"
@@ -646,6 +647,8 @@ def main() -> int:
             "description", ""
         ):
             fail(f"Workflow {workflow_id} must define chat-only dialog-report delivery.")
+        if "myirteam-core/get_report_template" not in dialog_states[0].get("description", ""):
+            fail(f"Workflow {workflow_id} dialog-report must reference the report template.")
         for state in states:
             kind = state.get("kind")
             if kind == "mcp_call" and not state.get("tool"):
@@ -676,6 +679,13 @@ def main() -> int:
                     fail(f"Workflow {workflow_id} references unknown tool {qualified_name}.")
                 if tool_name in set(manifest_servers[server_id].get("gated_tools", [])):
                     fail(f"Workflow {workflow_id} must not include gated tool {qualified_name}.")
+
+    if not REPORT_TEMPLATE.is_file() or not re.search(
+        r"<!-- myirteam-report-template: \d+\.\d+ -->", REPORT_TEMPLATE.read_text(encoding="utf-8")
+    ):
+        fail("templates/report-template.md must exist and carry a myirteam-report-template version marker.")
+    if "myirteam://report-template" not in manifest.get("policy", {}).get("contract_resources", []):
+        fail("agent-manifest.json must declare the myirteam://report-template contract resource.")
 
     schema_paths = manifest.get("schemas", {})
     if set(schema_paths) != {"evidence_envelope", "workflow"}:

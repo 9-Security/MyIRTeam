@@ -29,7 +29,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - 目標：讓任何 agent 發現專案能力、schema 與工作流。
 - 入口：`core-mcp/server.py`。
 - 性質：跨平台、唯讀,不碰 live 主機或 evidence path。
-- 能力：`get_project_capabilities`、`get_bootstrap_instructions`、`resolve_investigation_intent`、`get_workflow`、`get_evidence_schema`。
+- 能力：`get_project_capabilities`、`get_bootstrap_instructions`、`resolve_investigation_intent`、`get_workflow`、`get_evidence_schema`、`get_report_template`（[調查報告範本](templates/report-template.md)：摘要與處置、案件欄位、帶評估狀態的發現、時間軸、反證、ATT&CK、去武裝化 IoC、覆蓋與限制、L1→L2 升級判斷、建議行動、保管鏈錨點）。
 - MCP initialization `instructions` 也會傳送最小入口與禁止繞過規則；client 是否自動採用仍取決於 runtime。
 - 若 runtime 不會自動載入 workspace 指令，先匯入 `BOOTSTRAP.md`，或在 MCP 可用後先呼叫 `get_bootstrap_instructions`。
 - 每個新調查對話先呼叫 `resolve_investigation_intent`；resolver 已取得必要輸入時，依其 workflow ID 呼叫 `get_workflow` 並直接執行。需要完整能力清單時再呼叫 `get_project_capabilities`。
@@ -132,7 +132,7 @@ preflight
 
 適用：已有 KAPE／triage 輸出、解壓後的 IR_Collect case、collector CSV 資料夾或 triage ZIP。
 
-1. `get_ircollect_info` 確認 exe、版本、SHA-256、schema 與 evidence roots。
+1. `get_ircollect_info` 確認 exe、版本、SHA-256、schema 與 evidence roots。引擎缺失或完整性不符時，若輸入全部是既有的 IR_Collect JSON 報告（`summary_v3`、`correlation_v1`、`graph_v1`），仍可只用 `ingest_analysis_report` 分析（不執行引擎），並把引擎狀態列為限制；資料夾、ZIP、`correlate_hosts` 與 `expand_investigation_graph` 需要已驗證的引擎，否則停止並回報阻礙。
 2. ZIP 有 `.sha256` sidecar 時，先用 `artifact-forensic/verify_sha256_manifest` 驗證並保留 MATCH／MISMATCH 狀態。
 3. 資料夾用 `analyze_artifact_folder`；ZIP 用 `analyze_triage_zip`；既有 JSON 用 `ingest_analysis_report`。
 4. ZIP 的 bounded 回應無法確認 raw artifact 覆蓋或需要定向驗證時，用 `inventory_archive_members` 取得各類 `PRESENT`／`NOT_OBSERVED`、可解析與阻擋數量，再找精確 member。結構化 artifact 用 `parse_archive_member_with_eztools`；EVTX 規則補證用 `analyze_evtx_archive_member_with_hayabusa`；程式檔依需要用 `inspect_archive_member_binary`、`analyze_archive_member_with_capa` 與 `scan_archive_member_with_yara`。不得把 ZIP member 送入 standalone 工具，也不得用 Shell 解壓替代。
@@ -191,7 +191,7 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 | 能力 | 內容 |
 |---|---|
 | Prompts | `myirteam-core` 依 manifest 為每個 workflow 自動產生一個 prompt（名稱即 workflow ID，參數為該 workflow 的必要輸入與選填 `request`）。Claude Code 顯示為 `/mcp__myirteam-core__<workflow_id>`。Prompt 仍要求先呼叫 `resolve_investigation_intent`，resolver 結果為準 |
-| Resources | `myirteam://manifest`、`myirteam://bootstrap`、`myirteam://schemas/evidence-envelope-v1`、`myirteam://schemas/workflow-v1`、`myirteam://workflows/{workflow_id}`；原有 tools 保留給不支援 resources 的 client |
+| Resources | `myirteam://manifest`、`myirteam://bootstrap`、`myirteam://schemas/evidence-envelope-v1`、`myirteam://schemas/workflow-v1`、`myirteam://report-template`、`myirteam://workflows/{workflow_id}`；原有 tools 保留給不支援 resources 的 client |
 | Structured content | `evidence_v1` 回應以 MCP `structuredContent` 回傳 envelope，text content 為同一份 JSON；`legacy`（僅在 operator 啟用時）維持原本純文字或舊格式 |
 | `outputSchema` | 暫不宣告：operator 仍可重新啟用 `legacy`，無法符合 envelope schema，client 會拒絕不符合宣告 schema 的結果。待 legacy 退場後再宣告 |
 | Legacy 退場 | 三階段：deprecated（已完成）→ default off（現行：預設拒絕 legacy 並回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`，工具不執行；僅 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 可暫時啟用，未設定或無法辨識的值一律視為關閉）→ removed（只接受 `evidence_v1` 並宣告 `outputSchema`）。目前階段見 manifest `policy.legacy_response_retirement` |
