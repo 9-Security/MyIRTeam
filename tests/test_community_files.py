@@ -38,6 +38,8 @@ LINKED_DOCUMENTS = (
     "usb-collect/README.zh-TW.md",
     "usb-collect/FIELD_SOP.md",
     "usb-collect/FIELD_SOP.zh-TW.md",
+    "ir-collect-mcp/DESIGN.md",
+    "ir-collect-mcp/DESIGN.zh-TW.md",
     "mcp-server/README.md",
     "mcp-server/README.zh-TW.md",
     "artifact-forensic-mcp/README.md",

@@ -14,10 +14,9 @@ Codex、Cursor、AGY、独自エージェントのいずれでも同じコア機
 この形式に対応するエージェントの入口であり、[`.agents/`](.agents/) は任意の AGY アダプターで
 あってコア依存ではありません。
 
-> 他のドキュメントの言語：`BOOTSTRAP.md`、`CLAUDE.md`、`SECURITY.md`、
-> `ir-collect-mcp/README.md`、`AI_AGENT_GUIDE.md`、`AGENTS.md`、`PORTABLE.md`、
-> `DEPLOYMENT_CHECKLIST.md`、`mcp-server/` と `artifact-forensic-mcp/` の README、`usb-collect/` のマニュアルは英語です（最初の 4 つ以外には繁体字中国語訳もあります）。
-> `ir-collect-mcp/DESIGN.md` は現在、繁体字中国語です。
+> 他のドキュメントの言語：任意の AGY アダプター（`.agents/`、繁体字中国語）を除き、すべて英語です。`AI_AGENT_GUIDE.md`、`AGENTS.md`、`PORTABLE.md`、
+> `DEPLOYMENT_CHECKLIST.md`、`ir-collect-mcp/DESIGN.md`、`mcp-server/` と `artifact-forensic-mcp/` の README、
+> `usb-collect/` のマニュアルには繁体字中国語訳（`*.zh-TW.md`）もあり、`tests/test_translations.py` が整合を確認します。
 
 ## なぜ MyIRTeam か
 
