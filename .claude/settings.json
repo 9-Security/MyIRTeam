@@ -1,9 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
-    "ask": [
-      "mcp__ir-collect__collect_triage_package"
-    ],
     "deny": [
       "Edit(./cases/ledger/**)",
       "Write(./cases/ledger/**)",
@@ -15,6 +12,9 @@
       "Write(./.claude/settings.local.json)",
       "Edit(./.claude/state/**)",
       "Write(./.claude/state/**)"
+    ],
+    "ask": [
+      "mcp__ir-collect__collect_triage_package"
     ]
   },
   "hooks": {
@@ -53,5 +53,9 @@
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "claude-cursor-orchestration@anthropic-plugin-directory": true,
+    "codex-review@anthropic-plugin-directory": true
   }
 }
