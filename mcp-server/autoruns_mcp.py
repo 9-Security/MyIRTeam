@@ -509,6 +509,33 @@ def check_file_signatures_batch(
     return local_response(response_format, "check_file_signatures_batch", result)
 
 
+def collect_running_processes(identifiers: list[str]) -> dict[str, Any]:
+    """Run the fixed process query; returns the raw result dict or {"error": ...}.
+
+    Shared by list_running_processes and build_process_tree_snapshot. Tools must
+    not call other audited tools: those return Evidence Envelopes (or MCP
+    CallToolResult objects), not the raw result, and would add ledger records.
+    """
+    rows = run_powershell_json(
+        PS_LIST_RUNNING_PROCESSES,
+        {"FORENSIC_PROCESS_FILTERS_JSON": json.dumps(identifiers)},
+    )
+    if isinstance(rows, dict) and "error" in rows:
+        return rows
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list):
+        rows = []
+    return {
+        "schema_version": "1.0",
+        "collected_at_utc": utc_now(),
+        "filters": identifiers,
+        "matched_processes": len(rows),
+        "processes": rows,
+        "note": "Null paths or command lines are evidence limitations, not proof of absence.",
+    }
+
+
 @mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
 @audited(LEDGER)
 def list_running_processes(
@@ -522,26 +549,9 @@ def list_running_processes(
     except ValueError as exc:
         return local_response(response_format, "list_running_processes", {"error": str(exc)})
 
-    script = PS_LIST_RUNNING_PROCESSES
-    rows = run_powershell_json(
-        script,
-        {"FORENSIC_PROCESS_FILTERS_JSON": json.dumps(identifiers)},
-    )
-    if isinstance(rows, dict) and "error" in rows:
-        return local_response(response_format, "list_running_processes", rows)
-    if isinstance(rows, dict):
-        rows = [rows]
-    if not isinstance(rows, list):
-        rows = []
-
-    result = {
-        "schema_version": "1.0",
-        "collected_at_utc": utc_now(),
-        "filters": identifiers,
-        "matched_processes": len(rows),
-        "processes": rows,
-        "note": "Null paths or command lines are evidence limitations, not proof of absence.",
-    }
+    result = collect_running_processes(identifiers)
+    if "error" in result:
+        return local_response(response_format, "list_running_processes", result)
     target = ",".join(identifiers) if identifiers else current_host_identifier()
     return local_response(response_format, "list_running_processes", result, "live_process", target)
 
@@ -704,10 +714,6 @@ def build_process_tree_snapshot(
 ) -> Any:
     """Return a same-snapshot process list with observable parent metadata.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
-    process_result = list_running_processes(None)
-    if "error" in process_result:
-        return local_response(response_format, "build_process_tree_snapshot", process_result, "live_process")
-
     try:
         identifiers = normalize_identifiers(process_identifiers)
     except ValueError as exc:
@@ -717,6 +723,11 @@ def build_process_tree_snapshot(
             {"error": str(exc)},
             "live_process",
         )
+
+    # One unfiltered query so parents are resolved from the same snapshot.
+    process_result = collect_running_processes([])
+    if "error" in process_result:
+        return local_response(response_format, "build_process_tree_snapshot", process_result, "live_process")
 
     rows = process_result.get("processes", [])
     by_pid = {
