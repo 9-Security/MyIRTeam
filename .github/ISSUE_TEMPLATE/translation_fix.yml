@@ -11,7 +11,9 @@ body:
         changes a rule, has fallen behind the English version, or is hard to
         read. See [Translations](https://github.com/9-Security/MyIRTeam/blob/main/CONTRIBUTING.md#translations)
         for how translations are kept in step. You may write this issue in
-        English, Traditional Chinese, or Japanese.
+        English, Traditional Chinese, or Japanese. A mistake in the English
+        source is a bug: use the bug report form with the Documentation
+        component instead.
 
         **Do not attach real evidence**, even as an example sentence.
   - type: dropdown
@@ -21,7 +23,6 @@ body:
       options:
         - Traditional Chinese (*.zh-TW.md, docs/zh-TW/agents/)
         - Japanese (README.ja.md)
-        - English source is unclear or wrong
     validations:
       required: true
   - type: input

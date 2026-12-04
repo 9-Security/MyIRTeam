@@ -119,7 +119,11 @@ def test_issue_forms() -> None:
     # Every language a document is translated into must be selectable.
     languages = {"*.zh-TW.md": "Traditional Chinese", "*.ja.md": "Japanese"}
     for pattern, language in languages.items():
-        if any(ROOT.glob(pattern)):
+        translated = (
+            path for path in ROOT.rglob(pattern)
+            if not any(part.startswith(".") for part in path.relative_to(ROOT).parts)
+        )
+        if any(translated):
             assert f"        - {language} (" in translation, f"translation_fix.yml must list {language}"
     assert "CONTRIBUTING.md#translations" in translation, "translation_fix.yml must link the translation guide"
 
