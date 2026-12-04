@@ -4,7 +4,8 @@ The project's tests are self-contained programs (``python -B <script>``) so that
 they also run on a bare Windows host without pytest. This module is the single
 list of those scripts: pytest runs each one in a subprocess and maps its exit
 code. Scripts that print a line starting with ``SKIP:`` (for example when the
-MCP SDK is not installed) are reported as skipped.
+MCP SDK is not installed) are reported as skipped, unless MYIRTEAM_REQUIRE_SDK=1
+is set, in which case a skipped SDK script fails.
 
 Manual end-to-end scripts (``e2e_*.py``) need real tools or a live host and are
 intentionally excluded.
@@ -43,6 +44,8 @@ SDK_SCRIPTS = (
 )
 ALL_SCRIPTS = SOURCE_SCRIPTS + SDK_SCRIPTS
 SCRIPT_TIMEOUT_SECONDS = 600
+# Set in CI jobs that install the MCP SDK, so an SDK test can never skip silently.
+REQUIRE_SDK_ENV = "MYIRTEAM_REQUIRE_SDK"
 
 
 def discovered_scripts() -> set[str]:
@@ -74,10 +77,11 @@ def test_script(script: str) -> None:
         timeout=SCRIPT_TIMEOUT_SECONDS,
         check=False,
     )
-    if result.returncode == 0 and any(
-        line.startswith("SKIP:") for line in result.stdout.splitlines()
-    ):
-        pytest.skip(result.stdout.strip().splitlines()[-1])
+    skip_lines = [line for line in result.stdout.splitlines() if line.startswith("SKIP:")]
+    if result.returncode == 0 and skip_lines:
+        if script in SDK_SCRIPTS and os.environ.get(REQUIRE_SDK_ENV) == "1":
+            pytest.fail(f"{script} skipped although {REQUIRE_SDK_ENV}=1: {skip_lines[0]}")
+        pytest.skip(skip_lines[0])
     assert result.returncode == 0, (
         f"{script} exited with {result.returncode}\n"
         f"stdout:\n{result.stdout[-4000:]}\nstderr:\n{result.stderr[-4000:]}"

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 
@@ -99,6 +102,28 @@ def main() -> None:
             pass
         else:
             raise AssertionError("invalid SHA-256 pins must be rejected")
+
+    # A missing manifest is a clear error (exit 2), not a traceback.
+    original_root = setup.PROJECT_ROOT
+    with tempfile.TemporaryDirectory() as temp_dir:
+        empty_root = Path(temp_dir)
+        shutil.copy2(ROOT / "portable_mcp.py", empty_root / "portable_mcp.py")
+        setup.PROJECT_ROOT = empty_root
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                assert setup.main(["--stdout"]) == 2
+            assert "external_tools_manifest.json" in stderr.getvalue()
+        finally:
+            setup.PROJECT_ROOT = original_root
+
+    for bad in (["--write-reference", "--stdout"], ["--check-reference", "--client", "claude"]):
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                setup.parse_args(bad)
+        except SystemExit as exc:
+            assert exc.code == 2, bad
+        else:
+            raise AssertionError(f"reference flags must reject {bad}")
 
     rendered = json.dumps(config)
     for variable in ("IRCOLLECT_EXE", "HAYABUSA_EXE", "CAPA_EXE", "YARA_EXE", "YARAX_EXE"):

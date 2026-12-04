@@ -642,6 +642,25 @@ def parse_sha256_manifest(path: Path) -> dict[str, Any]:
     return {"entries": entries, "invalid_lines": invalid_lines}
 
 
+def manifest_target_candidate(manifest: Path, target_text: str) -> Path:
+    """Resolve a manifest target relative to the manifest folder.
+
+    Manifests are usually written on Windows with '\\' separators. On POSIX a
+    backslash is a legal filename character, so the literal name is tried first
+    and the separator-converted path is used only when the literal file does not
+    exist. Either way the caller applies the evidence-root check to the result.
+    """
+
+    def build(value: str) -> Path:
+        expanded = Path(os.path.expandvars(os.path.expanduser(value)))
+        return expanded if expanded.is_absolute() else manifest.parent / expanded
+
+    literal = build(target_text)
+    if os.sep == "\\" or "\\" not in target_text or literal.exists():
+        return literal
+    return build(target_text.replace("\\", "/"))
+
+
 def verify_sha256_manifest_impl(
     cfg: Config,
     manifest_path: str,
@@ -686,14 +705,7 @@ def verify_sha256_manifest_impl(
             implicit_target_used = True
             candidate = manifest.with_suffix("")
         else:
-            target_value = str(target_text)
-            if os.sep == "/":
-                # Manifests are usually written on Windows. On POSIX a backslash is
-                # a filename character, which would hide '..\\' traversal from the
-                # root check, so treat it as a path separator.
-                target_value = target_value.replace("\\", "/")
-            expanded = Path(os.path.expandvars(os.path.expanduser(target_value)))
-            candidate = expanded if expanded.is_absolute() else manifest.parent / expanded
+            candidate = manifest_target_candidate(manifest, str(target_text))
         try:
             target = candidate.resolve()
         except OSError as exc:

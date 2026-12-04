@@ -265,6 +265,38 @@ def build_evidence_envelope(
     }
 
 
+def is_disabled_legacy_request(response_format: Any) -> bool:
+    """True when the caller asked for legacy output and the operator disabled it."""
+    return (
+        normalize_response_format(None if response_format is None else str(response_format))
+        == LEGACY_RESPONSE_FORMAT
+        and not legacy_response_format_enabled()
+    )
+
+
+def legacy_disabled_envelope(
+    *,
+    tool: str,
+    target_type: str = "project_contract",
+    target_identifier: Any = "response_format=legacy",
+    snapshot_id: str | None = None,
+) -> dict[str, Any]:
+    """Fail-closed refusal for a legacy request while legacy output is disabled."""
+    return build_evidence_envelope(
+        tool=tool,
+        target_type=target_type,
+        target_identifier=target_identifier,
+        data={
+            "error": (
+                f'response_format="legacy" is disabled on this server by {ENV_LEGACY_RESPONSE_FORMAT}. '
+                'Use response_format="evidence_v1". The tool was not run.'
+            ),
+            "code": LEGACY_DISABLED_CODE,
+        },
+        snapshot_id=snapshot_id,
+    )
+
+
 def format_tool_response(
     response_format: str | None,
     *,
@@ -283,17 +315,11 @@ def format_tool_response(
     if normalized == LEGACY_RESPONSE_FORMAT:
         if legacy_response_format_enabled():
             return data
-        return build_evidence_envelope(
+        # Defence in depth: audited tools refuse before running (see ledger.audited).
+        return legacy_disabled_envelope(
             tool=tool,
             target_type=target_type,
             target_identifier=target_identifier,
-            data={
-                "error": (
-                    'response_format="legacy" is disabled on this server '
-                    f"({ENV_LEGACY_RESPONSE_FORMAT}=off). Use response_format=\"evidence_v1\"."
-                ),
-                "code": LEGACY_DISABLED_CODE,
-            },
             snapshot_id=snapshot_id,
         )
     return build_evidence_envelope(

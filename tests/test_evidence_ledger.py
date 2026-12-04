@@ -331,8 +331,51 @@ def test_failed_genesis_leaves_no_files(root: Path) -> None:
     assert list((root / "genesis").rglob("*.jsonl")) == []
 
 
+def test_disabled_legacy_is_refused_before_execution(root: Path) -> None:
+    import os
+
+    ledger = EvidenceLedger("decorated", root=root, enabled=True)
+    calls: list[str] = []
+
+    @audited(ledger)
+    def host_changing_tool(path: str, response_format: str = "evidence_v1") -> str:
+        calls.append(path)
+        return "collected"
+
+    @audited(ledger)
+    async def async_tool(ctx: object, path: str, response_format: str = "evidence_v1") -> str:
+        calls.append(path)
+        return "collected"
+
+    previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    try:
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "false"
+        refused = unwrap(host_changing_tool("C:\\x", response_format=" LEGACY "))
+        assert calls == [], "a disabled legacy request must not run the tool"
+        assert refused["status"] == "FAILED"
+        assert refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+        assert refused["tool"] == "decorated/host_changing_tool"
+        assert "MYIRTEAM_LEGACY_RESPONSE_FORMAT" in refused["data"]["error"]
+        assert refused["provenance"]["ledger_ref"]["seq"] == 1, "the refusal is sealed"
+        async_refused = unwrap(asyncio.run(async_tool(object(), "C:\\y", response_format="legacy")))
+        assert calls == [] and async_refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+
+        # evidence_v1 is unaffected by the switch.
+        assert host_changing_tool("C:\\z") == "collected" and calls == ["C:\\z"]
+
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "on"
+        assert host_changing_tool("C:\\w", response_format="legacy") == "collected"
+    finally:
+        if previous is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous
+    assert ledger.path is not None and verify_ledger_file(ledger.path)["status"] == "VALID"
+
+
 def main() -> None:
     tests = [
+        test_disabled_legacy_is_refused_before_execution,
         test_partial_write_is_rolled_back,
         test_unrecoverable_partial_write_rotates,
         test_failed_genesis_leaves_no_files,

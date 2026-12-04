@@ -293,6 +293,20 @@ def main() -> None:
         assert mixed["status_counts"]["MISSING"] == 1
         assert mixed["status_counts"]["INVALID"] == 1
 
+        # Windows-style separators resolve on every platform; on POSIX a file whose
+        # name really contains a backslash is still verified by its literal name.
+        (evidence / "sub").mkdir()
+        (evidence / "sub" / "nested.bin").write_bytes(b"nested")
+        nested_sha = hashlib.sha256(b"nested").hexdigest()
+        lines = nested_sha + " *sub\\nested.bin\n"
+        if os.sep == "/":
+            (evidence / "odd\\name.bin").write_bytes(b"odd")
+            lines += hashlib.sha256(b"odd").hexdigest() + " *odd\\name.bin\n"
+        separators = evidence / "separators.sha256"
+        separators.write_text(lines, encoding="utf-8")
+        separated = m.verify_sha256_manifest_impl(cfg, str(separators), 10)
+        assert separated["status_counts"]["MATCH"] == len(lines.splitlines()), separated
+
         integrity = m.integrity_status(cfg)
         assert integrity["status"] == "SUCCESS" and integrity["verified"] is True
         mismatch = m.integrity_status(

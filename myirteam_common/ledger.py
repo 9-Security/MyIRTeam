@@ -46,6 +46,7 @@ import time
 from typing import Any, Callable
 import uuid
 
+from myirteam_common.evidence import is_disabled_legacy_request, legacy_disabled_envelope
 from myirteam_common.transport import is_evidence_envelope, to_tool_result
 
 
@@ -386,12 +387,27 @@ def _bind_arguments(signature: inspect.Signature, args: tuple, kwargs: dict) -> 
     }
 
 
+def _legacy_refusal(
+    ledger: EvidenceLedger, tool_name: str, arguments: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Refuse a disabled legacy request before the tool runs (no host or evidence access)."""
+    if "response_format" not in arguments:
+        return None
+    if not is_disabled_legacy_request(arguments["response_format"]):
+        return None
+    return legacy_disabled_envelope(tool=f"{ledger.server_id}/{tool_name}")
+
+
 def audited(ledger: EvidenceLedger) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Decorator that seals every call of an MCP tool into ``ledger``.
 
     After sealing, Evidence Envelopes are returned as MCP structured content
     (see ``myirteam_common.transport``); the ledger ``result_sha256`` is the
     SHA-256 of the canonical JSON of that structured content.
+
+    A ``response_format="legacy"`` request is refused before the tool runs when
+    the operator disabled legacy output (``MYIRTEAM_LEGACY_RESPONSE_FORMAT``);
+    the refusal is sealed like any other call.
 
     Apply it below ``@mcp.tool(...)`` so FastMCP registers the audited wrapper.
     ``functools.wraps`` keeps the original signature and docstring, which
@@ -409,6 +425,17 @@ def audited(ledger: EvidenceLedger) -> Callable[[Callable[..., Any]], Callable[.
                 arguments = _bind_arguments(signature, args, kwargs)
                 started = utc_now()
                 clock = time.perf_counter()
+                refusal = _legacy_refusal(ledger, tool_name, arguments)
+                if refusal is not None:
+                    return to_tool_result(
+                        ledger.seal(
+                            tool=tool_name,
+                            arguments=arguments,
+                            started_at_utc=started,
+                            duration_ms=0,
+                            response=refusal,
+                        )
+                    )
                 try:
                     response = await function(*args, **kwargs)
                 except Exception as exc:
@@ -437,6 +464,17 @@ def audited(ledger: EvidenceLedger) -> Callable[[Callable[..., Any]], Callable[.
             arguments = _bind_arguments(signature, args, kwargs)
             started = utc_now()
             clock = time.perf_counter()
+            refusal = _legacy_refusal(ledger, tool_name, arguments)
+            if refusal is not None:
+                return to_tool_result(
+                    ledger.seal(
+                        tool=tool_name,
+                        arguments=arguments,
+                        started_at_utc=started,
+                        duration_ms=0,
+                        response=refusal,
+                    )
+                )
             try:
                 response = function(*args, **kwargs)
             except Exception as exc:

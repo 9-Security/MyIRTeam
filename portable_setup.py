@@ -300,11 +300,37 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Print generated config data without writing files or creating folders.",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if (args.write_reference or args.check_reference) and (
+        args.stdout
+        or args.output
+        or args.client != "all"
+        or args.evidence_roots
+        or args.rule_roots
+        or args.python_command
+    ):
+        parser.error(
+            "--write-reference/--check-reference cannot be combined with --stdout, --output, "
+            "--client, --evidence-root, --yara-rule-root, or --python-command."
+        )
+    return args
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    try:
+        return run(args)
+    except (OSError, ValueError) as exc:
+        print(f"portable_setup: {exc}", file=sys.stderr)
+        print(
+            f"Keep '{EXTERNAL_TOOL_MANIFEST.as_posix()}' with every copy of the project; "
+            "it holds the tool SHA-256 pins used in the generated MCP config.",
+            file=sys.stderr,
+        )
+        return 2
+
+
+def run(args: argparse.Namespace) -> int:
     if args.check_reference:
         problems = check_reference_configs(PROJECT_ROOT)
         for problem in problems:
