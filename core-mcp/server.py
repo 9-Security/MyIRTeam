@@ -150,7 +150,9 @@ def resolve_investigation_intent_impl(
                 matched_signal = normalized_kind
                 break
     else:
-        request_text = str(user_request or "").casefold()
+        # The trailing space lets a keyword such as "a virus " also match at the
+        # end of a request while still refusing "a virustotal".
+        request_text = str(user_request or "").casefold() + " "
         for route in route_rows:
             for keyword in route.get("keywords", []):
                 normalized_keyword = str(keyword or "").casefold()
