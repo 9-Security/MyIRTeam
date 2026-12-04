@@ -95,7 +95,9 @@ class FakeEngine:
         self.calls: list[list[str]] = []
         self.mode = "ok"  # ok | no_output | bad_json
 
-    def __call__(self, cfg: Any, args: list[str], cwd: Path | None = None, timeout: int | None = None):
+    def __call__(self, cfg: Any, args: list[str], cwd: Path | None = None, timeout: int | None = None,
+                 *, verified_sha256: str):
+        assert verified_sha256 == cfg.expected_sha256, "callers pass the digest measured at check time"
         self.calls.append(list(args))
         if args[0] == "-analyze":
             out, payload = Path(args[2]), SUMMARY
@@ -304,7 +306,10 @@ class FakeCompleted:
 
 
 def check_run_ircollect(m: types.ModuleType, temp: Path) -> None:
-    cfg = m.Config(exe_path=temp / "IR_Collect.exe", analyze_timeout=11)
+    exe = temp / "IR_Collect.exe"
+    exe.write_bytes(b"engine")
+    digest = hashlib.sha256(b"engine").hexdigest()
+    cfg = m.Config(exe_path=exe, analyze_timeout=11)
     seen: list[dict[str, Any]] = []
     outcome: dict[str, Any] = {}
 
@@ -317,16 +322,47 @@ def check_run_ircollect(m: types.ModuleType, temp: Path) -> None:
     original = m.subprocess.run
     m.subprocess.run = fake_run
     try:
-        assert m.run_ircollect(cfg, ["-analyze", "a", "b"]) == (0, "結果", "warn")
+        assert m.run_ircollect(cfg, ["-analyze", "a", "b"], verified_sha256=digest) == (0, "結果", "warn")
         assert seen[-1]["cmd"] == [str(cfg.exe_path), "-analyze", "a", "b"]
         assert seen[-1]["timeout"] == 11 and seen[-1]["cwd"] is None and seen[-1]["check"] is False
-        m.run_ircollect(cfg, ["-c", "X"], cwd=temp, timeout=5)
+        m.run_ircollect(cfg, ["-c", "X"], cwd=temp, timeout=5, verified_sha256=digest)
         assert seen[-1]["timeout"] == 5 and seen[-1]["cwd"] == str(temp)
         outcome["raise"] = subprocess.TimeoutExpired("x", 11)
-        assert m.run_ircollect(cfg, []) == (-1, "", "IR_Collect timed out after 11s.")
+        assert m.run_ircollect(cfg, [], verified_sha256=digest) == (-1, "", "IR_Collect timed out after 11s.")
         outcome["raise"] = OSError("denied")
-        rc, _out, err = m.run_ircollect(cfg, [])
+        rc, _out, err = m.run_ircollect(cfg, [], verified_sha256=digest)
         assert rc == -1 and err.startswith("failed to launch IR_Collect")
+        del outcome["raise"]
+        calls_before = len(seen)
+        for unverified in ("", "not-a-digest"):
+            try:
+                m.run_ircollect(cfg, ["-analyze", "a", "b"], verified_sha256=unverified)
+            except m.IRCollectIntegrityError as exc:
+                assert exc.status["code"] == "IRCOLLECT_NOT_VERIFIED"
+            else:
+                raise AssertionError("an unverified digest must refuse the launch")
+        pinned = m.Config(exe_path=exe, expected_sha256="0" * 64)
+        try:
+            m.run_ircollect(pinned, [], verified_sha256=digest)
+        except m.IRCollectIntegrityError as exc:
+            assert exc.status["code"] == "IRCOLLECT_CHANGED_AFTER_VERIFICATION"
+        else:
+            raise AssertionError("the configured pin is re-checked before launch")
+        exe.write_bytes(b"swapped")
+        try:
+            m.run_ircollect(cfg, [], verified_sha256=digest)
+        except m.IRCollectIntegrityError as exc:
+            assert exc.status["sha256_at_check"] == digest
+        else:
+            raise AssertionError("a changed executable must refuse the launch")
+        exe.unlink()
+        try:
+            m.run_ircollect(cfg, [], verified_sha256=digest)
+        except m.IRCollectIntegrityError as exc:
+            assert exc.status["code"] == "IRCOLLECT_CHANGED_AFTER_VERIFICATION"
+        else:
+            raise AssertionError("a vanished executable must refuse the launch")
+        assert len(seen) == calls_before, "no refused launch reached subprocess.run"
     finally:
         m.subprocess.run = original
 

@@ -54,6 +54,16 @@ Changes to the standalone ledger package are listed in
 
 ### Fixed
 
+- The ir-collect server now re-hashes `IR_Collect.exe` immediately before it
+  launches it, and refuses to run it unless it still matches the digest measured
+  by the integrity check at the start of the operation (and the configured pin).
+  Before, the check ran first and the engine ran only after the evidence folder
+  was copied or the ZIP was extracted, so a process that could write to the exe
+  path had time to replace it. A refused launch returns an error carrying
+  `integrity.code` `IRCOLLECT_CHANGED_AFTER_VERIFICATION` and never starts the
+  engine. This narrows the time-of-check to time-of-use window to the moment
+  between the last hash and process creation; it does not close it completely.
+  The pin rules are unchanged.
 - An unknown `response_format` (for example a typo such as `evidence-v1`) is now
   refused before the tool runs, with an Evidence Envelope carrying
   `UNSUPPORTED_RESPONSE_FORMAT` and the allowed values. Before, the tool ran in

@@ -64,6 +64,102 @@ def _load_module():
     return module
 
 
+def check_exe_swap_after_integrity_check(m) -> None:
+    """TOCTOU: IR_Collect.exe replaced after the entry integrity check must not run.
+
+    Each engine-backed operation verifies the exe first, then copies, extracts, or
+    prepares evidence before launching. The exe is rewritten inside that step; the
+    launch must be refused with a structured error and subprocess.run never called.
+    """
+    original_bytes = b"trusted-engine"
+    pin = hashlib.sha256(original_bytes).hexdigest()
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td).resolve()
+        exe = root / "IR_Collect.exe"
+        host_a = root / "evidence" / "HOST-A"
+        host_b = root / "evidence" / "HOST-B"
+        for host in (host_a, host_b):
+            (host / "csv").mkdir(parents=True)
+            (host / "csv" / "prefetch.csv").write_text("name\nx.exe\n", encoding="utf-8")
+        triage_zip = root / "evidence" / "triage.zip"
+        with zipfile.ZipFile(triage_zip, "w") as archive:
+            archive.writestr("HOST-A/csv/prefetch.csv", "name\nx.exe\n")
+        cfg = m.Config(
+            exe_path=exe,
+            evidence_roots=(root / "evidence",),
+            work_dir=root / "work",
+            expected_sha256=pin,
+            allow_collection=True,
+            collect_dir=root / "collections",
+            max_zip_bytes=1024 * 1024,
+            max_zip_member_bytes=1024 * 1024,
+            max_zip_total_bytes=1024 * 1024,
+        )
+
+        launches: list[list[str]] = []
+
+        def fake_subprocess_run(cmd, **_kwargs):
+            launches.append(list(cmd))
+            raise AssertionError(f"engine launched after the exe changed: {cmd}")
+
+        def swapping(original):
+            def wrapper(*args, **kwargs):
+                result = original(*args, **kwargs)
+                exe.write_bytes(b"attacker-engine")  # same path, different bytes
+                return result
+            return wrapper
+
+        operations = [
+            ("_safe_copy_evidence_tree",
+             lambda: m.analyze_artifact_folder_impl(cfg, str(host_a), work_on_copy=True)),
+            ("_safe_extract_zip",
+             lambda: m.analyze_triage_zip_impl(cfg, str(triage_zip))),
+            ("_prepare_folders",
+             lambda: m.correlate_hosts_impl(cfg, [str(host_a), str(host_b)])),
+            ("_prepare_folders",
+             lambda: m.expand_investigation_graph_impl(cfg, "FileName", "x.exe", 1, [str(host_a)])),
+            ("collect_triage_package_gates",
+             lambda: m.collect_triage_package_impl(cfg, "Case-1", acknowledge_live_response=True)),
+        ]
+        original_subprocess_run = m.subprocess.run
+        m.subprocess.run = fake_subprocess_run
+        try:
+            for step_name, call in operations:
+                exe.write_bytes(original_bytes)
+                original_step = getattr(m, step_name)
+                setattr(m, step_name, swapping(original_step))
+                try:
+                    result = call()
+                finally:
+                    setattr(m, step_name, original_step)
+                assert "error" in result, (step_name, result)
+                integrity = result.get("integrity") or {}
+                assert integrity.get("code") == "IRCOLLECT_CHANGED_AFTER_VERIFICATION", (step_name, result)
+                assert integrity["sha256_at_check"] == pin
+                assert integrity["sha256"] == hashlib.sha256(b"attacker-engine").hexdigest()
+                assert not cfg.work_dir.exists() or not any(cfg.work_dir.iterdir()), step_name
+        finally:
+            m.subprocess.run = original_subprocess_run
+        assert launches == [], f"the swapped exe was launched: {launches}"
+
+        # Control: with no swap, the same path reaches the engine exactly once.
+        exe.write_bytes(original_bytes)
+        seen: list[list[str]] = []
+
+        def recording_run(cmd, **_kwargs):
+            seen.append(list(cmd))
+            return types.SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+
+        m.subprocess.run = recording_run
+        try:
+            result = m.analyze_artifact_folder_impl(cfg, str(host_a))
+        finally:
+            m.subprocess.run = original_subprocess_run
+        assert len(seen) == 1 and seen[0][0] == str(exe), seen
+        assert "produced no summary JSON" in result["error"], result
+
+
 def main() -> None:
     m = _load_module()
     assert "myirteam-core" in m.mcp.instructions
@@ -278,7 +374,7 @@ def main() -> None:
 
         # both gates open: mock the subprocess to fake a produced ZIP
         original = m.run_ircollect
-        def fake_run(c, args, cwd=None, timeout=None):
+        def fake_run(c, args, cwd=None, timeout=None, *, verified_sha256):
             eid = args[1]
             Path(cwd).mkdir(parents=True, exist_ok=True)
             (Path(cwd) / (eid + ".zip")).write_bytes(b"PKfake")
@@ -396,7 +492,7 @@ def main() -> None:
         )
         original_run = m.run_ircollect
 
-        def fake_analyze(_cfg, args, cwd=None, timeout=None):
+        def fake_analyze(_cfg, args, cwd=None, timeout=None, *, verified_sha256):
             Path(args[-1]).write_text(json.dumps(raw), encoding="utf-8")
             return (0, "", "")
 
@@ -409,6 +505,8 @@ def main() -> None:
         assert analyzed["provenance"]["source_zip_sha256_before"] == analyzed["provenance"]["source_zip_sha256_after"]
         assert analyzed["archive_extraction"]["extracted_file_count"] == 1
         assert not cfg.work_dir.exists() or not any(cfg.work_dir.iterdir())
+
+    check_exe_swap_after_integrity_check(m)
 
     print("ir-collect helper tests passed.")
 

@@ -78,7 +78,7 @@ async def _scenario(m, root: Path) -> None:
     )
     runs: list[list[str]] = []
 
-    def fake_run(cfg, args, cwd=None, timeout=None):
+    def fake_run(cfg, args, cwd=None, timeout=None, *, verified_sha256):
         runs.append(list(args))
         Path(cwd).mkdir(parents=True, exist_ok=True)
         (Path(cwd) / (args[1] + ".zip")).write_bytes(b"PKfake")

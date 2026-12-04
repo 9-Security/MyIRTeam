@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ir_collect.common import pe_file_version, sha256_file, utc_now
@@ -34,6 +35,61 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
         "expected_sha256": cfg.expected_sha256,
         "verified": True if cfg.expected_sha256 else None,
     }
+
+
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+class IRCollectIntegrityError(RuntimeError):
+    """IR_Collect.exe failed re-verification just before launch; the engine was not run."""
+
+    def __init__(self, status: dict[str, Any]) -> None:
+        super().__init__(status["error"])
+        self.status = status
+
+
+def reverify_ircollect_before_run(cfg: Config, verified_sha256: str) -> dict[str, Any]:
+    """Re-hash IR_Collect.exe immediately before launch.
+
+    ``verified_sha256`` is the digest that ``ircollect_integrity_status`` measured
+    at the start of the operation. The executable must still hash to that value,
+    and to the configured pin when one is set. This narrows the time-of-check to
+    time-of-use window between the entry check and process creation; it cannot
+    close it completely, because the file can still change between this hash and
+    the operating system opening the image. Any doubt refuses the launch.
+    """
+    measured_at_check = (verified_sha256 or "").strip().lower()
+    if not _SHA256_HEX.match(measured_at_check):
+        return {
+            "status": "FAILED",
+            "code": "IRCOLLECT_NOT_VERIFIED",
+            "error": "IR_Collect.exe was not verified before launch; refusing to run it.",
+            "verified": False,
+        }
+    try:
+        digest = sha256_file(cfg.exe_path).lower()
+    except OSError as exc:
+        return {
+            "status": "FAILED",
+            "code": "IRCOLLECT_CHANGED_AFTER_VERIFICATION",
+            "error": f"could not re-hash IR_Collect.exe before launch: {exc}",
+            "verified": False,
+        }
+    pin = (cfg.expected_sha256 or "").strip().lower()
+    if digest != measured_at_check or (pin and digest != pin):
+        return {
+            "status": "FAILED",
+            "code": "IRCOLLECT_CHANGED_AFTER_VERIFICATION",
+            "error": (
+                "IR_Collect.exe changed after its integrity check; refusing to run it. "
+                "Something wrote to the executable during this operation."
+            ),
+            "sha256": digest,
+            "sha256_at_check": measured_at_check,
+            "expected_sha256": cfg.expected_sha256,
+            "verified": False,
+        }
+    return {"status": "SUCCESS", "sha256": digest, "verified": True if pin else None}
 
 
 # --------------------------------------------------------------------------- #

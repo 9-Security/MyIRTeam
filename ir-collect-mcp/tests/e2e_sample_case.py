@@ -181,7 +181,10 @@ def main() -> int:
         wk_copy = reports / "wk_input"          # analyze a COPY so the fixture is never mutated
         import shutil as _sh
         _sh.copytree(sample / "WKSTN-07", wk_copy)
-        rc, _o, _e = m.run_ircollect(m.CONFIG, ["-analyze", str(wk_copy), str(reports / "summary.json")])
+        integrity = m.ircollect_integrity_status(m.CONFIG)
+        assert integrity["status"] == "SUCCESS", integrity
+        rc, _o, _e = m.run_ircollect(m.CONFIG, ["-analyze", str(wk_copy), str(reports / "summary.json")],
+                                     verified_sha256=integrity["sha256"])
         ing = m.ingest_analysis_report_impl(m.CONFIG, str(reports / "summary.json"))
         assert "error" not in ing, ing
         ing_rules = {r["id"] for r in ing["guided_hunt"]["rule_matches"]}
