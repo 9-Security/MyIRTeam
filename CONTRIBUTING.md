@@ -39,8 +39,8 @@ Security vulnerabilities are reported privately; see [SECURITY.md](SECURITY.md).
 
 - Run the [demo case](examples/demo-case/README.md) with your agent and report
   where the workflow or the report template was unclear.
-- Translate a document that exists only in Traditional Chinese (see the
-  language note in the [README](README.md)).
+- Review a Traditional Chinese translation against its English source, or
+  translate an English document (see [Translations](#translations)).
 - Add a synthetic regression fixture for a parser edge case.
 - Improve a workflow's wording where agents misread it, with a test.
 
@@ -82,13 +82,92 @@ fails. Run Python with `-B` so no `__pycache__` is written into the tree.
 | You change | Also update |
 |---|---|
 | A tool (add, rename, arguments) | `agent-manifest.json` tool lists and annotations, the server `instructions` if needed, workflows that use it, tests, and the tool list in the READMEs |
-| A workflow | `workflows/<id>.json` (validated against `schemas/workflow-v1.schema.json`), `AI_AGENT_GUIDE.md` and its translation `AI_AGENT_GUIDE.zh-TW.md` (`tests/test_translations.py` checks they agree), and the AGY adapter under `.agents/` |
+| A workflow | `workflows/<id>.json` (validated against `schemas/workflow-v1.schema.json`), `AI_AGENT_GUIDE.md` and its translation `AI_AGENT_GUIDE.zh-TW.md` (`tests/test_translations.py` checks they agree), and the AGY adapter under `.agents/` with its translation under `docs/zh-TW/agents/` (see [Adding an AGY skill or workflow](#adding-an-agy-skill-or-workflow)) |
 | The Evidence Envelope | `schemas/evidence-envelope-v1.schema.json` and `tests/test_contract_schemas.py`; keep existing fields compatible |
 | The report template | `templates/report-template.md` (bump its version marker for breaking changes) and `examples/demo-case/example-report.md` |
 | The ledger package | upstream first (`packages/mcp-evidence-ledger`), then `python -B packages/vendor_lock.py update mcp-evidence-ledger` |
 | An external tool version | only `External Tools/external_tools_manifest.json`, then `python -B portable_setup.py --write-reference` |
 
 `tests/static_validate.py` enforces most of these relationships.
+
+## Translations
+
+Every document is written in English, and the English version is
+authoritative. A translation must say the same thing; it may word it
+differently, but it must not add, drop, or change a rule.
+
+- **Where it goes.** A translation sits beside its source as `X.zh-TW.md`
+  (the README also has `README.ja.md`). The AGY adapter is the exception: AGY loads every Markdown
+  file under `.agents/skills/` and `.agents/workflows/`, so its Traditional
+  Chinese translation lives under `docs/zh-TW/agents/` at the same relative
+  path (for example `.agents/skills/autoruns.md` and
+  `docs/zh-TW/agents/skills/autoruns.md`).
+- **The language line.** Under the title, the source has
+  `English | [繁體中文](X.zh-TW.md)` and the translation has
+  `[English](X.md) | 繁體中文`, so readers can switch either way.
+- **Registration.** Add a new pair to `PAIRS` in
+  [`tests/test_translations.py`](tests/test_translations.py). AGY files are
+  paired automatically by path, and the test fails if `.agents/` and
+  `docs/zh-TW/agents/` do not hold the same Markdown files.
+- **What the test compares.** Numbered sections, code-named subsections,
+  fenced code blocks, inline code spans, link targets, table rows, numbered
+  and bullet items, and heading levels. Keep code spans, commands, tool names,
+  arguments, states, and paths identical, and keep the list and table
+  structure the same. A `` ```text `` diagram may be translated if it keeps
+  the same number of lines; any other fenced block must be identical. In a
+  translation, a link to `Y.zh-TW.md` counts as a link to `Y.md`.
+- **Change both together.** A pull request that changes an English document
+  that has a translation updates the translation in the same pull request.
+  If you cannot write the other language, keep the structure in step (the
+  test still has to pass) and ask for help with the wording in the pull
+  request.
+- **Labels the agent shows to users** (conclusion levels, questions, start
+  messages) are plain text, not code spans, so each language can word them
+  in its own way. The agent writes the dialog and the report in the language
+  the user asked in.
+
+## Adding an AGY skill or workflow
+
+The AGY adapter under `.agents/` is optional; the agent-neutral contract in
+`workflows/*.json` and `AI_AGENT_GUIDE.md` comes first. Change the adapter
+after the core workflow, and keep the two in step.
+
+1. **Skill.** Create `.agents/skills/<name>.md` with front matter:
+
+   ```markdown
+   ---
+   name: <name>
+   description: One sentence on what the skill collects or decides.
+   ---
+   ```
+
+   Use the same `<name>` as the file name, in lower case with hyphens. Name
+   the exact MCP tools it may call, the rules it follows, its output contract,
+   and its completion state. A skill returns evidence or an assessment state,
+   never a verdict that a tool made.
+2. **Workflow.** Create `.agents/workflows/<id>.md` with a `description:`
+   front matter line. Use the same `<id>` as the agent-neutral workflow in
+   `workflows/<id>.json` when there is one. Invoke a skill as
+   "Run `<name>`" (or "The evidence collector runs `<name>`");
+   `tests/static_validate_adapters.py` finds the skill references by that
+   wording and fails if a referenced skill does not exist.
+3. **Roles.** List a new skill under the role that uses it in
+   `.agents/agents.md`, as `` - `<name>` ``; the same check verifies the list.
+4. **Translation.** Add the Traditional Chinese version at the same path
+   under `docs/zh-TW/agents/`, with the language lines described above.
+5. **Keep the boundaries.** Do not weaken the rules the adapter shares with
+   `AGENTS.md` and `CLAUDE.md`: no shell, ad-hoc scripts, or self-repair
+   during an investigation, no report file without an explicit request, and
+   no `collect_triage_package` in a default flow.
+   `tests/static_validate_adapters.py` checks that `.agents/agents.md` still
+   states the first three.
+6. **Check.**
+
+   ```bash
+   python -B tests/static_validate_adapters.py
+   python -B tests/test_translations.py
+   python -B tests/test_community_files.py   # links, including the language lines
+   ```
 
 ## Pull requests
 

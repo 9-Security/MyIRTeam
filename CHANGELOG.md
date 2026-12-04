@@ -41,6 +41,9 @@ Changes to the standalone ledger package are listed in
   user asked in, with tool names, arguments, states, and evidence values kept as
   MCP returned them. The `strict-study` conclusion labels and the HTML report
   question are no longer fixed Chinese strings.
+- `CONTRIBUTING.md` explains how translations work (where they go, the
+  language lines, what `tests/test_translations.py` compares) and how to add an
+  AGY skill or workflow with its translation.
 - Changes not yet released go under `## Unreleased` in this file.
 
 ### Fixed
