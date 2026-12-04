@@ -61,10 +61,12 @@ HTML_REPORT_COMPLETE
 
 證據蒐集員執行 `autoruns`。
 
-- 優先取得 `category="*"` 的原始 tab-delimited 輸出。
-- 若輸出截斷，以官方 Category selector 分段重取。
+- 先以 `collect_autoruns(category="*", view="summary")` 取得摘要：列數、各 Category 計數、事實屬性 flags、最多 200 筆 flagged rows、原始輸出 SHA-256 與 `autoruns_snapshot_id`。
+- 需要更多列時，以 `read_autoruns_snapshot(snapshot_id, ...)` 對**同一 snapshot** 分頁（可依 Category 或 `flagged_only` 篩選）；不得為分頁重新採集。
+- 摘要回報無法辨識表頭時，改用 `view="full"`；full 輸出截斷時，以官方 Category selector 分段重取。
+- Flags 只用於排定覆核優先順序，不是判定；未被 flag 的列不代表已排除。
 - 不得讀取 MCP 以外的轉存檔補齊。
-- 產生 `review_items` 與 Baseline 完整性狀態。
+- 產生 `review_items`、Baseline 完整性狀態，以及各 Category「逐列覆核數／總列數」。
 
 沒有任何可見 Autoruns 證據時，不得繼續產生主機安全結論。
 
@@ -127,7 +129,8 @@ HTML_REPORT_COMPLETE
 | MCP Tool 未註冊 | 停止並回報 client/server 未載入；不得在調查中自行改設定，維護完成後開始新調查 |
 | Bundled EXE 缺失 | 停止並回報部署缺口；不得在調查中自行修復或建替代腳本，部署完成後開始新調查 |
 | Access denied | 保留錯誤並標示證據不完整 |
-| Autoruns 輸出截斷 | 使用 Category selector 分段重取 |
+| Autoruns 摘要無表頭 | 改用 `view="full"`；full 截斷時以 Category selector 分段重取 |
+| Autoruns snapshot 不存在 | server 已重啟或 snapshot 被淘汰；重新取得摘要，不混用不同 snapshot 的列 |
 | Signature 失敗 | 不將失敗視為未簽章 |
 | Process 未觀察到 | 標示 `NOT_OBSERVED`，不推論從未執行 |
 | Network 未觀察到 | 標示目前無可見連線，不推論歷史活動 |
@@ -144,5 +147,5 @@ HTML_REPORT_COMPLETE
 - 定向補證或明確工具限制
 - `@shar` 因果關聯結果
 - 嚴格覆核、整體結論與信心水準
-- 對話報告與逐項基準表
+- 對話報告：Snapshot ID、各 Category 列數、所有 flagged 與逐列覆核的項目、未逐列覆核的列數
 - 是否建立 HTML 的詢問

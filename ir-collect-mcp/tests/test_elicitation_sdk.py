@@ -56,7 +56,9 @@ def _validate_envelope(envelope: dict) -> None:
 
 def _payload(result) -> dict:
     assert result.content, "tool returned no content"
-    return json.loads(result.content[0].text)
+    payload = json.loads(result.content[0].text)
+    assert result.structuredContent == payload, "evidence_v1 must also be structuredContent"
+    return payload
 
 
 async def _scenario(m, root: Path) -> None:

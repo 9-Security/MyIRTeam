@@ -23,6 +23,11 @@ class FakeFastMCP:
             return function
         return decorator
 
+    def resource(self, _uri: str, **_kwargs):
+        def decorator(function):
+            return function
+        return decorator
+
     def run(self) -> None:
         pass
 

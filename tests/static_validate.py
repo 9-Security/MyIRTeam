@@ -267,6 +267,8 @@ def main() -> int:
         ("tool_annotations_required", True),
         ("evidence_ledger", "server_append_only_hash_chain"),
         ("gated_tool_operator_approval", "mcp_elicitation"),
+        ("evidence_structured_content", True),
+        ("workflow_prompts", "generated_from_manifest_workflows"),
     ):
         if policy.get(policy_name) != expected:
             fail(f"Unexpected policy value for {policy_name}.")

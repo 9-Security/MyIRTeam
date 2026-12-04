@@ -46,6 +46,8 @@ import time
 from typing import Any, Callable
 import uuid
 
+from myirteam_common.transport import is_evidence_envelope, to_tool_result
+
 
 LEDGER_SCHEMA_VERSION = "1.0"
 ENV_LEDGER_MODE = "MYIRTEAM_LEDGER"
@@ -123,12 +125,7 @@ def _ledger_root_from_env(project_root: Path) -> Path:
 
 
 def _is_evidence_envelope(value: Any) -> bool:
-    return (
-        isinstance(value, dict)
-        and isinstance(value.get("evidence_id"), str)
-        and isinstance(value.get("provenance"), dict)
-        and isinstance(value.get("limitations"), list)
-    )
+    return is_evidence_envelope(value)
 
 
 def _response_status(response: Any) -> str:
@@ -392,6 +389,10 @@ def _bind_arguments(signature: inspect.Signature, args: tuple, kwargs: dict) -> 
 def audited(ledger: EvidenceLedger) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Decorator that seals every call of an MCP tool into ``ledger``.
 
+    After sealing, Evidence Envelopes are returned as MCP structured content
+    (see ``myirteam_common.transport``); the ledger ``result_sha256`` is the
+    SHA-256 of the canonical JSON of that structured content.
+
     Apply it below ``@mcp.tool(...)`` so FastMCP registers the audited wrapper.
     ``functools.wraps`` keeps the original signature and docstring, which
     FastMCP resolves through ``__wrapped__``.
@@ -419,12 +420,14 @@ def audited(ledger: EvidenceLedger) -> Callable[[Callable[..., Any]], Callable[.
                         exc=exc,
                     )
                     raise
-                return ledger.seal(
-                    tool=tool_name,
-                    arguments=arguments,
-                    started_at_utc=started,
-                    duration_ms=int((time.perf_counter() - clock) * 1000),
-                    response=response,
+                return to_tool_result(
+                    ledger.seal(
+                        tool=tool_name,
+                        arguments=arguments,
+                        started_at_utc=started,
+                        duration_ms=int((time.perf_counter() - clock) * 1000),
+                        response=response,
+                    )
                 )
 
             return async_wrapper
@@ -445,12 +448,14 @@ def audited(ledger: EvidenceLedger) -> Callable[[Callable[..., Any]], Callable[.
                     exc=exc,
                 )
                 raise
-            return ledger.seal(
-                tool=tool_name,
-                arguments=arguments,
-                started_at_utc=started,
-                duration_ms=int((time.perf_counter() - clock) * 1000),
-                response=response,
+            return to_tool_result(
+                ledger.seal(
+                    tool=tool_name,
+                    arguments=arguments,
+                    started_at_utc=started,
+                    duration_ms=int((time.perf_counter() - clock) * 1000),
+                    response=response,
+                )
             )
 
         return wrapper

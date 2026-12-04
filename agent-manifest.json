@@ -7,7 +7,7 @@
     "tool_protocol": "MCP stdio",
     "operating_guide": "AI_AGENT_GUIDE.md",
     "bootstrap_instructions": "BOOTSTRAP.md",
-    "core_version": "1.3.0",
+    "core_version": "1.4.0",
     "license": "MIT"
   },
   "policy": {
@@ -42,7 +42,17 @@
     "gated_tool_operator_approval": "mcp_elicitation",
     "client_enforcement": {
       "claude": ".claude/settings.json"
-    }
+    },
+    "evidence_structured_content": true,
+    "evidence_output_schema_declared": false,
+    "workflow_prompts": "generated_from_manifest_workflows",
+    "contract_resources": [
+      "myirteam://manifest",
+      "myirteam://bootstrap",
+      "myirteam://schemas/evidence-envelope-v1",
+      "myirteam://schemas/workflow-v1",
+      "myirteam://workflows/{workflow_id}"
+    ]
   },
   "intent_routing": {
     "schema_version": "1.0",
@@ -269,6 +279,7 @@
       "tools": [
         "get_forensic_context",
         "collect_autoruns",
+        "read_autoruns_snapshot",
         "check_file_signatures",
         "check_file_signatures_batch",
         "list_running_processes",
@@ -290,6 +301,7 @@
       "read_only_tools": [
         "get_forensic_context",
         "collect_autoruns",
+        "read_autoruns_snapshot",
         "check_file_signatures",
         "check_file_signatures_batch",
         "list_running_processes",

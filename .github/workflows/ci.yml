@@ -34,6 +34,7 @@ jobs:
           python -B tests\test_portable_config.py
           python -B tests\test_evidence_ledger.py
           python -B tests\test_claude_guard.py
+          python -B tests\test_autoruns_summary.py
 
       - name: Install MCP SDK for integration tests
         shell: pwsh
@@ -43,3 +44,5 @@ jobs:
         shell: pwsh
         run: |
           python -B ir-collect-mcp\tests\test_elicitation_sdk.py
+          python -B tests\test_mcp_sdk_contract.py
+          python -B tests\test_contract_schemas.py

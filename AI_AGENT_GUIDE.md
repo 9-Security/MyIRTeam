@@ -100,12 +100,13 @@ preflight
 適用：詢問 live Windows 主機是否中毒、是否有可疑持久化。
 
 1. `get_forensic_context` 建立主機、權限、時區及工具基準。
-2. `collect_autoruns("*")` 建立持久化基準；若輸出不完整，按官方 Category selector 分段重取。
-3. AI 只依啟動位置、方式、檔案存在性與實際欄位產生 review items，不在此階段宣告惡意。
-4. 對 review items 才使用批次簽章、定向程序、必要網路與 DLL；需要時交叉查 Service、Task、WMI、Defender、帳號或網路背景。
-5. 建立 Autorun → Persistence object → File → Signature → Process → Network → DLL 因果鏈。
-6. 做反證覆核，分離單項風險、整體結論與信心水準。
-7. 先回傳對話報告；HTML 另行詢問。
+2. `collect_autoruns(category="*", view="summary")` 建立持久化基準摘要（計數、事實屬性 flags、最多 200 筆 flagged rows、`autoruns_snapshot_id`）。摘要無表頭時改用 `view="full"`，full 截斷時按官方 Category selector 分段重取。
+3. 以 `read_autoruns_snapshot` 對同一 snapshot 分頁，補齊截斷的 flagged rows 及判讀所需 Category 的其他列；不得為分頁重新採集。
+4. AI 只依啟動位置、方式、檔案存在性與實際欄位產生 review items，不在此階段宣告惡意。Flags 不是判定，未被 flag 的列也不代表已排除；報告需列出各 Category 逐列覆核數與總列數。
+5. 對 review items 才使用批次簽章、定向程序、必要網路與 DLL；需要時交叉查 Service、Task、WMI、Defender、帳號或網路背景。
+6. 建立 Autorun → Persistence object → File → Signature → Process → Network → DLL 因果鏈。
+7. 做反證覆核，分離單項風險、整體結論與信心水準。
+8. 先回傳對話報告；HTML 另行詢問。
 
 ### `event-investigation`
 
@@ -167,7 +168,7 @@ preflight
 |---|---|---|
 | MCP tool annotations | 四個 server 的每支工具 | 唯讀工具標示 `readOnlyHint=true`；`collect_triage_package` 標示 `readOnlyHint=false`、`destructiveHint=true`（寫入受害端可能覆寫未配置空間）。分類必須與 manifest 的 `read_only_tools`／`gated_tools` 一致，由 `tests/static_validate.py` 檢查 |
 | Evidence ledger | `local-forensic`、`ir-collect`、`artifact-forensic` | 每次工具呼叫由 server 追加一筆 JSONL 紀錄（工具、參數、UTC、狀態、`evidence_id`、回應 SHA-256），並以 `prev_hash` 串成 hash chain。預設位置 `cases/ledger/<server>/<YYYYMMDD>/`；`MYIRTEAM_LEDGER_ROOT` 可改位置，`MYIRTEAM_LEDGER=off` 可停用 |
-| Ledger 參照 | Evidence Envelope `provenance.ledger_ref` | `session_id`＋`seq` 指向對應紀錄；紀錄的 `result_sha256` 涵蓋 agent 實際收到的完整回應（含 `ledger_ref`） |
+| Ledger 參照 | Evidence Envelope `provenance.ledger_ref` | `session_id`＋`seq` 指向對應紀錄；紀錄的 `result_sha256` 是回應 `structuredContent`（含 `ledger_ref`）canonical JSON（排序鍵、緊湊格式、UTF-8）的 SHA-256 |
 | Gated collection 第三道閘門 | `ir-collect/collect_triage_package` | 部署閘門與 `acknowledge_live_response` 之後，再以 MCP elicitation 要求人員確認並填寫 operator；client 不支援 elicitation 時拒絕執行（fail closed）。只有部署明確設定 `IRCOLLECT_REQUIRE_ELICITATION=0` 才略過 |
 | Client 端調查模式 | Claude Code `.claude/settings.json` hooks | resolver 導向 workflow 後進入調查模式，阻擋 Shell、寫檔（使用者 opt-in 後僅允許新建 `reports/*.html`）、subagent、以路徑或 pattern 直接讀取證據（不分大小寫）與 live collection；非 MyIRTeam 的 MCP 工具與 resources 需核准；使用者以 `#end-investigation` 結束。其他 runtime 應以各自的 permission／sandbox 機制實作同等控制 |
 
@@ -178,6 +179,15 @@ python -m myirteam_common.ledger verify cases/ledger/<server>/<YYYYMMDD>/<file>.
 ```
 
 Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中。
+
+### MCP 原生入口與輸出
+
+| 能力 | 內容 |
+|---|---|
+| Prompts | `myirteam-core` 依 manifest 為每個 workflow 自動產生一個 prompt（名稱即 workflow ID，參數為該 workflow 的必要輸入與選填 `request`）。Claude Code 顯示為 `/mcp__myirteam-core__<workflow_id>`。Prompt 仍要求先呼叫 `resolve_investigation_intent`，resolver 結果為準 |
+| Resources | `myirteam://manifest`、`myirteam://bootstrap`、`myirteam://schemas/evidence-envelope-v1`、`myirteam://schemas/workflow-v1`、`myirteam://workflows/{workflow_id}`；原有 tools 保留給不支援 resources 的 client |
+| Structured content | `evidence_v1` 回應以 MCP `structuredContent` 回傳 envelope，text content 為同一份 JSON；`legacy` 維持原本純文字或舊格式 |
+| `outputSchema` | 暫不宣告：同一工具仍提供 `legacy`，無法符合 envelope schema，client 會拒絕不符合宣告 schema 的結果。待 legacy 退場後再宣告 |
 
 ## 6. 工具錯誤語意
 
@@ -192,6 +202,7 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 | Guided Hunt 命中 | 形成待驗證假設，不直接提升為惡意判決 |
 | `LEDGER_WRITE_FAILED` limitation | 證據本身仍可用，但該次回應沒有保管鏈紀錄；在報告限制中列出 |
 | Client hook 拒絕 | 屬政策決定而非工具故障；不得改用其他工具繞過，回報被阻擋的動作 |
+| `AUTORUNS_SNAPSHOT_NOT_FOUND` | Snapshot 只存在於該 server process（最近 8 份）；重新取得摘要，不得混用不同 snapshot 的列 |
 | Elicitation 被拒或不可用 | Live collection 未執行；不得重試繞過，改分析已採集的證據 |
 
 ## 7. Runtime adapter

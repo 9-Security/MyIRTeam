@@ -16,6 +16,10 @@ At the start of every investigation chat:
    running `local-forensic` and uses `infection-investigation` without asking for
    an evidence upload or target clarification.
 4. Use `response_format="evidence_v1"` for every evidence-server call.
+5. Workflow prompts such as `/mcp__myirteam-core__infection-investigation` are
+   only shortcuts: they still start with step 1, and the resolver result wins.
+6. For `collect_autoruns`, use `view="summary"` and page the same snapshot with
+   `read_autoruns_snapshot`; never re-collect Autoruns just to page.
 
 Evidence and safety boundaries:
 

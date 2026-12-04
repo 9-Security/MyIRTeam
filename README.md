@@ -110,6 +110,9 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 - **Live collection 三道閘門**：部署旗標 → `acknowledge_live_response` → MCP elicitation 人員確認（含 operator，記入回應與 ledger）。
 - **Claude Code 調查模式**：[`.claude/settings.json`](.claude/settings.json) 的 hooks 在 resolver 被呼叫後阻擋 Shell、寫檔、subagent、直接讀證據與 live collection；以 `#end-investigation` 結束。
 
+- **MCP 原生入口**：每個 workflow 都是 `myirteam-core` 的 MCP Prompt（Claude Code：`/mcp__myirteam-core__infection-investigation` 等）；契約文件以 `myirteam://` Resources 提供；`evidence_v1` 回應同時以 `structuredContent` 回傳。
+- **Autoruns 摘要與分頁**：`collect_autoruns(view="summary")` 回傳計數、事實屬性 flags 與 snapshot ID，`read_autoruns_snapshot` 對同一 snapshot 分頁，避免一次灌入數千列。
+
 細節見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5。
 
 ## 驗證
@@ -128,6 +131,9 @@ python tests\test_portable_config.py                    # project-root / launche
 python tests\test_evidence_ledger.py                    # hash-chained evidence ledger
 python tests\test_claude_guard.py                       # Claude Code investigation-mode hook
 python ir-collect-mcp\tests\test_elicitation_sdk.py     # real MCP SDK: annotations + elicitation + ledger (SKIP without SDK)
+python tests\test_autoruns_summary.py                   # Autoruns summary flags and snapshot paging
+python tests\test_mcp_sdk_contract.py                   # real MCP SDK: prompts, resources, structured content (SKIP without SDK)
+python tests\test_contract_schemas.py                   # workflows and envelope vs JSON Schemas (SKIP without jsonschema)
 python artifact-forensic-mcp\tests\e2e_static_tools.py   # installed pinned tools; missing tools are SKIP
 python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_Collect.exe; missing tool is SKIP
 ```

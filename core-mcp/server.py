@@ -33,7 +33,7 @@ CORE_SERVER_INSTRUCTIONS = (
 )
 mcp = FastMCP("myirteam-core", instructions=CORE_SERVER_INSTRUCTIONS)
 
-CORE_VERSION = "1.3.0"
+CORE_VERSION = "1.4.0"
 SERVER_SCHEMA_VERSION = "1.0"
 MANIFEST_PATH = ROOT / "agent-manifest.json"
 BOOTSTRAP_PATH = ROOT / "BOOTSTRAP.md"
@@ -377,6 +377,246 @@ def get_evidence_schema() -> dict[str, Any]:
     Capability servers can adopt this envelope without changing the rule that MCP
     returns evidence while the calling AI agent owns assessment and verdicts."""
     return evidence_schema_impl()
+
+
+# --------------------------------------------------------------------------- #
+# MCP Resources: the same contract documents, addressable without a tool call.
+# --------------------------------------------------------------------------- #
+RESOURCE_SCHEME = "myirteam"
+WORKFLOW_SCHEMA_PATH = ROOT / "schemas" / "workflow-v1.schema.json"
+STATIC_RESOURCES = {
+    f"{RESOURCE_SCHEME}://manifest": (MANIFEST_PATH, "application/json"),
+    f"{RESOURCE_SCHEME}://bootstrap": (BOOTSTRAP_PATH, "text/markdown"),
+    f"{RESOURCE_SCHEME}://schemas/evidence-envelope-v1": (EVIDENCE_SCHEMA_PATH, "application/json"),
+    f"{RESOURCE_SCHEME}://schemas/workflow-v1": (WORKFLOW_SCHEMA_PATH, "application/json"),
+}
+WORKFLOW_RESOURCE_TEMPLATE = f"{RESOURCE_SCHEME}://workflows/{{workflow_id}}"
+
+
+def read_contract_document(path: Path) -> str:
+    """Return a fixed project document verbatim (no evidence path is ever read)."""
+    return path.read_text(encoding="utf-8-sig")
+
+
+def workflow_resource_impl(workflow_id: str) -> str:
+    """Return one declared workflow as JSON text, or raise for unknown IDs."""
+    result = workflow_impl(workflow_id)
+    if result.get("status") != "SUCCESS":
+        error = result.get("error") or {}
+        raise ValueError(f"{error.get('code', 'WORKFLOW_UNAVAILABLE')}: {error.get('message', '')}")
+    return json.dumps(result["workflow"], ensure_ascii=False, indent=2)
+
+
+@mcp.resource(
+    f"{RESOURCE_SCHEME}://manifest",
+    name="agent-manifest",
+    description="Machine-readable MyIRTeam capabilities, policy, intent routing, and workflows.",
+    mime_type="application/json",
+)
+def manifest_resource() -> str:
+    return read_contract_document(MANIFEST_PATH)
+
+
+@mcp.resource(
+    f"{RESOURCE_SCHEME}://bootstrap",
+    name="bootstrap-instructions",
+    description="Runtime-neutral startup and safety contract (BOOTSTRAP.md).",
+    mime_type="text/markdown",
+)
+def bootstrap_resource() -> str:
+    return read_contract_document(BOOTSTRAP_PATH)
+
+
+@mcp.resource(
+    f"{RESOURCE_SCHEME}://schemas/evidence-envelope-v1",
+    name="evidence-envelope-v1-schema",
+    description="JSON Schema of the Evidence Envelope returned as structuredContent.",
+    mime_type="application/json",
+)
+def evidence_schema_resource() -> str:
+    return read_contract_document(EVIDENCE_SCHEMA_PATH)
+
+
+@mcp.resource(
+    f"{RESOURCE_SCHEME}://schemas/workflow-v1",
+    name="workflow-v1-schema",
+    description="JSON Schema of machine-readable investigation workflows.",
+    mime_type="application/json",
+)
+def workflow_schema_resource() -> str:
+    return read_contract_document(WORKFLOW_SCHEMA_PATH)
+
+
+@mcp.resource(
+    WORKFLOW_RESOURCE_TEMPLATE,
+    name="workflow",
+    description="One versioned investigation workflow by ID (same content as get_workflow).",
+    mime_type="application/json",
+)
+def workflow_resource(workflow_id: str) -> str:
+    return workflow_resource_impl(workflow_id)
+
+
+# --------------------------------------------------------------------------- #
+# MCP Prompts: one entry point per declared workflow, generated from the
+# manifest so prompts can never drift from routing. Clients such as Claude
+# Code expose them as slash commands.
+# --------------------------------------------------------------------------- #
+MAX_PROMPT_VALUE_LENGTH = 2048
+PROMPT_INPUT_DESCRIPTIONS = {
+    "input_path": "Path of the evidence item under the configured evidence roots.",
+    "member_path": "Exact member path inside the ZIP (archive member investigations only).",
+    "artifact_type": "Artifact type, for example evtx, prefetch, amcache, registry, mft, usn.",
+}
+
+
+def _bounded_prompt_value(value: Any) -> str:
+    text = str(value or "").strip()
+    if len(text) > MAX_PROMPT_VALUE_LENGTH:
+        text = text[:MAX_PROMPT_VALUE_LENGTH] + "...[TRUNCATED]"
+    # JSON encoding keeps user-supplied values inert inside the instruction text.
+    return json.dumps(text, ensure_ascii=False)
+
+
+def workflow_prompt_specs(manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    """Derive prompt name, arguments, and input kinds for every declared workflow."""
+    routing = manifest.get("intent_routing") if isinstance(manifest.get("intent_routing"), dict) else {}
+    routes = [route for route in routing.get("routes", []) if isinstance(route, dict)]
+    specs: list[dict[str, Any]] = []
+    for workflow in manifest.get("workflows", []):
+        if not isinstance(workflow, dict) or not workflow.get("id"):
+            continue
+        workflow_id = str(workflow["id"])
+        workflow_routes = [route for route in routes if route.get("workflow_id") == workflow_id]
+        required_sets = [set(route.get("required_inputs", [])) for route in workflow_routes]
+        all_inputs = sorted(set().union(*required_sets)) if required_sets else []
+        always_required = set.intersection(*required_sets) if required_sets else set()
+        input_kinds: list[str] = []
+        for route in workflow_routes:
+            for kind in route.get("input_kinds", []):
+                if kind != "auto" and kind not in input_kinds:
+                    input_kinds.append(str(kind))
+        specs.append(
+            {
+                "workflow_id": workflow_id,
+                "target": workflow.get("target"),
+                "input_kinds": input_kinds,
+                "arguments": [
+                    {
+                        "name": name,
+                        "description": PROMPT_INPUT_DESCRIPTIONS.get(name, name),
+                        "required": name in always_required,
+                    }
+                    for name in all_inputs
+                ]
+                + [
+                    {
+                        "name": "request",
+                        "description": "The analyst's request in their own words (optional).",
+                        "required": False,
+                    }
+                ],
+            }
+        )
+    return specs
+
+
+def infer_prompt_input_kind(spec: dict[str, Any], arguments: dict[str, Any]) -> str:
+    """Pick the explicit resolver input_kind from presence of prompt arguments only."""
+    kinds = list(spec.get("input_kinds", []))
+    if not kinds:
+        return "auto"
+    if "archive_member" in kinds and str(arguments.get("member_path") or "").strip():
+        return "archive_member"
+    kinds = [kind for kind in kinds if kind != "archive_member"] or kinds
+    if len(kinds) == 1:
+        return kinds[0]
+    path = str(arguments.get("input_path") or "").strip().lower()
+    if "triage_zip" in kinds and path.endswith(".zip"):
+        return "triage_zip"
+    if "analysis_report" in kinds and path.endswith(".json"):
+        return "analysis_report"
+    return kinds[0]
+
+
+def workflow_prompt_text(spec: dict[str, Any], arguments: dict[str, Any]) -> str:
+    """Render the instruction text for one workflow prompt."""
+    workflow_id = spec["workflow_id"]
+    input_kind = infer_prompt_input_kind(spec, arguments)
+    resolver_arguments = [
+        "user_request=<the analyst request above, or a one-line summary of this prompt>",
+        f'input_kind="{input_kind}"',
+    ]
+    supplied_lines: list[str] = []
+    for argument in spec["arguments"]:
+        name = argument["name"]
+        value = arguments.get(name)
+        if name == "request":
+            continue
+        if str(value or "").strip():
+            supplied_lines.append(f"- {name}: {_bounded_prompt_value(value)}")
+            resolver_arguments.append(f"{name}=<{name} above>")
+        else:
+            supplied_lines.append(f"- {name}: (not supplied)")
+    request = arguments.get("request")
+    request_line = _bounded_prompt_value(request) if str(request or "").strip() else "(none)"
+    supplied = "\n".join(supplied_lines) if supplied_lines else "- (this workflow needs no evidence path)"
+    return (
+        f"Start a MyIRTeam forensic investigation with workflow `{workflow_id}` "
+        f"(target: {spec.get('target') or 'see workflow'}).\n\n"
+        f"Analyst request: {request_line}\n"
+        f"Inputs supplied with this prompt:\n{supplied}\n\n"
+        "Required sequence:\n"
+        "1. Call myirteam-core/resolve_investigation_intent with "
+        + ", ".join(resolver_arguments)
+        + ". The resolver is authoritative; do not override the workflow it returns.\n"
+        "2. If it reports missing_inputs, ask the analyst only for those fields.\n"
+        f"3. Load the workflow from resource {RESOURCE_SCHEME}://workflows/<workflow_id> "
+        "(or call myirteam-core/get_workflow) and execute its states in order.\n"
+        '4. Call every evidence tool with response_format="evidence_v1".\n\n'
+        "Boundaries: evidence only through local-forensic, ir-collect, and artifact-forensic "
+        "MCP results in this chat; no Shell, scripts, file edits, or subagents; never "
+        "collect_triage_package; MCP findings are facts or leads, not verdicts; report "
+        "in chat only unless the analyst explicitly opts in to an HTML report."
+    )
+
+
+def register_workflow_prompts(server: Any) -> list[str]:
+    """Register one MCP prompt per declared workflow. Returns registered names."""
+    if not hasattr(server, "add_prompt"):
+        return []  # source-only tests use a stub server without prompt support
+    from mcp.server.fastmcp.prompts.base import Prompt, PromptArgument
+
+    manifest = read_json_object(MANIFEST_PATH)
+    names: list[str] = []
+    for spec in workflow_prompt_specs(manifest):
+        allowed = {argument["name"] for argument in spec["arguments"]}
+
+        def make_render(bound_spec: dict[str, Any], bound_allowed: set[str]) -> Any:
+            def render(**arguments: Any) -> str:
+                # Ignore undeclared keys so a client cannot inject other fields.
+                accepted = {key: value for key, value in arguments.items() if key in bound_allowed}
+                return workflow_prompt_text(bound_spec, accepted)
+
+            return render
+
+        server.add_prompt(
+            Prompt(
+                name=spec["workflow_id"],
+                title=f"MyIRTeam: {spec['workflow_id']}",
+                description=(
+                    f"Start the `{spec['workflow_id']}` investigation workflow "
+                    f"({spec.get('target') or 'see workflow'})."
+                ),
+                arguments=[PromptArgument(**argument) for argument in spec["arguments"]],
+                fn=make_render(spec, allowed),
+            )
+        )
+        names.append(spec["workflow_id"])
+    return names
+
+
+REGISTERED_PROMPTS = register_workflow_prompts(mcp)
 
 
 if __name__ == "__main__":

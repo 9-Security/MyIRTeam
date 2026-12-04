@@ -1,0 +1,188 @@
+"""Autoruns summary/paging tests: pure parser and local-forensic tools (SDK stubbed)."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import os
+from pathlib import Path
+import sys
+import types
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "autorunsc-ct-sample.tsv"
+MODULE_PATH = ROOT / "mcp-server" / "autoruns_mcp.py"
+sys.path.insert(0, str(ROOT))
+
+from myirteam_common import autoruns  # noqa: E402
+
+
+class FakeFastMCP:
+    def __init__(self, _name: str, **kwargs) -> None:
+        self.instructions = kwargs.get("instructions")
+
+    def tool(self, **_kwargs):
+        def decorator(function):
+            return function
+        return decorator
+
+    def run(self) -> None:
+        pass
+
+
+def load_server():
+    os.environ.setdefault("MYIRTEAM_LEDGER", "off")
+    mcp_package = types.ModuleType("mcp")
+    mcp_server = types.ModuleType("mcp.server")
+    mcp_fastmcp = types.ModuleType("mcp.server.fastmcp")
+    mcp_fastmcp.FastMCP = FakeFastMCP
+    mcp_fastmcp.Context = type("Context", (), {})
+    sys.modules.setdefault("mcp", mcp_package)
+    sys.modules.setdefault("mcp.server", mcp_server)
+    sys.modules.setdefault("mcp.server.fastmcp", mcp_fastmcp)
+    spec = importlib.util.spec_from_file_location("autoruns_summary_server_test", MODULE_PATH)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_parser() -> str:
+    raw = FIXTURE.read_text(encoding="utf-8")
+    parsed = autoruns.parse_autoruns_tsv(raw)
+    assert parsed["columns"][1] == "Entry Location"
+    assert parsed["quoted_fields"] is False
+    rows = parsed["rows"]
+    assert len(rows) == 7
+    by_entry = {row["entry"]: row for row in rows}
+
+    # Values are preserved exactly, including embedded quotes in launch strings.
+    assert by_entry["Updater"]["launch_string"] == '"C:\\Users\\alice\\AppData\\Roaming\\upd\\upd.exe" -silent'
+    assert by_entry["Updater"]["values"]["Image Path"].endswith("upd.exe")
+
+    assert by_entry["Spooler"]["flags"] == []
+    assert set(by_entry["Updater"]["flags"]) == {"empty_company", "user_or_shared_data_path"}
+    assert {"script_host_launcher", "encoded_or_remote_reference"} <= set(
+        by_entry["\\Maintenance\\Sync"]["flags"]
+    )
+    assert by_entry["OldTool"]["flags"] == ["image_file_not_found", "disabled"]
+    assert {"script_host_launcher", "script_file_target", "encoded_or_remote_reference"} <= set(
+        by_entry["ConsumerX"]["flags"]
+    )
+    assert parsed["parse_errors"] == ["line 8: 2 field(s), header has 11"]
+
+    # A fully quoted variant is unquoted without touching inner content.
+    quoted_lines = []
+    for line in raw.strip().split("\n")[:3]:
+        quoted_lines.append("\t".join('"' + field.replace('"', '""') + '"' for field in line.split("\t")))
+    quoted = autoruns.parse_autoruns_tsv("banner text\n" + "\n".join(quoted_lines))
+    assert quoted["quoted_fields"] is True
+    assert quoted["rows"][1]["launch_string"] == by_entry["Updater"]["launch_string"]
+
+    missing = autoruns.parse_autoruns_tsv("no header here\n")
+    assert missing["columns"] == [] and missing["parse_errors"]
+    return raw
+
+
+def test_summary_and_pages(raw: str) -> None:
+    parsed = autoruns.parse_autoruns_tsv(raw)
+    snapshot_id = autoruns.new_snapshot_id()
+    summary = autoruns.build_summary(
+        parsed,
+        snapshot_id=snapshot_id,
+        raw=raw,
+        category_selector="*",
+        collected_at_utc="2026-01-01T00:00:00+00:00",
+        max_flagged_rows=2,
+    )
+    assert summary["row_count"] == 7
+    assert summary["counts_by_category"]["Services"] == 2
+    assert summary["raw_output_sha256"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    # disabled is counted but does not make a row "flagged".
+    assert summary["flag_counts"]["disabled"] == 1
+    assert summary["flagged_row_count"] == 5
+    assert summary["flagged_rows_truncated"] is True
+    assert [row["entry"] for row in summary["flagged_rows"]] == ["ConsumerX", "\\Maintenance\\Sync"]
+    assert summary["unflagged_counts_by_category"] == {"(no category)": 1, "Services": 1}
+    assert "verdict" in summary["note"]
+
+    snapshot = {
+        "snapshot_id": snapshot_id,
+        "collected_at_utc": "2026-01-01T00:00:00+00:00",
+        "category_selector": "*",
+        "raw_output_sha256": summary["raw_output_sha256"],
+        "parsed": parsed,
+    }
+    page = autoruns.build_page(snapshot, offset=0, limit=1, category="services")
+    assert page["total_matching"] == 2 and page["returned"] == 1 and page["next_offset"] == 1
+    assert page["collected_at_utc"] == "2026-01-01T00:00:00+00:00"
+    last = autoruns.build_page(snapshot, offset=1, limit=1, category="services")
+    assert last["next_offset"] is None
+    flagged = autoruns.build_page(snapshot, offset=0, limit=50, flagged_only=True)
+    assert flagged["total_matching"] == 5
+    assert all(row["values"] for row in flagged["rows"])
+
+    store = autoruns.AutorunsSnapshotStore(capacity=2)
+    ids = [autoruns.new_snapshot_id() for _ in range(3)]
+    for item in ids:
+        store.put({**snapshot, "snapshot_id": item})
+    assert store.get(ids[0]) is None and store.get(ids[2]) is not None
+
+
+def test_server_tools(raw: str) -> None:
+    module = load_server()
+    calls = []
+    original = module.run_sysinternals_tool
+    module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: calls.append(args) or raw
+    try:
+        evidence = module.collect_autoruns("*", view="summary")
+        assert calls[-1] == ["-a", "*", "-ct", "-nobanner"]
+        data = evidence["data"]
+        assert evidence["status"] == "DEGRADED", "a malformed line must surface as DEGRADED"
+        snapshot_id = data["autoruns_snapshot_id"]
+        assert evidence["snapshot_id"] == snapshot_id
+        assert data["row_count"] == 7
+
+        page = module.read_autoruns_snapshot(snapshot_id, offset=0, limit=3, category="logon")
+        assert page["status"] == "SUCCESS"
+        assert page["snapshot_id"] == snapshot_id
+        assert page["collected_at_utc"] == data["collected_at_utc"], "page time is collection time"
+        assert page["data"]["total_matching"] == 2
+        assert len(calls) == 1, "paging must not run Autorunsc again"
+
+        full = module.collect_autoruns("*")
+        assert full["data"] == raw, "view='full' keeps the historical raw output"
+
+        for bad in (
+            module.collect_autoruns("*", view="everything"),
+            module.read_autoruns_snapshot("not-an-id"),
+            module.read_autoruns_snapshot(snapshot_id, limit=0),
+            module.read_autoruns_snapshot(snapshot_id, limit=501),
+            module.read_autoruns_snapshot(snapshot_id, offset=-1),
+        ):
+            assert bad["status"] == "FAILED", bad
+        gone = module.read_autoruns_snapshot(autoruns.new_snapshot_id())
+        assert gone["status"] == "FAILED"
+        assert gone["data"]["code"] == "AUTORUNS_SNAPSHOT_NOT_FOUND"
+
+        module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: "Error: autorunsc.exe exited with code 5."
+        failed = module.collect_autoruns("*", view="summary")
+        assert failed["status"] == "FAILED"
+
+        module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: "unexpected text"
+        headerless = module.collect_autoruns("*", view="summary")
+        assert headerless["status"] == "FAILED" and "view='full'" in headerless["data"]["error"]
+    finally:
+        module.run_sysinternals_tool = original
+
+
+def main() -> None:
+    raw = test_parser()
+    test_summary_and_pages(raw)
+    test_server_tools(raw)
+    print("Autoruns summary and snapshot paging tests passed.")
+
+
+if __name__ == "__main__":
+    main()

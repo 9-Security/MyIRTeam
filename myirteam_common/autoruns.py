@@ -1,0 +1,327 @@
+"""Autorunsc tab-delimited output: parsing, factual row flags, summary, paging.
+
+Large hosts produce thousands of Autoruns rows. Returning all of them in one
+tool response overflows the calling agent's context, so ``collect_autoruns``
+can return a bounded summary and keep the parsed snapshot in server memory for
+paging with ``read_autoruns_snapshot``.
+
+Rules this module keeps:
+
+- Values are never rewritten. Fields are split on TAB only (no CSV quote
+  processing, which would silently drop quotes from launch strings). Outer
+  quotes are removed only when the whole output uses fully quoted fields.
+- Flags are factual, explainable row attributes used to prioritise review.
+  They are not risk scores or verdicts. An unflagged row is not "benign"; the
+  summary reports per-category unflagged counts so coverage stays explicit.
+- The snapshot is one point in time: every page carries the snapshot ID and
+  the original collection time, never the time of the page request.
+"""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+import hashlib
+import re
+import threading
+from typing import Any
+import uuid
+
+
+AUTORUNS_SUMMARY_SCHEMA = "autoruns_summary_v1"
+AUTORUNS_PAGE_SCHEMA = "autoruns_page_v1"
+MAX_FLAGGED_ROWS = 200
+DEFAULT_PAGE_LIMIT = 100
+MAX_PAGE_LIMIT = 500
+SNAPSHOT_CACHE_SIZE = 8
+MAX_SNAPSHOT_ROWS = 50000
+SNAPSHOT_ID_RE = re.compile(r"^ars_[0-9a-f]{32}$")
+
+# Normalised key -> accepted header names (case-insensitive).
+COLUMN_KEYS = {
+    "time": ("time",),
+    "entry_location": ("entry location",),
+    "entry": ("entry",),
+    "enabled": ("enabled",),
+    "category": ("category",),
+    "profile": ("profile",),
+    "description": ("description",),
+    "signer": ("signer",),
+    "company": ("company",),
+    "image_path": ("image path",),
+    "version": ("version",),
+    "launch_string": ("launch string",),
+}
+PROJECTED_KEYS = (
+    "category",
+    "entry_location",
+    "entry",
+    "enabled",
+    "profile",
+    "description",
+    "signer",
+    "company",
+    "image_path",
+    "version",
+    "launch_string",
+    "time",
+)
+
+USER_OR_SHARED_DATA_RE = re.compile(
+    r"\\(users|appdata|programdata|temp|perflogs|\$recycle\.bin|downloads)\\"
+    r"|^[a-z]:\\(temp|tmp)\\"
+    r"|\\windows\\temp\\",
+    re.IGNORECASE,
+)
+SCRIPT_HOST_RE = re.compile(
+    r"(?:^|[\\/\s\"'])(powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|"
+    r"certutil|bitsadmin|msbuild|installutil|regasm|regsvcs|wmic|forfiles|msiexec|"
+    r"schtasks|bash|wsl)(?:\.exe)?(?=$|[\s\"',])",
+    re.IGNORECASE,
+)
+SCRIPT_FILE_RE = re.compile(r"\.(ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|bat|cmd|scr)\b", re.IGNORECASE)
+ENCODED_OR_REMOTE_RE = re.compile(
+    r"\s-e(?:c|nc\w*|ncodedcommand)?\s|frombase64string|https?://|(?:^|[\s\"'])\\\\[a-z0-9._-]+\\",
+    re.IGNORECASE,
+)
+
+FLAG_DESCRIPTIONS = {
+    "image_file_not_found": "Autoruns reports the image file as not found.",
+    "empty_company": "The Company column is empty.",
+    "user_or_shared_data_path": (
+        "Image path or launch string is under a user profile, ProgramData, a temp, or a "
+        "downloads directory. These are often writable without admin rights, but ACLs "
+        "were not checked."
+    ),
+    "script_host_launcher": "Launch string invokes a script host or a commonly abused system binary.",
+    "script_file_target": "Launch string or image path references a script file type.",
+    "encoded_or_remote_reference": "Launch string has an encoded-command switch, base64 decoding, a URL, or a UNC path.",
+}
+COUNTED_ONLY_FLAGS = {"disabled": "The entry is disabled."}
+
+
+def new_snapshot_id() -> str:
+    return "ars_" + uuid.uuid4().hex
+
+
+def _strip_quotes(value: str) -> str:
+    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        return value[1:-1].replace('""', '"')
+    return value
+
+
+def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
+    """Parse ``autorunsc -ct`` output into header-keyed rows without altering values."""
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    header_index = None
+    for index, line in enumerate(lines):
+        lowered = line.lower()
+        if "\t" in line and "entry location" in lowered and "category" in lowered:
+            header_index = index
+            break
+    if header_index is None:
+        return {"columns": [], "rows": [], "quoted_fields": False, "parse_errors": [
+            "No Autoruns header row (with 'Entry Location' and 'Category') was found."
+        ]}
+
+    header_fields = lines[header_index].split("\t")
+    quoted = all(len(field) >= 2 and field.startswith('"') and field.endswith('"') for field in header_fields)
+    columns = [_strip_quotes(field).strip() if quoted else field.strip() for field in header_fields]
+    lookup = {name.casefold(): position for position, name in enumerate(columns)}
+    key_positions = {
+        key: next((lookup[alias] for alias in aliases if alias in lookup), None)
+        for key, aliases in COLUMN_KEYS.items()
+    }
+
+    rows: list[dict[str, Any]] = []
+    parse_errors: list[str] = []
+    for line_number, line in enumerate(lines[header_index + 1:], start=header_index + 2):
+        if not line.strip():
+            continue
+        if len(rows) >= MAX_SNAPSHOT_ROWS:
+            parse_errors.append(f"Row limit {MAX_SNAPSHOT_ROWS} reached; later rows were not parsed.")
+            break
+        fields = line.split("\t")
+        if quoted:
+            fields = [_strip_quotes(field) for field in fields]
+        if len(fields) != len(columns):
+            parse_errors.append(
+                f"line {line_number}: {len(fields)} field(s), header has {len(columns)}"
+            )
+        values = {
+            column: (fields[position] if position < len(fields) else "")
+            for position, column in enumerate(columns)
+        }
+        if len(fields) > len(columns):
+            values["_extra_fields"] = fields[len(columns):]
+        normalised = {
+            key: (fields[position] if position is not None and position < len(fields) else None)
+            for key, position in key_positions.items()
+        }
+        row = {"row_index": len(rows), "line_number": line_number, "values": values, **normalised}
+        row["flags"] = row_flags(row)
+        rows.append(row)
+    return {"columns": columns, "rows": rows, "quoted_fields": quoted, "parse_errors": parse_errors}
+
+
+def row_flags(row: dict[str, Any]) -> list[str]:
+    """Return factual attribute flags for one parsed row."""
+    image = str(row.get("image_path") or "")
+    launch = str(row.get("launch_string") or "")
+    flags: list[str] = []
+    if "file not found" in image.lower():
+        flags.append("image_file_not_found")
+    if row.get("company") is not None and not str(row.get("company") or "").strip():
+        flags.append("empty_company")
+    if USER_OR_SHARED_DATA_RE.search(image) or USER_OR_SHARED_DATA_RE.search(launch):
+        flags.append("user_or_shared_data_path")
+    if SCRIPT_HOST_RE.search(launch):
+        flags.append("script_host_launcher")
+    if SCRIPT_FILE_RE.search(launch) or SCRIPT_FILE_RE.search(image):
+        flags.append("script_file_target")
+    if ENCODED_OR_REMOTE_RE.search(" " + launch + " "):
+        flags.append("encoded_or_remote_reference")
+    if str(row.get("enabled") or "").strip().lower() == "disabled":
+        flags.append("disabled")
+    return flags
+
+
+def review_flags(row: dict[str, Any]) -> list[str]:
+    return [flag for flag in row.get("flags", []) if flag in FLAG_DESCRIPTIONS]
+
+
+def project_row(row: dict[str, Any]) -> dict[str, Any]:
+    projected = {"row_index": row["row_index"]}
+    for key in PROJECTED_KEYS:
+        if row.get(key) is not None:
+            projected[key] = row[key]
+    projected["flags"] = list(row.get("flags", []))
+    return projected
+
+
+def _category(row: dict[str, Any]) -> str:
+    return str(row.get("category") or "").strip() or "(no category)"
+
+
+def build_summary(
+    parsed: dict[str, Any],
+    *,
+    snapshot_id: str,
+    raw: str,
+    category_selector: str,
+    collected_at_utc: str,
+    max_flagged_rows: int = MAX_FLAGGED_ROWS,
+) -> dict[str, Any]:
+    rows = parsed["rows"]
+    counts_by_category: dict[str, int] = {}
+    unflagged_by_category: dict[str, int] = {}
+    flag_counts: dict[str, int] = {}
+    enabled_counts: dict[str, int] = {}
+    flagged: list[dict[str, Any]] = []
+    for row in rows:
+        category = _category(row)
+        counts_by_category[category] = counts_by_category.get(category, 0) + 1
+        state = str(row.get("enabled") or "").strip().lower() or "(unknown)"
+        enabled_counts[state] = enabled_counts.get(state, 0) + 1
+        for flag in row.get("flags", []):
+            flag_counts[flag] = flag_counts.get(flag, 0) + 1
+        if review_flags(row):
+            flagged.append(row)
+        else:
+            unflagged_by_category[category] = unflagged_by_category.get(category, 0) + 1
+    flagged.sort(key=lambda row: (-len(review_flags(row)), row["row_index"]))
+    shown = flagged[:max_flagged_rows]
+    raw_bytes = raw.encode("utf-8", errors="replace")
+    return {
+        "schema_version": "1.0",
+        "export_schema": AUTORUNS_SUMMARY_SCHEMA,
+        "collected_at_utc": collected_at_utc,
+        "autoruns_snapshot_id": snapshot_id,
+        "category_selector": category_selector,
+        "raw_output_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+        "raw_output_bytes": len(raw_bytes),
+        "columns": parsed["columns"],
+        "row_count": len(rows),
+        "counts_by_category": dict(sorted(counts_by_category.items())),
+        "enabled_counts": dict(sorted(enabled_counts.items())),
+        "flag_counts": dict(sorted(flag_counts.items())),
+        "flag_definitions": {**FLAG_DESCRIPTIONS, **COUNTED_ONLY_FLAGS},
+        "flagged_row_count": len(flagged),
+        "flagged_rows": [project_row(row) for row in shown],
+        "flagged_rows_truncated": len(flagged) > len(shown),
+        "unflagged_counts_by_category": dict(sorted(unflagged_by_category.items())),
+        "parse_errors": parsed["parse_errors"][:50],
+        "parse_error_count": len(parsed["parse_errors"]),
+        "drilldown": {
+            "tool": "local-forensic/read_autoruns_snapshot",
+            "snapshot_id": snapshot_id,
+            "max_page_limit": MAX_PAGE_LIMIT,
+        },
+        "note": (
+            "Flags are factual row attributes for prioritising review, not risk scores or "
+            "verdicts. Unflagged rows are not cleared; page them with read_autoruns_snapshot "
+            "when the review needs them. Snapshots live only in this server process."
+        ),
+    }
+
+
+def build_page(
+    snapshot: dict[str, Any],
+    *,
+    offset: int,
+    limit: int,
+    category: str = "",
+    flagged_only: bool = False,
+) -> dict[str, Any]:
+    rows = snapshot["parsed"]["rows"]
+    wanted = category.strip().casefold()
+    matching = [
+        row
+        for row in rows
+        if (not wanted or wanted in _category(row).casefold())
+        and (not flagged_only or review_flags(row))
+    ]
+    page = matching[offset: offset + limit]
+    next_offset = offset + len(page)
+    return {
+        "schema_version": "1.0",
+        "export_schema": AUTORUNS_PAGE_SCHEMA,
+        "collected_at_utc": snapshot["collected_at_utc"],
+        "autoruns_snapshot_id": snapshot["snapshot_id"],
+        "category_selector": snapshot["category_selector"],
+        "raw_output_sha256": snapshot["raw_output_sha256"],
+        "filter": {"category": category, "flagged_only": flagged_only},
+        "total_rows": len(rows),
+        "total_matching": len(matching),
+        "offset": offset,
+        "limit": limit,
+        "returned": len(page),
+        "next_offset": next_offset if next_offset < len(matching) else None,
+        "columns": snapshot["parsed"]["columns"],
+        "rows": [
+            {"row_index": row["row_index"], "flags": list(row["flags"]), "values": row["values"]}
+            for row in page
+        ],
+    }
+
+
+class AutorunsSnapshotStore:
+    """Bounded in-memory LRU of parsed Autoruns snapshots for one server process."""
+
+    def __init__(self, capacity: int = SNAPSHOT_CACHE_SIZE) -> None:
+        self.capacity = capacity
+        self._items: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def put(self, snapshot: dict[str, Any]) -> None:
+        with self._lock:
+            self._items[snapshot["snapshot_id"]] = snapshot
+            self._items.move_to_end(snapshot["snapshot_id"])
+            while len(self._items) > self.capacity:
+                self._items.popitem(last=False)
+
+    def get(self, snapshot_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            snapshot = self._items.get(snapshot_id)
+            if snapshot is not None:
+                self._items.move_to_end(snapshot_id)
+            return snapshot

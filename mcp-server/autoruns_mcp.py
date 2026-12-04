@@ -29,8 +29,11 @@ if str(BASE_DIR) not in sys.path:
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
 from myirteam_common.annotations import LIVE_READ_ONLY_ANNOTATIONS
 from myirteam_common.ledger import EvidenceLedger, audited
+from myirteam_common import autoruns as autoruns_view
 
 LEDGER = EvidenceLedger("local-forensic")
+AUTORUNS_SNAPSHOTS = autoruns_view.AutorunsSnapshotStore()
+AUTORUNS_VIEWS = ("full", "summary")
 
 
 TOOLS_DIR = BASE_DIR / "Sysinternals Suite"
@@ -54,6 +57,7 @@ def local_response(
     data: Any,
     target_type: str = "live_host",
     target_identifier: str = "",
+    snapshot_id: str | None = None,
 ) -> Any:
     return format_tool_response(
         response_format,
@@ -61,6 +65,7 @@ def local_response(
         target_type=target_type,
         target_identifier=target_identifier or current_host_identifier(),
         data=data,
+        snapshot_id=snapshot_id,
     )
 
 ALLOWED_EVENT_CHANNELS = {
@@ -518,20 +523,139 @@ foreach ($path in $paths) {
 
 @mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
 @audited(LEDGER)
-def collect_autoruns(category: str = "*", response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
-    """Return raw tab-delimited Autorunsc output for all or selected categories.
+def collect_autoruns(
+    category: str = "*",
+    view: str = "full",
+    response_format: str = EVIDENCE_RESPONSE_FORMAT,
+) -> Any:
+    """Collect Autorunsc persistence entries for all or selected categories.
+
+    view='full' returns the raw tab-delimited Autorunsc output (historical
+    behaviour). view='summary' returns a bounded summary instead: row and
+    per-category counts, factual attribute flags (not verdicts), up to 200
+    flagged rows, the SHA-256 of the raw output, and an autoruns_snapshot_id.
+    Page any rows of that same snapshot with read_autoruns_snapshot; do not
+    re-collect to page. Investigation workflows use view='summary'.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
     try:
         selector = validate_autorun_category(category)
     except ValueError as exc:
         return local_response(response_format, "collect_autoruns", f"Error: {exc}")
+    normalized_view = str(view or "full").strip().lower()
+    if normalized_view not in AUTORUNS_VIEWS:
+        return local_response(
+            response_format,
+            "collect_autoruns",
+            f"Error: Unsupported view {view!r}. Expected one of {list(AUTORUNS_VIEWS)}.",
+        )
 
+    collected_at = utc_now()
     result = run_sysinternals_tool(
         "autorunsc.exe",
         ["-a", selector, "-ct", "-nobanner"],
         timeout_seconds=300,
     )
-    return local_response(response_format, "collect_autoruns", result)
+    if normalized_view == "full" or result.strip().lower().startswith("error"):
+        return local_response(response_format, "collect_autoruns", result)
+
+    snapshot_id = autoruns_view.new_snapshot_id()
+    parsed = autoruns_view.parse_autoruns_tsv(result)
+    summary = autoruns_view.build_summary(
+        parsed,
+        snapshot_id=snapshot_id,
+        raw=result,
+        category_selector=selector,
+        collected_at_utc=collected_at,
+    )
+    if not parsed["columns"]:
+        summary["error"] = (
+            "Autoruns output had no recognizable header; the summary is unavailable. "
+            "Re-run collect_autoruns with view='full'."
+        )
+    else:
+        AUTORUNS_SNAPSHOTS.put(
+            {
+                "snapshot_id": snapshot_id,
+                "collected_at_utc": collected_at,
+                "category_selector": selector,
+                "raw_output_sha256": summary["raw_output_sha256"],
+                "parsed": parsed,
+            }
+        )
+        if parsed["parse_errors"]:
+            summary["status"] = "DEGRADED"
+            summary["message"] = (
+                f"{len(parsed['parse_errors'])} Autoruns line(s) did not match the header; "
+                "see parse_errors."
+            )
+    return local_response(
+        response_format,
+        "collect_autoruns",
+        summary,
+        snapshot_id=snapshot_id,
+    )
+
+
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
+def read_autoruns_snapshot(
+    snapshot_id: str,
+    offset: int = 0,
+    limit: int = autoruns_view.DEFAULT_PAGE_LIMIT,
+    category: str = "",
+    flagged_only: bool = False,
+    response_format: str = EVIDENCE_RESPONSE_FORMAT,
+) -> Any:
+    """Page rows of an Autoruns snapshot previously collected with
+    collect_autoruns(view='summary'). Does NOT run Autorunsc again: every page
+    belongs to the same point-in-time snapshot and carries its original
+    collection time. Filter by Category substring (case-insensitive) and/or
+    flagged_only. limit is 1-500. Snapshots are kept in this server process only
+    (the 8 most recent); if one is gone, collect a new summary. Set
+    response_format='evidence_v1' for the common Evidence Envelope."""
+    normalized_id = str(snapshot_id or "").strip()
+    if not autoruns_view.SNAPSHOT_ID_RE.fullmatch(normalized_id):
+        return local_response(
+            response_format,
+            "read_autoruns_snapshot",
+            "Error: snapshot_id must be an autoruns_snapshot_id returned by collect_autoruns.",
+        )
+    if not isinstance(offset, int) or offset < 0:
+        return local_response(response_format, "read_autoruns_snapshot", "Error: offset must be >= 0.")
+    if not isinstance(limit, int) or not 1 <= limit <= autoruns_view.MAX_PAGE_LIMIT:
+        return local_response(
+            response_format,
+            "read_autoruns_snapshot",
+            f"Error: limit must be between 1 and {autoruns_view.MAX_PAGE_LIMIT}.",
+        )
+    snapshot = AUTORUNS_SNAPSHOTS.get(normalized_id)
+    if snapshot is None:
+        return local_response(
+            response_format,
+            "read_autoruns_snapshot",
+            {
+                "error": (
+                    f"Autoruns snapshot {normalized_id} is not available in this server "
+                    "process (expired, evicted, or the server restarted). Collect a new "
+                    "summary; do not mix rows from different snapshots."
+                ),
+                "code": "AUTORUNS_SNAPSHOT_NOT_FOUND",
+            },
+            snapshot_id=normalized_id,
+        )
+    page = autoruns_view.build_page(
+        snapshot,
+        offset=offset,
+        limit=limit,
+        category=str(category or "")[:128],
+        flagged_only=bool(flagged_only),
+    )
+    return local_response(
+        response_format,
+        "read_autoruns_snapshot",
+        page,
+        snapshot_id=normalized_id,
+    )
 
 
 def run_sigcheck(file_path: str) -> str:

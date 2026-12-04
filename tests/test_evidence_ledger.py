@@ -33,6 +33,22 @@ def envelope(tool: str = "test-server/sample") -> dict:
     )
 
 
+def unwrap(result):
+    """Return the envelope from a tool result (dict, or CallToolResult with the SDK)."""
+    if isinstance(result, (dict, str)):
+        return result
+    # SDK v1 uses camelCase attributes; tolerate snake_case for forward compatibility.
+    structured = getattr(result, "structuredContent", None)
+    if structured is None:
+        structured = getattr(result, "structured_content", None)
+    assert structured is not None, f"unexpected tool result type: {type(result)!r}"
+    text = json.loads(result.content[0].text)
+    assert text == structured, "text content must mirror structuredContent"
+    is_error = getattr(result, "isError", getattr(result, "is_error", None))
+    assert is_error is False
+    return structured
+
+
 def read_records(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
@@ -165,14 +181,15 @@ def test_audited_decorator(root: Path) -> None:
     assert sync_tool.__doc__ == "Sync tool docstring."
     assert sync_tool.__wrapped__.__name__ == "sync_tool"
 
-    result = sync_tool("C:\\x", limit=3)
+    raw = sync_tool("C:\\x", limit=3)
+    result = unwrap(raw)
     assert result["provenance"]["ledger_ref"]["seq"] == 1
 
     class Context:  # stands in for mcp.server.fastmcp.Context
         pass
 
     legacy = asyncio.run(async_tool(Context(), path="C:\\y"))
-    assert legacy.startswith("Error:")
+    assert isinstance(legacy, str) and legacy.startswith("Error:"), "legacy output is untouched"
 
     try:
         failing_tool("C:\\z")
@@ -184,6 +201,8 @@ def test_audited_decorator(root: Path) -> None:
     path = ledger.path
     assert path is not None
     records = read_records(path)
+    # The ledger digest covers exactly the structured content the client receives.
+    assert records[1]["result_sha256"] == hashlib.sha256(canonical_json_bytes(result)).hexdigest()
     assert records[1]["arguments"] == {
         "path": "C:\\x",
         "limit": 3,

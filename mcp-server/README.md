@@ -28,7 +28,8 @@
 ## Autoruns／程序工具
 
 - `get_forensic_context`
-- `collect_autoruns`
+- `collect_autoruns`（`view="full"` 原始輸出；`view="summary"` 摘要＋snapshot）
+- `read_autoruns_snapshot`（同一 snapshot 分頁，不重新採集）
 - `check_file_signatures`
 - `check_file_signatures_batch`
 - `list_running_processes`
