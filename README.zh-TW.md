@@ -194,6 +194,14 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 - 外部工具放置規範:[`External Tools/README.md`](External%20Tools/README.md)
 - 安全漏洞與證據提交規範:[`SECURITY.md`](SECURITY.md)
 
+## 參與貢獻
+
+歡迎回報錯誤、提供實際使用的 workflow 回饋（請勿附上證據）、合成測試資料、翻譯與新的
+artifact 解析器。開發環境、CI 檢查與貢獻時的證據規範請見
+[`CONTRIBUTING.md`](CONTRIBUTING.md)（英文）；所有參與者都須遵守
+[行為準則](CODE_OF_CONDUCT.md)。版本變更記錄在 [`CHANGELOG.md`](CHANGELOG.md)。
+安全漏洞請依 [`SECURITY.md`](SECURITY.md) 私下回報。
+
 ## License
 
 MyIRTeam source code and project-authored documentation are released under the

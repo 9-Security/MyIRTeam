@@ -1,0 +1,119 @@
+"""Checks for the community and release files.
+
+1. The project version agrees in pyproject.toml, agent-manifest.json, and
+   core-mcp/server.py, and CHANGELOG.md has a heading for it.
+2. Every issue form warns against real evidence and requires the evidence
+   safety acknowledgement; blank issues are disabled.
+3. Relative links in the community documents and the READMEs resolve.
+
+Runs without third-party packages, so YAML is checked as text.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import sys
+import tomllib
+from urllib.parse import unquote
+
+ROOT = Path(__file__).resolve().parent.parent
+ISSUE_TEMPLATE_DIR = ROOT / ".github" / "ISSUE_TEMPLATE"
+LINKED_DOCUMENTS = (
+    "README.md",
+    "README.zh-TW.md",
+    "README.ja.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    ".github/pull_request_template.md",
+)
+CHANGELOG_HEADING = re.compile(r"^## (\d+\.\d+\.\d+) — (unreleased|\d{4}-\d{2}-\d{2})$", re.MULTILINE)
+EVIDENCE_ACK = "contains no real incident evidence"
+
+
+def project_versions() -> dict[str, str]:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    manifest = json.loads((ROOT / "agent-manifest.json").read_text(encoding="utf-8"))
+    server = (ROOT / "core-mcp" / "server.py").read_text(encoding="utf-8")
+    match = re.search(r'^CORE_VERSION = "([^"]+)"$', server, flags=re.MULTILINE)
+    assert match, "core-mcp/server.py must define CORE_VERSION"
+    return {
+        "pyproject.toml": pyproject["project"]["version"],
+        "agent-manifest.json": manifest["project"]["core_version"],
+        "core-mcp/server.py": match.group(1),
+    }
+
+
+def test_versions_agree_with_changelog() -> None:
+    versions = project_versions()
+    assert len(set(versions.values())) == 1, versions
+    version = next(iter(versions.values()))
+    headings = CHANGELOG_HEADING.findall((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    assert headings, "CHANGELOG.md needs '## X.Y.Z — unreleased|YYYY-MM-DD' headings"
+    assert headings[0][0] == version, f"newest CHANGELOG entry {headings[0][0]} != project version {version}"
+    unreleased = [number for number, date in headings if date == "unreleased"]
+    assert unreleased in ([], [version]), f"only the newest version may be unreleased: {unreleased}"
+    numbers = [tuple(int(part) for part in number.split(".")) for number, _ in headings]
+    assert numbers == sorted(numbers, reverse=True) and len(set(numbers)) == len(numbers), "versions must descend"
+
+
+def test_issue_forms() -> None:
+    config = (ISSUE_TEMPLATE_DIR / "config.yml").read_text(encoding="utf-8")
+    assert re.search(r"^blank_issues_enabled: false$", config, flags=re.MULTILINE)
+    assert "/security/policy" in config
+    forms = sorted(ISSUE_TEMPLATE_DIR.glob("*.yml"))
+    forms = [path for path in forms if path.name != "config.yml"]
+    assert len(forms) >= 2, forms
+    for path in forms:
+        text = path.read_text(encoding="utf-8")
+        assert "\t" not in text, f"{path.name}: YAML must not contain tabs"
+        for key in ("name:", "description:", "body:"):
+            assert re.search(rf"^{key}", text, flags=re.MULTILINE), f"{path.name}: missing top-level {key}"
+        assert "Do not attach real evidence" in text or "Do not paste real" in text, path.name
+        ack = text.split(EVIDENCE_ACK, 1)
+        assert len(ack) == 2, f"{path.name}: missing the evidence safety checkbox"
+        assert re.match(r"[^\n]*\n\s+required: true", ack[1]), f"{path.name}: evidence checkbox must be required"
+        ids = re.findall(r"^\s+id: (\S+)$", text, flags=re.MULTILINE)
+        assert len(ids) == len(set(ids)), f"{path.name}: duplicate ids {ids}"
+
+
+def relative_links(text: str) -> list[str]:
+    links = re.findall(r"\]\(([^)\s]+)\)", text)
+    return [link for link in links if not re.match(r"[a-z]+:", link) and not link.startswith("#")]
+
+
+def heading_anchors(path: Path) -> set[str]:
+    anchors = set()
+    for heading in re.findall(r"^#{1,6} (.+)$", path.read_text(encoding="utf-8"), flags=re.MULTILINE):
+        slug = re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+        anchors.add(slug)
+    return anchors
+
+
+def test_relative_links_resolve() -> None:
+    for name in LINKED_DOCUMENTS:
+        source = ROOT / name
+        for link in relative_links(source.read_text(encoding="utf-8")):
+            target, _, anchor = link.partition("#")
+            resolved = (source.parent / unquote(target)).resolve()
+            assert resolved.exists(), f"{name}: broken link {link}"
+            if anchor and resolved.suffix == ".md":
+                assert anchor in heading_anchors(resolved), f"{name}: missing anchor {link}"
+    for name in ("README.md", "README.zh-TW.md", "README.ja.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        for document in ("CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "CHANGELOG.md"):
+            assert f"]({document})" in text, f"{name} must link {document}"
+
+
+def main() -> None:
+    test_versions_agree_with_changelog()
+    test_issue_forms()
+    test_relative_links_resolve()
+    print("community file tests passed (3 cases).")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

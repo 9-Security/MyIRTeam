@@ -303,6 +303,16 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 - External tool placement: [`External Tools/README.md`](External%20Tools/README.md)
 - Vulnerability reporting and evidence submission policy: [`SECURITY.md`](SECURITY.md)
 
+## Contributing
+
+Bug reports, workflow feedback from real use (with the evidence left out), synthetic
+test fixtures, translations, and new artifact parsers are all welcome. Start with
+[`CONTRIBUTING.md`](CONTRIBUTING.md) for the development setup, the checks CI runs,
+and the evidence rules for contributions; everyone taking part follows the
+[Code of Conduct](CODE_OF_CONDUCT.md). Changes are listed in
+[`CHANGELOG.md`](CHANGELOG.md). Report vulnerabilities privately as described in
+[`SECURITY.md`](SECURITY.md).
+
 ## License
 
 MyIRTeam source code and project-authored documentation are released under the

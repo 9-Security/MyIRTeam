@@ -45,6 +45,7 @@ SOURCE_SCRIPTS = (
     "packages/mcp-evidence-ledger/tests/test_ledger.py",
     "tests/test_vendor_lock.py",
     "tests/test_demo_case.py",
+    "tests/test_community_files.py",
     "tests/test_claude_guard.py",
     "tests/test_autoruns_summary.py",
 )

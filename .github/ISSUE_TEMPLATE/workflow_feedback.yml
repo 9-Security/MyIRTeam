@@ -1,0 +1,61 @@
+name: Workflow or report feedback
+description: An agent misread a workflow, reached a wrong assessment, or produced a weak report.
+title: "[Workflow]: "
+labels: ["workflow"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This helps us improve workflow wording, the report template, and the
+        demo case. The most useful reports use the
+        [demo case](https://github.com/9-Security/MyIRTeam/tree/main/examples/demo-case),
+        because everyone can reproduce them. **Do not paste real investigation
+        reports or evidence**; summarise the problem instead.
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Workflow
+      options:
+        - infection-investigation
+        - event-investigation
+        - file-investigation
+        - offline-file-investigation
+        - offline-artifact-investigation
+        - deep-analysis
+        - Resolver routing (wrong workflow chosen)
+        - Report template
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent and model
+      description: For example Claude Code, Codex, Cursor, AGY, or a custom client, and the model if known.
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: What you asked the agent
+      description: The request text, with real host, user, and case names removed.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong
+      description: For example a skipped step, a lead stated as CONFIRMED, missing limitations, an unsupported claim, or a wrong escalation decision.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What a good answer would have done
+  - type: checkboxes
+    id: evidence
+    attributes:
+      label: Evidence safety
+      options:
+        - label: This issue contains no real incident evidence, customer data, or personal information.
+          required: true

@@ -293,6 +293,14 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # 固定版 IR_Collect.
 - 外部ツールの配置規則：[`External Tools/README.md`](External%20Tools/README.md)
 - 脆弱性の報告と証拠提出の方針：[`SECURITY.md`](SECURITY.md)
 
+## コントリビュート
+
+バグ報告、実運用での workflow へのフィードバック（証拠は含めないでください）、合成テスト
+データ、翻訳、新しい artifact パーサーを歓迎します。開発環境、CI のチェック、貢献時の証拠に
+関するルールは [`CONTRIBUTING.md`](CONTRIBUTING.md)（英語）を参照してください。参加者は全員
+[行動規範](CODE_OF_CONDUCT.md)に従います。変更履歴は [`CHANGELOG.md`](CHANGELOG.md) にあります。
+脆弱性は [`SECURITY.md`](SECURITY.md) に従って非公開で報告してください。
+
 ## ライセンス
 
 MyIRTeam のソースコードとプロジェクトが作成したドキュメントは

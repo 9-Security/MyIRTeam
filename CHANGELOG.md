@@ -1,0 +1,81 @@
+# Changelog
+
+Notable changes to MyIRTeam. The version is the core contract version
+(`project.core_version` in `agent-manifest.json`); it follows
+[Semantic Versioning](https://semver.org/): a new tool, workflow, or field is a
+minor change, and a removed or incompatible tool, workflow, or schema field is a
+major change.
+
+Changes to the standalone ledger package are listed in
+[`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
+
+## 1.5.0 — unreleased
+
+Everything since the initial import (1.2.0). Versions 1.3.0 and 1.4.0 were
+development versions on the same branch and were never released.
+
+### Added
+
+- **Investigation report template.** `templates/report-template.md`, served by
+  `myirteam-core/get_report_template` and the `myirteam://report-template`
+  resource: eleven sections covering assessment states, counter-evidence,
+  MITRE ATT&CK, defanged IoCs, coverage and limitations, the SOC L1 to L2
+  escalation decision, and chain of custody. Every workflow's dialog report
+  uses it.
+- **Synthetic demo case** (`examples/demo-case`): a two-host intrusion as
+  IR_Collect reports, a five-minute quickstart, an example report, and
+  exercises. Runs on any operating system without `IR_Collect.exe`.
+- **Report-only deep analysis.** When `IR_Collect.exe` is unavailable,
+  `deep-analysis` can continue with `ir-collect/ingest_analysis_report` on
+  existing reports and records the engine as a limitation.
+- **Evidence ledger.** Evidence servers record every tool call in an
+  append-only, hash-chained JSONL ledger; envelopes carry
+  `provenance.ledger_ref` with `prev_record_hash`, so a report can anchor the
+  ledger outside the host. The ledger core is the standalone, dependency-free
+  `mcp-evidence-ledger` package, vendored under `packages/` and pinned by
+  `packages/vendor-lock.json`.
+- **Enforced boundaries.** MCP tool annotations checked against the manifest;
+  a third gate (MCP elicitation with operator approval) for
+  `collect_triage_package`; Claude Code hooks that switch a chat into
+  investigation mode and deny shells, writes, subagents, and direct evidence
+  reads.
+- MCP prompts and resources for workflows and contracts, structured tool
+  content, and an Autoruns summary view with snapshot paging
+  (`read_autoruns_snapshot`).
+- Developer tooling: `pyproject.toml`, ruff, mypy, a single pytest entry point
+  for the standalone test scripts, a coverage floor, CI on Windows and Ubuntu
+  (including a job without the MCP SDK), and Dependabot.
+- Documentation: English README with Traditional Chinese and Japanese
+  versions, core principles, a lab deployment checklist, and community files
+  (contributing guide, code of conduct, issue and pull request templates,
+  this changelog).
+
+### Changed
+
+- External tool SHA-256 pins live only in
+  `External Tools/external_tools_manifest.json`; `portable_setup.py`
+  regenerates the committed MCP configs from them.
+- The `legacy` response format is refused unless the operator sets
+  `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`; use `evidence_v1`.
+- The ir-collect, local-forensic, and artifact-forensic servers are split into
+  modules; tool names and arguments are unchanged.
+
+### Fixed
+
+- artifact-forensic crashes and silent gaps on malformed input.
+- Process tree evidence loss and unhandled copy errors in local-forensic.
+- The Autoruns category filter; truncated snapshot rows are now reported.
+- Hash manifests: `..\` traversal is rejected on POSIX, a `NUL` target is
+  accepted as missing on Windows with Python 3.13, and large-file digests and
+  listing errors are kept in inventories.
+
+### Security
+
+- Claude Code is denied edits to the guard hooks, their settings, their state,
+  and the ledger at all times, not only during an investigation.
+
+## 1.2.0 — 2026-07-27
+
+Initial public import: the runtime-neutral MyIRTeam DFIR workspace with the
+core, local-forensic, ir-collect, and artifact-forensic MCP servers,
+machine-readable workflows, and the Evidence Envelope v1 contract.

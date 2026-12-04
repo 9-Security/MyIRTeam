@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/9-Security/MyIRTeam/security/policy
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: Contributing guide
+    url: https://github.com/9-Security/MyIRTeam/blob/main/CONTRIBUTING.md
+    about: Development setup, checks, and the evidence rules for contributions.

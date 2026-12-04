@@ -1,0 +1,54 @@
+name: Feature request
+description: Propose a new tool, workflow, artifact parser, or improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the analyst's problem first; the design can follow. Proposals
+        are checked against the [core principles](https://github.com/9-Security/MyIRTeam#core-principles):
+        tools return evidence, not verdicts, and anything that changes a host is
+        gated and off by default. **Do not attach real evidence.**
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What an analyst cannot do today, or does slowly or unsafely. Which investigation step is it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Tool or workflow behaviour, inputs, and outputs. For a new artifact, name the format and the facts to extract.
+    validations:
+      required: true
+  - type: dropdown
+    id: host-impact
+    attributes:
+      label: Effect on the examined host
+      options:
+        - None (offline analysis of collected evidence)
+        - Read-only on a live host
+        - Changes the host (must be gated and off by default)
+        - Not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: textarea
+    id: test-data
+    attributes:
+      label: Test data
+      description: How the feature can be tested with synthetic data. Link public sample formats or specifications, not real evidence.
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to implement this (see CONTRIBUTING.md).
+        - label: This request contains no real incident evidence, customer data, or personal information.
+          required: true

@@ -1,0 +1,70 @@
+name: Bug report
+description: A tool, workflow, adapter, or document does not behave as described.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not attach real evidence.** No event logs, triage packages, memory
+        images, reports, hostnames, user names, IP addresses, or hashes from a
+        real system. Reproduce with synthetic data (for example
+        `examples/demo-case`) or describe the input's shape instead. Security
+        vulnerabilities go through the [security policy](https://github.com/9-Security/MyIRTeam/security/policy), not here.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - myirteam-core (resolver, workflows, report template)
+        - local-forensic
+        - ir-collect
+        - artifact-forensic
+        - Evidence ledger / mcp-evidence-ledger
+        - Claude Code guard (.claude hooks)
+        - Portable setup / external tools
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The tool or workflow, the arguments, and the result. Paste the error code and message from the Evidence Envelope if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Steps with synthetic or redacted input. Say if it only happens with a specific file format or size.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: MyIRTeam version or commit
+      description: "`core_version` from `myirteam-core/get_project_capabilities`, or `git rev-parse --short HEAD`."
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Python version, MCP SDK version, and agent or client (for example Claude Code, Codex, Cursor).
+    validations:
+      required: true
+  - type: checkboxes
+    id: evidence
+    attributes:
+      label: Evidence safety
+      options:
+        - label: This issue contains no real incident evidence, customer data, or personal information.
+          required: true
