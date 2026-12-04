@@ -35,7 +35,9 @@ LOCK_SCHEMA_VERSION = 1
 IGNORED_DIR_NAMES = frozenset(
     {"__pycache__", ".mypy_cache", ".ruff_cache", ".pytest_cache", ".venv", "build", "dist"}
 )
-IGNORED_SUFFIXES = (".pyc", ".pyo", ".egg-info")
+IGNORED_SUFFIXES = (".pyc", ".pyo", ".egg-info", ".swp", ".swo", "~")
+# Operating-system and editor metadata files.
+IGNORED_FILE_NAMES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 
 
 def file_digest(path: Path) -> str:
@@ -43,7 +45,9 @@ def file_digest(path: Path) -> str:
 
 
 def is_ignored(relative: Path) -> bool:
-    return any(part in IGNORED_DIR_NAMES or part.endswith(IGNORED_SUFFIXES) for part in relative.parts)
+    return relative.name in IGNORED_FILE_NAMES or any(
+        part in IGNORED_DIR_NAMES or part.endswith(IGNORED_SUFFIXES) for part in relative.parts
+    )
 
 
 def package_files(package_dir: Path) -> dict[str, str]:
@@ -60,17 +64,32 @@ def tree_digest(files: dict[str, str]) -> str:
     return hashlib.sha256(listing.encode("utf-8")).hexdigest()
 
 
+class LockError(ValueError):
+    """The lock file is missing, unreadable, or not a version 1 lock."""
+
+
 def load_lock(lock_path: Path = LOCK_PATH) -> dict[str, Any]:
-    lock = json.loads(lock_path.read_text(encoding="utf-8"))
-    if lock.get("lock_schema_version") != LOCK_SCHEMA_VERSION:
-        raise ValueError(f"{lock_path.name}: unsupported lock_schema_version {lock.get('lock_schema_version')!r}")
+    try:
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise LockError(f"{lock_path.name}: missing") from exc
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise LockError(f"{lock_path.name}: unreadable ({exc})") from exc
+    if not isinstance(lock, dict) or lock.get("lock_schema_version") != LOCK_SCHEMA_VERSION:
+        version = lock.get("lock_schema_version") if isinstance(lock, dict) else None
+        raise LockError(f"{lock_path.name}: unsupported lock_schema_version {version!r}")
+    if not isinstance(lock.get("packages"), dict):
+        raise LockError(f"{lock_path.name}: 'packages' must be an object")
     return lock
 
 
 def check(packages_dir: Path = PACKAGES_DIR, lock_path: Path = LOCK_PATH) -> list[str]:
     """Return one message per difference between the vendored copies and the lock."""
     problems: list[str] = []
-    lock = load_lock(lock_path)
+    try:
+        lock = load_lock(lock_path)
+    except LockError as exc:
+        return [str(exc)]
     locked_packages: dict[str, Any] = lock.get("packages", {})
     present = sorted(path.name for path in packages_dir.iterdir() if path.is_dir() and not is_ignored(Path(path.name)))
     for name in present:

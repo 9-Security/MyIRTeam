@@ -22,15 +22,17 @@ From a checkout of this repository:
 pip install .
 ```
 
-From a release tag (pin a tag or a commit, never a branch):
+From the first release on, from a release tag (pin a tag or a commit, never a
+branch):
 
 ```bash
 pip install "mcp-evidence-ledger @ git+https://github.com/9-Security/mcp-evidence-ledger@v0.1.0"
 ```
 
-The package is not yet published to PyPI. Release artifacts (sdist, wheel,
-`SHA256SUMS`) are attached to each GitHub release, so they can be installed
-with `pip install --require-hashes`. The package has no dependencies, so a
+The package is not yet published to PyPI, and no release has been tagged yet.
+The release workflow attaches the sdist, wheel, and `SHA256SUMS` to each
+GitHub release, so released artifacts can be installed with
+`pip install --require-hashes`. The package has no dependencies, so a
 project can also vendor `src/mcp_evidence_ledger` unchanged.
 
 ## Use
@@ -112,7 +114,8 @@ python -m ruff check . && python -m mypy
 
 `MCP_LEDGER_EXPECT_INSTALLED=1` makes the tests use the installed package
 instead of `src/`. Releases: update `version` in `pyproject.toml`,
-`__version__`, and `CHANGELOG.md`, then push a tag `vX.Y.Z`; the release
+`__version__`, and give the version a dated `CHANGELOG.md` heading
+(`## X.Y.Z — YYYY-MM-DD`), then push a tag `vX.Y.Z`; the release
 workflow builds, tests, and attaches the artifacts. PyPI publishing is
 opt-in (repository variable `PYPI_PUBLISH=true` plus trusted publishing).
 

@@ -53,6 +53,8 @@ def test_detects_changes() -> None:
         # Ignored local output is not a change either.
         (package / "src" / "mcp_evidence_ledger" / "__pycache__").mkdir()
         (package / "src" / "mcp_evidence_ledger" / "__pycache__" / "x.pyc").write_bytes(b"\0")
+        (package / ".DS_Store").write_bytes(b"\0")
+        (package / "README.md.swp").write_bytes(b"\0")
         assert vendor_lock.check(packages, lock) == []
 
         decorator = package / "src" / "mcp_evidence_ledger" / "decorator.py"
@@ -73,6 +75,14 @@ def test_detects_changes() -> None:
         data["packages"][PACKAGE]["tree_sha256"] = "0" * 64
         lock.write_text(json.dumps(data), encoding="utf-8")
         assert f"{PACKAGE}: tree_sha256 does not match the locked file list" in vendor_lock.check(packages, lock)
+
+        # A missing or malformed lock is reported, not raised.
+        lock.write_text("{not json", encoding="utf-8")
+        assert vendor_lock.check(packages, lock)[0].startswith("vendor-lock.json: unreadable")
+        lock.write_text('{"lock_schema_version": 2, "packages": {}}', encoding="utf-8")
+        assert vendor_lock.check(packages, lock) == ["vendor-lock.json: unsupported lock_schema_version 2"]
+        lock.unlink()
+        assert vendor_lock.check(packages, lock) == ["vendor-lock.json: missing"]
 
 
 def test_update_keeps_upstream_and_records_version() -> None:
