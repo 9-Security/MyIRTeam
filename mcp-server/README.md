@@ -1,6 +1,14 @@
 # Local Forensic MCP Server
 
-獨立、與 AI runtime 無關的 stdio MCP server。AGY、Claude、Codex、Cursor 或自製 agent 都可直接註冊；它不讀取 `.agents/`，也不依賴 slash command。通用工作流見 [`../AI_AGENT_GUIDE.md`](../AI_AGENT_GUIDE.md)。
+English | [繁體中文](README.zh-TW.md)
+
+> This English version is authoritative. Update both versions together
+> (`tests/test_translations.py` checks that they agree).
+
+A standalone stdio MCP server that does not depend on any AI runtime. AGY,
+Claude, Codex, Cursor, or a custom agent can register it directly; it does not
+read `.agents/` and does not rely on slash commands. For the shared workflows see
+[`../AI_AGENT_GUIDE.md`](../AI_AGENT_GUIDE.md).
 
 ## Runtime
 
@@ -11,7 +19,10 @@
 
 ## Register with any MCP client
 
-優先在專案根目錄執行 `python portable_setup.py`，使用產生的 client 設定。下列相對路徑範例適用於以專案根目錄為工作目錄的 client；完整範例見 [`../mcp-config.example.json`](../mcp-config.example.json)。
+Prefer running `python portable_setup.py` in the project root and using the
+generated client configuration. The relative-path example below suits clients
+whose working directory is the project root; for the full example see
+[`../mcp-config.example.json`](../mcp-config.example.json).
 
 ```json
 {
@@ -25,23 +36,25 @@
 }
 ```
 
-## 程式結構
+## Code layout
 
-| 位置 | 內容 |
+| Location | Contents |
 |---|---|
-| `autoruns_mcp.py` | MCP tool 層、Evidence Envelope 回應，以及所有定位或執行外部程式的函式（`run_sysinternals_tool`、`run_powershell_json`、`find_powershell`、`collect_event_log_internal`） |
-| `local_forensic/powershell_scripts.py` | 各工具執行的固定 PowerShell 腳本（raw string；輸入只經 `FORENSIC_*` 環境變數傳入，不做字串插補） |
-| `local_forensic/validation.py` | 工具參數驗證與 PowerShell 結果正規化 |
-| `local_forensic/limits.py` | 輸入上限、Autoruns category／view、允許的 event channel |
-| `local_forensic/common.py` | 主機識別、時間、輸出解碼、雜湊 |
+| `autoruns_mcp.py` | The MCP tool layer, Evidence Envelope responses, and every function that locates or runs an external program (`run_sysinternals_tool`, `run_powershell_json`, `find_powershell`, `collect_event_log_internal`) |
+| `local_forensic/powershell_scripts.py` | The fixed PowerShell script each tool runs (raw strings; input arrives only through `FORENSIC_*` environment variables, never by string interpolation) |
+| `local_forensic/validation.py` | Tool argument validation and PowerShell result normalization |
+| `local_forensic/limits.py` | Input limits, Autoruns categories / views, allowed event channels |
+| `local_forensic/common.py` | Host identity, time, output decoding, hashing |
 
-`autoruns_mcp.py` 會重新匯出子模組名稱；執行期只應替換 `run_*` 函式。新增執行外部程式的函式請放在 `autoruns_mcp.py`，新增 PowerShell 腳本請放在 `powershell_scripts.py`。
+`autoruns_mcp.py` re-exports the submodule names; at runtime only the `run_*`
+functions should be replaced. Put new functions that run external programs in
+`autoruns_mcp.py`, and new PowerShell scripts in `powershell_scripts.py`.
 
-## Autoruns／程序工具
+## Autoruns / process tools
 
 - `get_forensic_context`
-- `collect_autoruns`（`view="full"` 原始輸出；`view="summary"` 摘要＋snapshot）
-- `read_autoruns_snapshot`（同一 snapshot 分頁，不重新採集）
+- `collect_autoruns` (`view="full"` raw output; `view="summary"` summary plus snapshot)
+- `read_autoruns_snapshot` (pages the same snapshot without collecting again)
 - `check_file_signatures`
 - `check_file_signatures_batch`
 - `list_running_processes`
@@ -50,7 +63,7 @@
 - `list_loaded_dlls`
 - `list_open_handles`
 
-## Windows IR 工具
+## Windows IR tools
 
 - `collect_event_log_events`
 - `collect_ir_event_bundle`
@@ -63,7 +76,13 @@
 - `get_file_metadata`
 - `get_external_tool_inventory`
 
-MCP Server 只做唯讀、參數受限的確定性蒐證與封裝，不負責風險分類、因果判定或報告。工具錯誤和權限不足必須由呼叫端保留為證據限制；不得解讀為活動未發生。
+The MCP server only performs read-only, argument-bounded, deterministic
+collection and packaging; it does not classify risk, determine causes, or write
+reports. Callers must keep tool errors and insufficient privileges as evidence
+limitations; they must never be read as the activity not having happened.
 
-所有工具預設保留原有回傳格式。傳入 `response_format="evidence_v1"` 可取得
-MyIRTeam Evidence Envelope；未知格式會回傳允許值且不執行替代管道。
+All tools default to `response_format="evidence_v1"`, which returns the MyIRTeam
+Evidence Envelope; an unknown format returns the allowed values and runs no
+substitute path. `response_format="legacy"` is off by default and serves only as
+temporary compatibility for old clients when the operator sets
+`MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`.

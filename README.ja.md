@@ -16,8 +16,8 @@ Codex、Cursor、AGY、独自エージェントのいずれでも同じコア機
 
 > 他のドキュメントの言語：`BOOTSTRAP.md`、`CLAUDE.md`、`SECURITY.md`、
 > `ir-collect-mcp/README.md`、`AI_AGENT_GUIDE.md`、`AGENTS.md`、`PORTABLE.md`、
-> `DEPLOYMENT_CHECKLIST.md` は英語です（後者 4 つには繁体字中国語訳もあります）。`usb-collect/` のマニュアル、
-> `ir-collect-mcp/DESIGN.md`、`mcp-server/` と `artifact-forensic-mcp/` の README は現在、繁体字中国語です。
+> `DEPLOYMENT_CHECKLIST.md`、`mcp-server/` と `artifact-forensic-mcp/` の README は英語です（最初の 4 つ以外には繁体字中国語訳もあります）。
+> `usb-collect/` のマニュアルと `ir-collect-mcp/DESIGN.md` は現在、繁体字中国語です。
 
 ## なぜ MyIRTeam か
 

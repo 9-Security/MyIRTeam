@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
+import posixpath
 import re
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,6 +32,8 @@ PAIRS = (
     ("AGENTS.md", "AGENTS.zh-TW.md"),
     ("DEPLOYMENT_CHECKLIST.md", "DEPLOYMENT_CHECKLIST.zh-TW.md"),
     ("PORTABLE.md", "PORTABLE.zh-TW.md"),
+    ("mcp-server/README.md", "mcp-server/README.zh-TW.md"),
+    ("artifact-forensic-mcp/README.md", "artifact-forensic-mcp/README.zh-TW.md"),
 )
 FENCED_BLOCK = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
 TRANSLATED_SUFFIX = re.compile(r"\.zh-TW\.md(?=$|#)")
@@ -41,13 +44,19 @@ def authoritative_name(reference: str) -> str:
     return TRANSLATED_SUFFIX.sub(".md", reference)
 
 
+def relative_link(name: str, target: str) -> str:
+    """Return how the document `name` links `target` (both relative to ROOT)."""
+    return posixpath.relpath(target, posixpath.dirname(name) or ".")
+
+
 def structure(name: str, counterpart: str, translated: bool) -> dict[str, object]:
     text = (ROOT / name).read_text(encoding="utf-8")
     normalize = authoritative_name if translated else str
     prose = FENCED_BLOCK.sub("", text)
+    counterpart_link = relative_link(name, counterpart)
     links = Counter(
         normalize(target) for target in re.findall(r"\]\(([^)\s]+)\)", prose)
-        if target.partition("#")[0] != counterpart
+        if target.partition("#")[0] != counterpart_link
     )
     blocks = FENCED_BLOCK.findall(text)
     return {
@@ -78,7 +87,9 @@ def test_pairs_agree() -> None:
             else:
                 assert value == other, f"{translation} vs {source}: {key} differ: {other!r} != {value!r}"
         text = (ROOT / translation).read_text(encoding="utf-8")
-        assert f"]({source})" in text, f"{translation} must link its authoritative version {source}"
+        assert f"]({relative_link(translation, source)})" in text, (
+            f"{translation} must link its authoritative version {source}"
+        )
 
 
 def main() -> None:
