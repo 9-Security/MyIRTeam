@@ -83,6 +83,8 @@ def main() -> None:
     assert "myirteam-core" in m.mcp.instructions
 
     assert m._resolve("evidence") == (m.PROJECT_ROOT / "evidence").resolve()
+    # server.py and artifact_forensic.config must agree on the project root.
+    assert m.PROJECT_ROOT.resolve() == sys.modules["artifact_forensic.config"].PROJECT_ROOT.resolve()
     assert m.decode_output("測試".encode("utf-16")) == "測試"
     assert m.decode_output(b"hello") == "hello"
     assert m.parse_hayabusa_version("Hayabusa v3.10.0 - Independence Day Release") == "3.10.0"

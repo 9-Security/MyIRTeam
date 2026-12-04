@@ -34,6 +34,9 @@ if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
 # Implementation modules; names are re-exported for callers and tests of this module.
+# Only CONFIG, run_hayabusa, run_static_tool, RECMD_PROFILES and
+# DEFAULT_RECMD_BATCH_DIR are meant to be replaced on this module at runtime;
+# other names are bound inside artifact_forensic.* and must be patched there.
 from artifact_forensic.limits import (  # noqa: F401
     ARCHIVE_COVERAGE_TYPES,
     ASCII_STRING_RE,

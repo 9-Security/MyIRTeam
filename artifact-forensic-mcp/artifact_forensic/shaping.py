@@ -15,7 +15,8 @@ def shape_capa_document(document: dict[str, Any], max_capabilities: int) -> dict
     for rule_key, value in rules.items():
         if not isinstance(value, dict):
             continue
-        meta = value.get("meta") if isinstance(value.get("meta"), dict) else {}
+        raw_meta = value.get("meta")
+        meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
         capabilities.append(
             {
                 "name": _bounded_text(meta.get("name") or rule_key),
@@ -31,9 +32,12 @@ def shape_capa_document(document: dict[str, Any], max_capabilities: int) -> dict
             }
         )
     capabilities.sort(key=lambda row: str(row.get("name") or "").lower())
-    metadata = document.get("meta") if isinstance(document.get("meta"), dict) else {}
-    sample = metadata.get("sample") if isinstance(metadata.get("sample"), dict) else {}
-    analysis = metadata.get("analysis") if isinstance(metadata.get("analysis"), dict) else {}
+    raw_metadata = document.get("meta")
+    metadata: dict[str, Any] = raw_metadata if isinstance(raw_metadata, dict) else {}
+    raw_sample = metadata.get("sample")
+    sample: dict[str, Any] = raw_sample if isinstance(raw_sample, dict) else {}
+    raw_analysis = metadata.get("analysis")
+    analysis: dict[str, Any] = raw_analysis if isinstance(raw_analysis, dict) else {}
     return {
         "capability_count": len(capabilities),
         "returned_capability_count": min(len(capabilities), max_capabilities),

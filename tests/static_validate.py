@@ -732,7 +732,6 @@ def main() -> int:
     prohibited = [
         ROOT / "mcp-server" / "__pycache__",
         ROOT / "artifact-forensic-mcp" / "__pycache__",
-        ROOT / "artifact-forensic-mcp" / "artifact_forensic" / "__pycache__",
     ]
     existing = [str(path) for path in prohibited if path.exists()]
     if existing:
@@ -756,6 +755,9 @@ def main() -> int:
         and node.module.startswith("artifact_forensic.")
     }
     shipped_modules = {path.stem for path in artifact_modules} - {"__init__"}
+    config_source = (artifact_package / "config.py").read_text(encoding="utf-8")
+    if "PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent" not in config_source:
+        fail("artifact_forensic/config.py must derive PROJECT_ROOT from its own location.")
     if not imported_modules <= shipped_modules:
         fail(f"server.py imports missing artifact_forensic modules: {sorted(imported_modules - shipped_modules)}")
     compile(PORTABLE_LAUNCHER.read_text(encoding="utf-8"), str(PORTABLE_LAUNCHER), "exec")

@@ -253,7 +253,8 @@ def run_archive_member_analysis_impl(
     ]
     result["input"] = public_input
 
-    provenance = result.get("provenance") if isinstance(result.get("provenance"), dict) else {}
+    raw_provenance = result.get("provenance")
+    provenance: dict[str, Any] = raw_provenance if isinstance(raw_provenance, dict) else {}
     provenance.pop("source_folder", None)
     provenance.update(
         {
@@ -271,7 +272,8 @@ def run_archive_member_analysis_impl(
     )
     result["provenance"] = provenance
 
-    warnings = result.get("warnings") if isinstance(result.get("warnings"), list) else []
+    raw_warnings = result.get("warnings")
+    warnings: list[Any] = raw_warnings if isinstance(raw_warnings, list) else []
     if archive_digest_after != archive_digest_before:
         warnings.append("The source archive changed during member analysis.")
     if (

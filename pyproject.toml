@@ -64,8 +64,3 @@ warn_redundant_casts = true
 no_implicit_optional = true
 check_untyped_defs = true
 
-[[tool.mypy.overrides]]
-# `x = d.get(k) if isinstance(d.get(k), dict) else {}` is not narrowed by mypy.
-# Code moved verbatim from server.py; tighten when these modules are next edited.
-module = ["artifact_forensic.shaping", "artifact_forensic.archive"]
-disable_error_code = ["union-attr"]
