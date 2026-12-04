@@ -634,8 +634,15 @@ def check_manifest_and_inventory(m: types.ModuleType, root: Path) -> None:
     )
     result = m.verify_sha256_manifest_impl(cfg, str(manifest), 50)
     statuses = [row["status"] for row in result["results"]]
-    assert statuses == ["MATCH", "MISMATCH", "MISSING", "INVALID", "INVALID", "INVALID"], result["results"]
-    assert "NUL" in result["results"][4]["error"] or "null" in result["results"][4]["error"]
+    assert statuses[:4] == ["MATCH", "MISMATCH", "MISSING", "INVALID"], result["results"]
+    assert statuses[5] == "INVALID", result["results"]
+    # A NUL target never raises and is never hashed. POSIX and older Windows
+    # Pythons reject the path (INVALID); Windows Python 3.13 resolves it to a
+    # path that does not exist (MISSING). Both are safe outcomes.
+    nul_entry = result["results"][4]
+    assert nul_entry["status"] in {"INVALID", "MISSING"} and "actual_sha256" not in nul_entry, nul_entry
+    if nul_entry["status"] == "INVALID":
+        assert "null" in nul_entry["error"].lower() or "nul" in nul_entry["error"].lower(), nul_entry
     assert "requires one .sha256 sidecar" in result["results"][5]["error"]
     assert result["status"] == "DEGRADED" and result["manifest"]["invalid_lines"][0]["text"] == "not a hash line"
 
