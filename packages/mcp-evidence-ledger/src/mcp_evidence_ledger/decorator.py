@@ -19,7 +19,7 @@ def _identity(response: Any) -> Any:
     return response
 
 
-def bind_arguments(signature: inspect.Signature, args: tuple, kwargs: dict) -> dict[str, Any]:
+def bind_arguments(signature: inspect.Signature, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
     """Return the call's arguments by name, without MCP ``Context`` objects."""
     try:
         bound = signature.bind_partial(*args, **kwargs)

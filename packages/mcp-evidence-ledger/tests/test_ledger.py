@@ -63,6 +63,20 @@ def test_metadata() -> None:
     assert project["version"] == mel.__version__
     assert project["dependencies"] == [], "the package must stay dependency-free"
     assert project["scripts"]["mcp-ledger"] == "mcp_evidence_ledger.cli:entry_point"
+    changelog = (PACKAGE_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"## {mel.__version__} " in changelog, "CHANGELOG.md must have an entry for the package version"
+
+
+def test_format_v1_fixture() -> None:
+    """A format 1.0 ledger written before the package was extracted still verifies."""
+    fixture = PACKAGE_ROOT / "tests" / "fixtures" / "ledger-v1.jsonl"
+    records = read_records(fixture)
+    assert {record["ledger_schema_version"] for record in records} == {mel.LEDGER_SCHEMA_VERSION}
+    anchors = [(record["seq"], record["prev_hash"]) for record in records[1:]]
+    verdict = mel.verify_ledger_file(fixture, anchors)
+    assert verdict["status"] == "VALID", verdict
+    assert verdict["records"] == len(records) and verdict["anchors_checked"] == len(anchors)
+    assert verdict["last_record_hash"] == records[-1]["record_hash"]
 
 
 def test_chain_digest_and_anchor(root: Path) -> None:
@@ -318,6 +332,7 @@ def test_verify_errors_and_cli(root: Path) -> None:
 
 def main() -> None:
     test_metadata()
+    test_format_v1_fixture()
     cases = [
         test_chain_digest_and_anchor,
         test_audited_hooks,
@@ -329,7 +344,7 @@ def main() -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             case(Path(temp_dir).resolve())
     assert "myirteam_common" not in sys.modules, "the package must not import MyIRTeam"
-    print(f"mcp-evidence-ledger tests passed ({len(cases) + 1} cases) using {mel.__file__}")
+    print(f"mcp-evidence-ledger tests passed ({len(cases) + 2} cases) using {mel.__file__}")
 
 
 if __name__ == "__main__":

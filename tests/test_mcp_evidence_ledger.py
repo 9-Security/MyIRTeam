@@ -44,6 +44,8 @@ def test_v1_fixture_compatibility() -> None:
     ledgers = sorted(FIXTURE_DIR.glob("*.jsonl"))
     assert len(ledgers) == 1, ledgers
     ledger_path = ledgers[0]
+    package_fixture = PACKAGE_DIR / "tests" / "fixtures" / "ledger-v1.jsonl"
+    assert package_fixture.read_bytes() == ledger_path.read_bytes(), "both v1 fixtures must stay identical"
     responses = json.loads((FIXTURE_DIR / "responses.json").read_text(encoding="utf-8"))
     assert len(responses) == 3
 

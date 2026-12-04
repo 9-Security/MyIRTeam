@@ -16,12 +16,22 @@ The record format, anchor semantics, and threat model are specified in
 
 ## Install
 
+From a checkout of this repository:
+
 ```bash
-pip install ./packages/mcp-evidence-ledger
+pip install .
 ```
 
-The package is developed inside the MyIRTeam repository and is not yet
-published to PyPI.
+From a release tag (pin a tag or a commit, never a branch):
+
+```bash
+pip install "mcp-evidence-ledger @ git+https://github.com/9-Security/mcp-evidence-ledger@v0.1.0"
+```
+
+The package is not yet published to PyPI. Release artifacts (sdist, wheel,
+`SHA256SUMS`) are attached to each GitHub release, so they can be installed
+with `pip install --require-hashes`. The package has no dependencies, so a
+project can also vendor `src/mcp_evidence_ledger` unchanged.
 
 ## Use
 
@@ -91,6 +101,20 @@ A writer with access to the ledger file can rewrite it with a recomputed chain;
 only anchored records are protected, and the last record of a session has no
 later anchor. Restrict write access to the ledger directory with
 operating-system permissions. See SPEC.md section 9.
+
+## Development
+
+```bash
+python -B tests/test_ledger.py          # standard library only
+python -m pytest tests                  # same tests under pytest
+python -m ruff check . && python -m mypy
+```
+
+`MCP_LEDGER_EXPECT_INSTALLED=1` makes the tests use the installed package
+instead of `src/`. Releases: update `version` in `pyproject.toml`,
+`__version__`, and `CHANGELOG.md`, then push a tag `vX.Y.Z`; the release
+workflow builds, tests, and attaches the artifacts. PyPI publishing is
+opt-in (repository variable `PYPI_PUBLISH=true` plus trusted publishing).
 
 ## License
 
