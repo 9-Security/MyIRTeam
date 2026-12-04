@@ -44,13 +44,19 @@ Evidence and safety boundaries:
 Deterministic enforcement in Claude Code (`.claude/settings.json`):
 
 - A `PostToolUse` hook switches this chat into investigation mode as soon as
-  `resolve_investigation_intent` is called. While the mode is active, the
-  `PreToolUse` hook denies Bash, PowerShell, Write, Edit, NotebookEdit, subagents,
-  `collect_triage_package`, and Read/Grep/Glob outside the project or under
-  `evidence/`, `cases/`, `collections/`, `reports/`, work dirs, and `External Tools/`.
-  WebFetch, WebSearch, and non-MyIRTeam MCP tools require user approval.
+  `resolve_investigation_intent` routes to a workflow. While the mode is active,
+  the `PreToolUse` hook denies Bash, PowerShell, Write, Edit, NotebookEdit,
+  subagents, `collect_triage_package`, and Read/Grep/Glob (path or pattern)
+  outside the project or under `evidence/`, `cases/`, `collections/`, `reports/`,
+  work dirs, and `External Tools/` (case-insensitive). WebFetch, WebSearch, and
+  non-MyIRTeam MCP tools or MCP resources require user approval.
+- The only allowed write is a new `reports/<name>.html` after the user explicitly
+  opts in to the HTML report; it must not overwrite an existing file.
 - A hook denial is a policy decision, not a tool failure: do not retry the same
   action through another tool. Report what was blocked and why.
+- If the hook script cannot start, PreToolUse fails closed (tool calls are
+  blocked) while prompts still go through. Repair `.claude/` outside the
+  investigation, for example by editing it outside Claude Code.
 - The user ends the mode by sending a message containing `#end-investigation`.
   Maintenance (code edits, tests, tool repair) belongs in a separate chat or after
   that marker; a new investigation then starts from the resolver again.

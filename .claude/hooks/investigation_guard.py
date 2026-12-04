@@ -18,9 +18,19 @@ While ACTIVE, PreToolUse decisions are:
          mcp__ir-collect__collect_triage_package
 - deny:  Read / Grep / Glob outside the project or inside evidence, case,
          collection, report, or work directories (evidence goes through MCP).
-- ask:   WebFetch, WebSearch, and MCP tools of non-MyIRTeam servers
-         (possible disclosure of case data to third parties).
+         Path fields and the static prefix of Glob/Grep patterns are checked;
+         directory names are compared case-insensitively (NTFS semantics).
+- allow: Write of a NEW ``reports/*.html`` file, so the user-approved HTML
+         report step of every workflow can complete. The opt-in itself is still
+         the agent's duty under CLAUDE.md; the hook only limits where it lands.
+- ask:   WebFetch, WebSearch, and MCP tools or MCP resources of non-MyIRTeam
+         servers (possible disclosure of case data to third parties).
 - allow: MyIRTeam MCP tools and everything else.
+
+Residual risk: a recursive pattern evaluated from the project root (for
+example Glob "**/*.evtx") can still list file names below protected
+directories. Grep honours .gitignore, which already excludes those
+directories; file contents stay behind the Read check.
 
 Usage (configured in .claude/settings.json):
     python .claude/hooks/investigation_guard.py pre-tool-use|post-tool-use|user-prompt-submit
@@ -60,15 +70,23 @@ ASK_TOOLS = {
     "WebSearch": "External lookups can disclose case indicators to third parties.",
 }
 PATH_TOOLS = {"Read": "file_path", "Grep": "path", "Glob": "path"}
-PROTECTED_DIRS = (
-    "evidence",
-    "cases",
-    "collections",
-    "reports",
-    "work",
-    "artifact-work",
-    "ir-collect-work",
-    "External Tools",
+PATTERN_FIELDS = {"Glob": "pattern", "Grep": "glob"}
+RESOURCE_TOOLS = ("ListMcpResourcesTool", "ReadMcpResourceTool")
+REPORT_DIR = "reports"
+REPORT_SUFFIX = ".html"
+GLOB_META = set("*?[{")
+PROTECTED_DIRS = frozenset(
+    name.casefold()
+    for name in (
+        "evidence",
+        "cases",
+        "collections",
+        "reports",
+        "work",
+        "artifact-work",
+        "ir-collect-work",
+        "External Tools",
+    )
 )
 SESSION_RE = re.compile(r"[^A-Za-z0-9_.-]")
 
@@ -146,16 +164,40 @@ def _resolved_workflow(tool_response: Any) -> str | None:
     return None
 
 
-def _is_protected_path(raw_path: str, cwd: str) -> str | None:
-    """Return a denial reason when a Read/Grep/Glob path may reach evidence."""
-    root = project_root()
-    base = Path(cwd) if cwd else root
+def _resolve(raw_path: str, base: Path) -> Path | None:
     candidate = Path(os.path.expandvars(os.path.expanduser(raw_path)))
     if not candidate.is_absolute():
         candidate = base / candidate
     try:
-        resolved = candidate.resolve()
+        return candidate.resolve()
     except OSError:
+        return None
+
+
+def _static_prefix(pattern: str) -> str:
+    """Return the leading path segments of a glob that contain no wildcard."""
+    segments = re.split(r"[\\/]", pattern)
+    kept: list[str] = []
+    for index, segment in enumerate(segments):
+        if any(char in GLOB_META for char in segment):
+            break
+        if index == 0 and segment == "" and len(segments) > 1:
+            kept.append("/")  # absolute POSIX-style pattern
+            continue
+        kept.append(segment)
+    if not kept:
+        return ""
+    if kept[0] == "/":
+        return "/" + "/".join(part for part in kept[1:] if part)
+    return "/".join(part for part in kept if part)
+
+
+def _is_protected_path(raw_path: str, cwd: str) -> str | None:
+    """Return a denial reason when a Read/Grep/Glob path may reach evidence."""
+    root = project_root()
+    base = Path(cwd) if cwd else root
+    resolved = _resolve(raw_path, base)
+    if resolved is None:
         return "the path could not be resolved safely."
     if not resolved.is_relative_to(root):
         return (
@@ -163,7 +205,7 @@ def _is_protected_path(raw_path: str, cwd: str) -> str | None:
             "local-forensic, ir-collect, or artifact-forensic MCP tools."
         )
     relative = resolved.relative_to(root)
-    if relative.parts and relative.parts[0] in PROTECTED_DIRS:
+    if relative.parts and relative.parts[0].casefold() in PROTECTED_DIRS:
         return (
             f"'{relative.parts[0]}/' holds evidence, case data, or tools; use the "
             "MyIRTeam MCP servers instead of direct file access."
@@ -187,6 +229,8 @@ def on_pre_tool_use(payload: dict[str, Any]) -> int:
             "explicitly approved task.",
         )
         return 0
+    if tool == "Write" and _is_new_html_report(tool_input, str(payload.get("cwd") or "")):
+        return 0
     if tool in DENIED_TOOLS:
         decide("PreToolUse", "deny", DENIED_TOOLS[tool])
         return 0
@@ -194,11 +238,33 @@ def on_pre_tool_use(payload: dict[str, Any]) -> int:
         decide("PreToolUse", "ask", ASK_TOOLS[tool])
         return 0
     if tool in PATH_TOOLS:
+        cwd = str(payload.get("cwd") or "")
         raw_path = tool_input.get(PATH_TOOLS[tool])
+        search_base = cwd
         if isinstance(raw_path, str) and raw_path.strip():
-            reason = _is_protected_path(raw_path.strip(), str(payload.get("cwd") or ""))
+            reason = _is_protected_path(raw_path.strip(), cwd)
             if reason:
                 decide("PreToolUse", "deny", reason)
+                return 0
+            resolved_base = _resolve(raw_path.strip(), Path(cwd) if cwd else project_root())
+            search_base = str(resolved_base) if resolved_base else cwd
+        pattern = tool_input.get(PATTERN_FIELDS.get(tool, ""))
+        if isinstance(pattern, str) and pattern.strip():
+            prefix = _static_prefix(pattern.strip())
+            if prefix:
+                reason = _is_protected_path(prefix, search_base)
+                if reason:
+                    decide("PreToolUse", "deny", reason)
+        return 0
+    if tool in RESOURCE_TOOLS:
+        server = str(tool_input.get("server") or "")
+        if server not in MYIRTEAM_SERVERS:
+            decide(
+                "PreToolUse",
+                "ask",
+                f"MCP resources of '{server or 'all servers'}' are outside the MyIRTeam "
+                "evidence boundary and could expose case data.",
+            )
         return 0
     if tool.startswith("mcp__"):
         server = tool.split("__", 2)[1] if tool.count("__") >= 2 else ""
@@ -212,11 +278,33 @@ def on_pre_tool_use(payload: dict[str, Any]) -> int:
     return 0
 
 
+def _is_new_html_report(tool_input: dict[str, Any], cwd: str) -> bool:
+    """True for a Write that creates a new reports/*.html file in the project."""
+    raw_path = tool_input.get("file_path")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return False
+    root = project_root()
+    resolved = _resolve(raw_path.strip(), Path(cwd) if cwd else root)
+    if resolved is None or not resolved.is_relative_to(root):
+        return False
+    relative = resolved.relative_to(root)
+    return (
+        len(relative.parts) == 2
+        and relative.parts[0].casefold() == REPORT_DIR
+        and resolved.suffix.casefold() == REPORT_SUFFIX
+        and not resolved.exists()
+    )
+
+
 def on_post_tool_use(payload: dict[str, Any]) -> int:
     if str(payload.get("tool_name") or "") != RESOLVER_TOOL:
         return 0
     session_id = str(payload.get("session_id") or "")
     workflow_id = _resolved_workflow(payload.get("tool_response"))
+    if not workflow_id:
+        # Fallback / unresolved requests are not investigations yet; the mode
+        # starts when a later resolver call routes to a workflow.
+        return 0
     write_state(
         session_id,
         {
@@ -232,9 +320,10 @@ def on_post_tool_use(payload: dict[str, Any]) -> int:
                 "hookEventName": "PostToolUse",
                 "additionalContext": (
                     "MyIRTeam investigation mode is now ACTIVE for this session"
-                    + (f" (workflow: {workflow_id})" if workflow_id else "")
-                    + ". Shell, file writes, subagents, direct evidence reads, and live "
-                    "collection are blocked by hook. The user can end the mode with "
+                    + f" (workflow: {workflow_id})"
+                    + ". Shell, file writes (except a new reports/*.html after user opt-in), "
+                    "subagents, direct evidence reads, and live collection are blocked by "
+                    "hook. The user can end the mode with "
                     f"'{END_MARKER}'."
                 ),
             }

@@ -1253,18 +1253,24 @@ async def collect_triage_package(
     analyzing an already-collected folder with analyze_artifact_folder. evidence_id
     becomes the ZIP basename (letters/digits/dot/dash/underscore; blank auto-generates
     one). Set response_format='evidence_v1' for the common Evidence Envelope."""
+    import anyio  # MCP SDK dependency; imported lazily for source-only tests.
+
     target = evidence_id or "CURRENT_HOST"
-    gates = collect_triage_package_gates(CONFIG, evidence_id, acknowledge_live_response)
+    # Gate evaluation hashes IR_Collect.exe and the prompt queries elevation;
+    # both block, so keep them off the MCP event loop.
+    gates = await anyio.to_thread.run_sync(
+        lambda: collect_triage_package_gates(CONFIG, evidence_id, acknowledge_live_response)
+    )
     if "error" in gates:
         return ir_response(response_format, "collect_triage_package", gates, "live_host", target)
 
     approval: dict[str, Any] | None = None
     if CONFIG.require_elicitation:
+        message = await anyio.to_thread.run_sync(
+            lambda: collection_elicitation_message(gates["evidence_id"], CONFIG)
+        )
         try:
-            elicited = await ctx.elicit(
-                collection_elicitation_message(gates["evidence_id"], CONFIG),
-                schema=collection_approval_model(),
-            )
+            elicited = await ctx.elicit(message, schema=collection_approval_model())
         except Exception as exc:  # client lacks elicitation support or transport failed
             refused = {
                 "error": "Operator approval through MCP elicitation is required but unavailable "
@@ -1279,8 +1285,6 @@ async def collect_triage_package(
         if not decision.get("approved"):
             return ir_response(response_format, "collect_triage_package", decision, "live_host", target)
         approval = decision["operator_approval"]
-
-    import anyio  # MCP SDK dependency; imported lazily for source-only tests.
 
     result = await anyio.to_thread.run_sync(
         lambda: collect_triage_package_impl(

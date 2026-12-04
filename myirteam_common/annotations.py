@@ -13,9 +13,17 @@ enforcement mechanism for host-changing tools.
 
 from __future__ import annotations
 
+import sys
+
 try:
     from mcp.types import ToolAnnotations
-except ImportError:  # pragma: no cover - only source-only tests stub the MCP SDK.
+except ImportError:
+    # Source-only tests replace the SDK with a plain, non-package ``mcp`` stub
+    # module. Only that case may fall back; a real installation that cannot
+    # import mcp.types is a broken SDK and must fail loudly.
+    _mcp_module = sys.modules.get("mcp")
+    if _mcp_module is None or hasattr(_mcp_module, "__path__"):
+        raise
     from dataclasses import dataclass
 
     @dataclass(frozen=True)

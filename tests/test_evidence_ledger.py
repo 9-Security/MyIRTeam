@@ -231,8 +231,92 @@ def test_separate_sessions_never_share_a_file(root: Path) -> None:
     assert verify_ledger_file(second.path)["status"] == "VALID"
 
 
+def _seal(ledger: EvidenceLedger, index: int = 0) -> dict:
+    return ledger.seal(
+        tool="sample",
+        arguments={"index": index},
+        started_at_utc="2026-01-01T00:00:00+00:00",
+        duration_ms=1,
+        response=envelope(),
+    )
+
+
+def test_partial_write_is_rolled_back(root: Path) -> None:
+    ledger = EvidenceLedger("partial", root=root, enabled=True)
+    _seal(ledger, 1)
+    original_write = EvidenceLedger._write_line
+
+    def half_then_fail(handle, line: bytes) -> None:
+        handle.write(line[: len(line) // 2])
+        handle.flush()
+        raise OSError("simulated disk full")
+
+    ledger._write_line = half_then_fail  # type: ignore[method-assign]
+    failed = _seal(ledger, 2)
+    assert "LEDGER_WRITE_FAILED" in [row["code"] for row in failed["limitations"]]
+    assert "ledger_ref" not in failed["provenance"]
+    ledger._write_line = original_write  # type: ignore[method-assign]
+
+    recovered = _seal(ledger, 3)
+    assert recovered["provenance"]["ledger_ref"]["seq"] == 2
+    path = ledger.path
+    assert path is not None
+    verdict = verify_ledger_file(path)
+    assert verdict["status"] == "VALID", verdict
+    assert verdict["records"] == 3
+
+
+def test_unrecoverable_partial_write_rotates(root: Path) -> None:
+    import myirteam_common.ledger as ledger_module
+
+    ledger = EvidenceLedger("rotate", root=root, enabled=True)
+    _seal(ledger, 1)
+    first_path = ledger.path
+    first_session = ledger.session_id
+
+    def half_then_fail(handle, line: bytes) -> None:
+        handle.write(line[: len(line) // 2])
+        handle.flush()
+        raise OSError("simulated I/O error")
+
+    def truncate_fails(*_args, **_kwargs) -> None:
+        raise OSError("simulated truncate failure")
+
+    original_truncate = ledger_module.os.truncate
+    ledger._write_line = half_then_fail  # type: ignore[method-assign]
+    ledger_module.os.truncate = truncate_fails
+    try:
+        _seal(ledger, 2)
+    finally:
+        ledger_module.os.truncate = original_truncate
+        del ledger._write_line
+
+    _seal(ledger, 3)
+    assert ledger.path != first_path and ledger.session_id != first_session
+    assert verify_ledger_file(first_path)["status"] == "INVALID"  # damaged tail is visible
+    new_records = read_records(ledger.path)
+    assert new_records[0]["rotated_from"]["ledger_file"] == first_path.name
+    assert new_records[0]["rotated_from"]["last_seq"] == 1
+    assert verify_ledger_file(ledger.path)["status"] == "VALID"
+
+
+def test_failed_genesis_leaves_no_files(root: Path) -> None:
+    ledger = EvidenceLedger("genesis", root=root, enabled=True)
+
+    def always_fail(handle, line: bytes) -> None:
+        raise OSError("simulated quota")
+
+    ledger._write_line = always_fail  # type: ignore[method-assign]
+    for index in range(3):
+        _seal(ledger, index)
+    assert list((root / "genesis").rglob("*.jsonl")) == []
+
+
 def main() -> None:
     tests = [
+        test_partial_write_is_rolled_back,
+        test_unrecoverable_partial_write_rotates,
+        test_failed_genesis_leaves_no_files,
         test_chain_and_response_digest,
         test_tamper_detection,
         test_write_failure_is_visible,

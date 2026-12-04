@@ -57,11 +57,15 @@ def decision(output: dict | str) -> str | None:
     return output.get("hookSpecificOutput", {}).get("permissionDecision")
 
 
-def activate(project: Path, session: str = SESSION) -> dict | str:
+def activate(
+    project: Path,
+    session: str = SESSION,
+    workflow_id: str | None = "infection-investigation",
+) -> dict | str:
     response = [
         {
             "type": "text",
-            "text": json.dumps({"resolution": {"workflow_id": "infection-investigation"}}),
+            "text": json.dumps({"resolution": {"workflow_id": workflow_id}}),
         }
     ]
     code, output = run_hook(
@@ -89,6 +93,12 @@ def test_settings_wiring() -> None:
     assert hooks["PostToolUse"][0]["matcher"] == "mcp__myirteam-core__resolve_investigation_intent"
     assert "post-tool-use" in hooks["PostToolUse"][0]["hooks"][0]["command"]
     assert "user-prompt-submit" in hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
+    for tool in ("ListMcpResourcesTool", "ReadMcpResourceTool"):
+        assert tool in pre_matcher, tool
+    # Only PreToolUse may block; a hook that cannot start must never block prompts.
+    assert hooks["PostToolUse"][0]["hooks"][0]["command"].endswith("|| exit 0")
+    assert hooks["UserPromptSubmit"][0]["hooks"][0]["command"].endswith("|| exit 0")
+    assert not hooks["PreToolUse"][0]["hooks"][0]["command"].endswith("|| exit 0")
     assert "mcp__ir-collect__collect_triage_package" in settings["permissions"]["ask"]
 
 
@@ -141,6 +151,54 @@ def test_active_investigation(project: Path) -> None:
     code, result = pre(project, "Glob", {"pattern": "**/*.md"})
     assert decision(result) is None, result
 
+    # NTFS is case-insensitive: case changes must not bypass protected dirs.
+    for variant in ("Evidence/a.evtx", "EVIDENCE/a.evtx", "external tools/x.exe", "Cases/ledger/x.jsonl"):
+        code, result = pre(project, "Read", {"file_path": variant})
+        assert decision(result) == "deny", (variant, result)
+
+    # Glob/Grep pattern fields are checked, not only the path field.
+    for tool, tool_input in (
+        ("Glob", {"pattern": "evidence/**/*.evtx"}),
+        ("Glob", {"pattern": "Evidence\\host1\\*.pf"}),
+        ("Glob", {"pattern": str(project.parent / "elsewhere") + "/**/*"}),
+        ("Glob", {"pattern": "../**/*.evtx"}),
+        ("Grep", {"pattern": "mimikatz", "glob": "cases/**/*.jsonl"}),
+        ("Grep", {"pattern": "x", "path": str(project), "glob": "evidence/*"}),
+    ):
+        code, result = pre(project, tool, tool_input)
+        assert decision(result) == "deny", (tool, tool_input, result)
+    for tool, tool_input in (
+        ("Glob", {"pattern": "workflows/*.json"}),
+        ("Grep", {"pattern": "state", "glob": "*.md"}),
+        ("Glob", {"pattern": "*.json", "path": str(project / "workflows")}),
+    ):
+        code, result = pre(project, tool, tool_input)
+        assert decision(result) is None, (tool, tool_input, result)
+
+    # The user-approved HTML report may be created; nothing else may be written.
+    code, result = pre(project, "Write", {"file_path": "reports/case-42.html"})
+    assert decision(result) is None, result
+    (project / "reports").mkdir()
+    (project / "reports" / "old.html").write_text("x", encoding="utf-8")
+    for tool_input in (
+        {"file_path": "reports/old.html"},  # overwrite
+        {"file_path": "reports/case-42.md"},  # not HTML
+        {"file_path": "reports/sub/case.html"},  # nested
+        {"file_path": "workflows/case.html"},  # wrong directory
+        {"file_path": str(project.parent / "reports" / "x.html")},  # outside project
+    ):
+        code, result = pre(project, "Write", tool_input)
+        assert decision(result) == "deny", (tool_input, result)
+    code, result = pre(project, "Edit", {"file_path": "reports/case-42.html"})
+    assert decision(result) == "deny", result
+
+    # MCP resources of other servers need approval; MyIRTeam resources do not.
+    for tool_input in ({"server": "Google_Drive", "uri": "gdrive://x"}, {}):
+        code, result = pre(project, "ReadMcpResourceTool", tool_input)
+        assert decision(result) == "ask", (tool_input, result)
+    code, result = pre(project, "ListMcpResourcesTool", {"server": "myirteam-core"})
+    assert decision(result) is None, result
+
     # Another chat (session) is not affected.
     code, result = pre(project, "Bash", session="maintenance-session")
     assert decision(result) is None, result
@@ -169,6 +227,13 @@ def test_end_marker(project: Path) -> None:
     assert decision(result) == "deny", result
 
 
+def test_unresolved_request_does_not_activate(project: Path) -> None:
+    output = activate(project, workflow_id=None)
+    assert output == {}, output
+    code, result = pre(project, "Bash")
+    assert decision(result) is None, result
+
+
 def test_fail_closed(project: Path) -> None:
     code, _ = run_hook(project, "pre-tool-use", "{not json")
     assert code == 2, "an unparsable PreToolUse payload must block the call"
@@ -188,6 +253,7 @@ def main() -> None:
         test_inactive_session_is_unrestricted,
         test_active_investigation,
         test_end_marker,
+        test_unresolved_request_does_not_activate,
         test_fail_closed,
     ]
     for case in cases:

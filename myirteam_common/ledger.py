@@ -166,6 +166,7 @@ class EvidenceLedger:
         self._path: Path | None = None
         self._next_seq = 0
         self._prev_hash = GENESIS_PREV_HASH
+        self._rotated_from: dict[str, Any] | None = None
         self.last_error: str | None = None
 
     @property
@@ -178,13 +179,45 @@ class EvidenceLedger:
         name = f"{stamp}-{os.getpid()}-{self.session_id[-12:]}.jsonl"
         return self.root / self.server_id / day / name
 
+    @staticmethod
+    def _write_line(handle: Any, line: bytes) -> None:
+        handle.write(line)
+        handle.flush()
+        os.fsync(handle.fileno())
+
     def _append(self, record: dict[str, Any]) -> None:
+        """Append one record atomically from the chain's point of view.
+
+        A failed write is rolled back to the previous file size so a partial
+        line can never merge with the next record. If the rollback itself
+        fails, the session file is abandoned and the next record starts a new
+        session file whose genesis names the abandoned one.
+        """
         assert self._path is not None
         line = canonical_json_bytes(record) + b"\n"
-        with open(self._path, "ab") as handle:
-            handle.write(line)
-            handle.flush()
-            os.fsync(handle.fileno())
+        size_before = self._path.stat().st_size
+        try:
+            with open(self._path, "ab") as handle:
+                self._write_line(handle, line)
+        except OSError:
+            try:
+                os.truncate(self._path, size_before)
+            except OSError:
+                self._rotate("partial write could not be rolled back")
+            raise
+
+    def _rotate(self, reason: str) -> None:
+        self._rotated_from = {
+            "ledger_file": self._path.name if self._path else None,
+            "session_id": self.session_id,
+            "last_seq": self._next_seq - 1,
+            "last_record_hash": self._prev_hash,
+            "reason": reason,
+        }
+        self.session_id = "ledger_" + uuid.uuid4().hex
+        self._path = None
+        self._next_seq = 0
+        self._prev_hash = GENESIS_PREV_HASH
 
     def _ensure_session(self) -> None:
         """Create the session file and write its genesis record once."""
@@ -208,14 +241,21 @@ class EvidenceLedger:
             "pid": os.getpid(),
             "platform": platform.platform(),
             "python_version": sys.version.split()[0],
+            "rotated_from": self._rotated_from,
             "prev_hash": GENESIS_PREV_HASH,
         }
         genesis["record_hash"] = record_digest(genesis)
         try:
             self._append(genesis)
         except OSError:
+            # Do not leave one empty session file behind per failed call.
             self._path = None
+            try:
+                path.unlink()
+            except OSError:
+                pass
             raise
+        self._rotated_from = None
         self._next_seq = 1
         self._prev_hash = genesis["record_hash"]
 
