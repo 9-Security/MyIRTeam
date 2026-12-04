@@ -1,41 +1,43 @@
 ---
 name: forensic-preflight
-description: 在正式蒐證前確認目前 Windows 主機、權限、時區與 bundled forensic tools 是否可用。
+description: Before formal collection, confirm the current Windows host, privileges, time zone, and whether the bundled forensic tools are available.
 ---
 
-# 鑑識環境預檢
+# Forensic environment preflight
 
-## 目標
+English | [繁體中文](../../docs/zh-TW/agents/skills/forensic-preflight.md)
 
-在蒐集 Autoruns 前建立本次調查的主機與工具基準，避免把工具缺失、權限不足或錯誤目標誤解成沒有證據。
+## Goal
 
-## 工具
+Before collecting Autoruns, establish this investigation's host and tool baseline, so that a missing tool, insufficient privileges, or the wrong target is not mistaken for missing evidence.
 
-只調用：
+## Tools
+
+Call only:
 
 `local-forensic/get_forensic_context`
 
-## 必須確認
+## Must confirm
 
-- MCP 回傳的 `schema_version`
+- The `schema_version` MCP returns
 - `collected_at_utc`
-- Hostname、OS、Build、Architecture
-- Current User、Domain、Administrator 狀態
-- Timezone
-- `autorunsc.exe`、`sigcheck.exe`、`tcpvcon.exe`、`handle.exe` 是否存在
-- 工具 SHA-256、大小與版本欄位是否成功取得
+- Hostname, OS, build, architecture
+- Current user, domain, administrator state
+- Time zone
+- Whether `autorunsc.exe`, `sigcheck.exe`, `tcpvcon.exe`, and `handle.exe` exist
+- Whether the tools' SHA-256, size, and version fields were obtained
 
-## 失敗處理
+## Failure handling
 
-- MCP Tool 無法找到：停止受影響流程並回報 client/server 未載入；不得在調查中自行修改設定或工具。重新載入屬獨立維護工作，完成後開始新的調查。
-- Bundled EXE 不存在：停止依賴該工具並回報部署缺口；不得在調查中自行下載、修復或建立替代腳本。工具部署完成後開始新的調查。
-- 非系統管理員：可繼續取得可見證據，但必須標示程序路徑、命令列、DLL 或系統級 Autoruns 可能不完整。
-- Hostname 或 OS 不是預期目標：停止並說明目標不一致。
+- MCP tool not found: stop the affected flow and report that the client/server is not loaded; do not modify configuration or tools yourself during the investigation. Reloading is separate maintenance work; start a new investigation after it.
+- Bundled EXE missing: stop relying on that tool and report the deployment gap; do not download, repair, or create a replacement script yourself during the investigation. Start a new investigation after the tool is deployed.
+- Not an administrator: you can continue collecting the visible evidence, but mark that process paths, command lines, DLLs, or system-level Autoruns may be incomplete.
+- Hostname or OS is not the expected target: stop and explain the target mismatch.
 
-## 輸出契約
+## Output contract
 
-輸出一段簡短預檢摘要，並設定：
+Output a short preflight summary and set:
 
-- `PREFLIGHT_OK`：必要 MCP 與 Autorunsc 可用。
-- `PREFLIGHT_DEGRADED`：可繼續，但存在權限或非核心工具限制。
-- `PREFLIGHT_FAILED`：無法取得 Autoruns 基準，停止調查。
+- `PREFLIGHT_OK`: the required MCP and Autorunsc are available.
+- `PREFLIGHT_DEGRADED`: you can continue, but there are privilege or non-core tool limitations.
+- `PREFLIGHT_FAILED`: the Autoruns baseline cannot be obtained; stop the investigation.

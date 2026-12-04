@@ -1,48 +1,50 @@
 ---
 name: event-triage
-description: 使用受限的 Windows Event Log MCP 工具蒐集登入、程序、PowerShell、服務、排程、RDP、Defender 與 WMI 事件，建立事件時間線。
+description: Use the bounded Windows Event Log MCP tools to collect logon, process, PowerShell, service, scheduled task, RDP, Defender, and WMI events and build an event timeline.
 ---
 
-# Windows 事件分流調查
+# Windows event triage
 
-## 目標
+English | [繁體中文](../../docs/zh-TW/agents/skills/event-triage.md)
 
-針對明確時間範圍蒐集高價值 Windows Event Log，建立可追溯的事件時間線與證據缺口。
+## Goal
 
-## 工具
+Collect high-value Windows Event Log records for an explicit time range and build a traceable event timeline with its evidence gaps.
+
+## Tools
 
 - `local-forensic/collect_ir_event_bundle`
 - `local-forensic/collect_event_log_events`
 
-## 規則
+## Rules
 
-1. 未提供時間範圍時使用最近 24 小時。
-2. 不得預設蒐集全部 Channel 的全部歷史事件。
-3. Channel 不存在、Access Denied 或工具失敗均屬證據限制，不等同沒有事件。
-4. 每筆事件保留 `RecordId`、UTC 時間、Provider、Event ID、MachineName 與 Message。
-5. Event ID 命中只是行為證據，不是最終惡意判定。
-6. 事件需與帳號、程序、檔案、網路或持久化證據交叉驗證。
-7. 時間線必須區分已確認、合理推論、尚未確認與證據矛盾。
+1. When no time range is given, use the last 24 hours.
+2. Never collect the whole history of every channel by default.
+3. A missing channel, Access Denied, or a tool failure is an evidence limitation, not the absence of events.
+4. Keep `RecordId`, the UTC time, Provider, Event ID, MachineName, and Message for every event.
+5. An Event ID hit is only behavioral evidence, not a final malicious assessment.
+6. Cross-check events with account, process, file, network, or persistence evidence.
+7. The timeline must separate confirmed, reasonable inference, not yet confirmed, and contradicted evidence.
 
-## 高價值事件
+## High-value events
 
-- 登入：4624、4625、4672
-- 程序：4688
-- 服務：4697、7045
-- 排程：4698、4702
-- 帳號／群組：4720、4722、4728、4732、4756
-- Log 清除：1102、104
-- PowerShell：4103、4104
-- Defender：1116、1117、5007
-- RDP：1149、21、24、25
-- WMI：5857–5861
+- Logon: 4624, 4625, 4672
+- Process: 4688
+- Service: 4697, 7045
+- Scheduled task: 4698, 4702
+- Account / group: 4720, 4722, 4728, 4732, 4756
+- Log clearing: 1102, 104
+- PowerShell: 4103, 4104
+- Defender: 1116, 1117, 5007
+- RDP: 1149, 21, 24, 25
+- WMI: 5857–5861
 
-## 輸出
+## Output
 
-- 調查時間範圍
-- 成功／失敗 Channel
-- 事件時間線
-- 高優先事件
-- 合法解釋
-- 證據缺口
-- 後續 MCP 蒐證
+- Investigation time range
+- Successful / failed channels
+- Event timeline
+- High-priority events
+- Legitimate explanations
+- Evidence gaps
+- Follow-up MCP collection

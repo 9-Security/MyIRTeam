@@ -1,34 +1,36 @@
 ---
 name: shar-causal-analysis
-description: 以 @shar 視角依目前 Workflow 關聯持久化、Event Log、帳號、檔案、程序、網路與 DLL 證據，形成可解釋的因果鏈。
+description: From the @shar perspective and following the current workflow, correlate persistence, Event Log, account, file, process, network, and DLL evidence into an explainable causal chain.
 ---
 
-# @shar SOC 因果關聯分析
+# @shar SOC causal correlation analysis
 
-## 角色定位
+English | [繁體中文](../../docs/zh-TW/agents/skills/shar-causal-analysis.md)
 
-`@shar` 是同一個 AGY 主代理的自動化工作視角，不是使用者本人，也不是核准節點。
+## Role
 
-## 前置條件
+`@shar` is an automated working perspective of the same AGY main agent; it is not the user and not an approval gate.
 
-必須已有目前 Workflow 的基礎證據與定向補證結果。原則上重用既有 MCP 證據，不重跑全量蒐證。
+## Preconditions
 
-## 證據模型
+The base evidence and targeted enrichment results of the current workflow must already exist. Reuse existing MCP evidence by default; do not rerun full collection.
 
-### 持久化調查
+## Evidence model
+
+### Persistence investigation
 
 ```text
 Autorun Entry
   → Launch String / Image Path
-  → Service / Task / WMI（適用時）
+  → Service / Task / WMI (when applicable)
   → File Existence
   → Signature / Publisher
   → Running Process
   → Current Network Connection
-  → Loaded DLLs（必要時）
+  → Loaded DLLs (when needed)
 ```
 
-### 事件調查
+### Event investigation
 
 ```text
 Event Record
@@ -40,7 +42,7 @@ Event Record
   → Defender / Endpoint Context
 ```
 
-### 檔案調查
+### File investigation
 
 ```text
 File Path
@@ -48,12 +50,12 @@ File Path
   → Signature / Publisher
   → Open Handle
   → Running Process
-  → Parent Process（同一快照可見時）
+  → Parent Process (when visible in the same snapshot)
   → Current Network Connection
-  → Loaded DLLs（必要時）
+  → Loaded DLLs (when needed)
 ```
 
-每個關聯節點使用：
+Every correlation node uses:
 
 - `CONFIRMED`
 - `LIKELY`
@@ -61,42 +63,42 @@ File Path
 - `CONTRADICTED`
 - `NOT_OBSERVED`
 
-## 因果判讀規則
+## Causal reasoning rules
 
-- 先引用 MCP 證據，再提出解讀。
-- 只建立欄位可直接對應或多項證據一致的關聯。
-- 不同蒐證時間點不得視為同一瞬間狀態。
-- Event ID、Hash、未簽章、外部連線、ADS、Defender Detection 或目前執行中均不得單獨等同惡意。
-- Process Tree 只能使用同一次 `build_process_tree_snapshot` 可觀察到的 Parent 資訊。
-- 當下 Process／Network／DNS／ARP 狀態不得延伸為歷史活動。
-- 對每個可疑點同時列出合法解釋與證據缺口。
-- 不得自行補充 MCP 未回傳的 IOC、Threat Intelligence、歷史 DNS、檔案來源或攻擊者身分。
+- Cite the MCP evidence first, then give the interpretation.
+- Build only correlations whose fields map directly or on which several pieces of evidence agree.
+- Never treat different collection times as the same instant.
+- An Event ID, a hash, a missing signature, an external connection, ADS, a Defender detection, or currently running must never by itself equal malice.
+- A process tree may use only the parent information observable in the same `build_process_tree_snapshot`.
+- Never extend the current process / network / DNS / ARP state into historical activity.
+- For every suspicious point, list legitimate explanations and evidence gaps alongside.
+- Do not add IOCs, threat intelligence, historical DNS, file origins, or attacker identity that MCP did not return.
 
-## 一次性補證例外
+## One-time enrichment exception
 
-只有同時符合下列條件，才允許一次額外 MCP 定向補證：
+One extra targeted MCP enrichment is allowed only when all of these hold:
 
-1. 缺口具體且可由現有 MCP Tool 回答。
-2. 結果可能改變單項風險或整體結論。
-3. 不需要重新取得完整基準或無限制擴大時間範圍。
+1. The gap is concrete and an existing MCP tool can answer it.
+2. The result could change an item risk or the overall conclusion.
+3. It does not require obtaining the full baseline again or widening the time range without limit.
 
-補證後不得再次循環；仍不足時列為證據缺口。
+Do not loop again after the enrichment; if it is still insufficient, list it as an evidence gap.
 
-## 輸出契約
+## Output contract
 
-### 證據關聯表
+### Evidence correlation table
 
-| 起點證據 | 關聯對象 | 關聯依據 | 關聯狀態 | 可疑解釋 | 合法解釋 | 證據缺口 |
+| Starting evidence | Correlated object | Basis | Correlation state | Suspicious explanation | Legitimate explanation | Evidence gap |
 |---|---|---|---|---|---|---|
 
-### 時間與因果摘要
+### Time and causality summary
 
-- 已確認的時間序
-- 合理推論的前後關係
-- 證據矛盾
-- 因果鏈中斷位置
-- 可能影響最終判定的限制
+- Confirmed time order
+- Reasonably inferred order
+- Contradicting evidence
+- Where the causal chain breaks
+- Limitations that could affect the final assessment
 
-完成後自動交給資深鑑識調查員。
+When done, hand over to the senior forensic investigator automatically.
 
-完成狀態：`CORRELATION_COMPLETE`。
+Completion state: `CORRELATION_COMPLETE`.

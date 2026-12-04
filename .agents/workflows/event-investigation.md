@@ -1,12 +1,14 @@
 ---
-description: 以 Windows Event Log、端點背景與 @shar 因果關聯調查登入、PowerShell、服務、排程、RDP、Defender 與 WMI 事件。
+description: Investigate logon, PowerShell, service, scheduled task, RDP, Defender, and WMI events with the Windows Event Log, endpoint context, and @shar causal correlation.
 ---
 
 # /event-investigation
 
-適用於可疑登入、PowerShell、服務安裝、排程、帳號異動、RDP、Defender 或 Event Log 清除調查。
+English | [繁體中文](../../docs/zh-TW/agents/workflows/event-investigation.md)
 
-## 狀態機
+Use this for suspicious logons, PowerShell, service installation, scheduled tasks, account changes, RDP, Defender, or Event Log clearing.
+
+## State machine
 
 ```text
 START
@@ -14,9 +16,9 @@ START
 PREFLIGHT_OK | PREFLIGHT_DEGRADED
   ↓ event-triage
 EVENT_BASELINE_COMPLETE | EVENT_BASELINE_PARTIAL
-  ↓ persistence-crosscheck（有持久化線索時）
-  ↓ endpoint-context（有端點背景需求時）
-  ↓ @shar 因果關聯
+  ↓ persistence-crosscheck (when there are persistence leads)
+  ↓ endpoint-context (when endpoint context is needed)
+  ↓ @shar causal correlation
 CORRELATION_COMPLETE
   ↓ strict-study
 ASSESSMENT_COMPLETE
@@ -24,26 +26,26 @@ ASSESSMENT_COMPLETE
 DIALOG_REPORT_COMPLETE
 ```
 
-## 不可變限制
+## Immutable constraints
 
-- 只能使用目前對話中的 `local-forensic` MCP 證據。
-- 不建立 Subagent、不使用 Shell、不讀取舊報告或 AGY 內部檔案。
-- 不得因 Event ID 命中直接宣告入侵。
-- 核心流程不等待使用者核准。
+- Use only `local-forensic` MCP evidence from the current chat.
+- Do not create subagents, do not use a shell, and do not read earlier reports or AGY internal files.
+- Never declare a compromise from an Event ID hit alone.
+- The core flow does not wait for user approval.
 
-## 執行
+## Steps
 
-1. 執行 `forensic-preflight`。
-2. 執行 `event-triage`，預設最近 24 小時；若使用者提供時間範圍則優先採用。
-3. 若事件指向 Service、Task 或 WMI，執行 `persistence-crosscheck`。
-4. 若涉及 Defender、帳號或網路背景，執行 `endpoint-context`。
-5. 切換 `@shar`，將 Event、Account、Process、Persistence、File 與 Network 證據按 UTC 重建因果關係。
-6. 執行 `strict-study`。
-7. 執行 `forensic-report`。
+1. Run `forensic-preflight`.
+2. Run `event-triage`, by default over the last 24 hours; a time range given by the user takes precedence.
+3. If the events point to a service, task, or WMI, run `persistence-crosscheck`.
+4. If Defender, accounts, or network context is involved, run `endpoint-context`.
+5. Switch to `@shar` and rebuild the causal relationships of the event, account, process, persistence, file, and network evidence in UTC.
+6. Run `strict-study`.
+7. Run `forensic-report`.
 
-## 完成條件
+## Completion criteria
 
-- 明確時間範圍與 Channel 狀態
-- 事件時間線
-- 證據關聯與反證
-- 結論、信心水準與限制
+- Explicit time range and channel status
+- Event timeline
+- Evidence correlation and counter-evidence
+- Conclusion, confidence level, and limitations

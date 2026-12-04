@@ -1,16 +1,18 @@
 ---
-description: 對 allowlisted EVTX、Prefetch、Amcache、Registry 或 NTFS artifact 做唯讀離線解析與定向補證。
+description: Read-only offline parsing and targeted enrichment of an allowlisted EVTX, Prefetch, Amcache, Registry, or NTFS artifact.
 ---
 
 # /offline-artifact-investigation <path> <type>
 
-此 AGY 別名映射到 agent-neutral `offline-artifact-investigation` 工作流。`type` 必須是
-`evtx`、`prefetch`、`amcache`、`registry` 或 `ntfs`。
+English | [繁體中文](../../docs/zh-TW/agents/workflows/offline-artifact-investigation.md)
 
-1. 以 `get_artifact_forensic_info` 驗證工具與 SHA-256。
-2. Standalone artifact 以 `inventory_evidence_path` 記錄來源 metadata 與 SHA-256；ZIP member 以 `inventory_archive_members` 確認精確、唯一且可解析的 member，並記錄各 artifact coverage。
-3. Standalone 以 `parse_windows_artifact_with_eztools`；ZIP member 以 `parse_archive_member_with_eztools` 做 bounded CSV 解析。Registry companion 只限同目錄、同 hive 名稱的 `.LOG1/.LOG2`。
-4. 只有會改變判讀時，才對 EVTX 補 Hayabusa，或對程式檔補 binary inspection／capa／YARA；standalone 與 ZIP member 必須使用各自對應工具。
-5. 主 AI agent 完成因果、反證、限制與報告；工具命中不是惡意判決。
+This AGY alias maps to the agent-neutral `offline-artifact-investigation` workflow. `type` must be
+`evtx`, `prefetch`, `amcache`, `registry`, or `ntfs`.
 
-不得執行或修改 artifact，不得傳入任意 RECmd batch，不得用 Shell 解壓 ZIP 或用 CLI 繞過 MCP。
+1. Verify the tools and their SHA-256 with `get_artifact_forensic_info`.
+2. For a standalone artifact, record the source metadata and SHA-256 with `inventory_evidence_path`; for a ZIP member, confirm an exact, unique, parseable member with `inventory_archive_members` and record the coverage of each artifact.
+3. Parse a standalone artifact with `parse_windows_artifact_with_eztools` and a ZIP member with `parse_archive_member_with_eztools` into bounded CSV. A registry companion is limited to the same-directory `.LOG1/.LOG2` with the same hive name.
+4. Only when it would change the reading, add Hayabusa for EVTX, or binary inspection / capa / YARA for program files; standalone artifacts and ZIP members must each use their own tools.
+5. The main AI agent completes causality, counter-evidence, limitations, and the report; a tool hit is not a malicious verdict.
+
+Do not execute or modify the artifact, do not pass an arbitrary RECmd batch, and do not extract a ZIP with a shell or work around MCP with a CLI.

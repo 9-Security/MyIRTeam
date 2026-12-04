@@ -1,82 +1,86 @@
 ---
 name: strict-study
-description: 對目前 Workflow 的 MCP 證據與 @shar 因果關聯進行反證導向覆核，產生單項風險與整體結論。
+description: Counter-evidence-driven review of the current workflow's MCP evidence and @shar causal correlation, producing item risks and the overall conclusion.
 ---
 
-# 嚴格鑑識覆核
+# Strict forensic review
 
-## 目標
+English | [繁體中文](../../docs/zh-TW/agents/skills/strict-study.md)
 
-使用反證思維檢查 `@shar` 的因果關聯，避免把單一異常訊號、Detection 或不完整資料誤判為入侵。
+## Goal
 
-## 前置條件
+Test `@shar`'s causal correlation with counter-evidence thinking, so that a single anomaly signal, a detection, or incomplete data is not misjudged as a compromise.
 
-- 已完成目前 Workflow 的基礎蒐證，或明確標示 `PARTIAL`
-- 定向補證結果或工具限制
+## Preconditions
+
+- The base collection of the current workflow is complete, or explicitly marked `PARTIAL`
+- Targeted enrichment results or tool limitations
 - `CORRELATION_COMPLETE`
 
-此技能原則上不再蒐證；證據不足時保留不確定性。
+This skill does not collect more evidence by default; when evidence is insufficient, keep the uncertainty.
 
-## 反證檢查
+## Counter-evidence checks
 
-1. 哪些證據支持高風險或惡意解釋？
-2. 哪些證據支持合法軟體、管理活動、更新元件、誤報或殘留設定？
-3. 是否只有檔名、路徑、Hash、Event ID、未簽章、ADS、執行中或外部連線等單一訊號？
-4. 是否存在路徑、PID、RecordId、時間點、帳號或發行者不一致？
-5. 是否把目前狀態誤當成歷史活動？
-6. 缺少哪些證據會阻止更高信心結論？
+1. Which evidence supports a high-risk or malicious explanation?
+2. Which evidence supports legitimate software, administrative activity, update components, a false positive, or leftover configuration?
+3. Is there only a single signal such as a file name, path, hash, Event ID, missing signature, ADS, currently running, or an external connection?
+4. Are there inconsistencies in path, PID, RecordId, time, account, or publisher?
+5. Was current state mistaken for historical activity?
+6. Which missing evidence prevents a higher-confidence conclusion?
 
-## 單項風險
+## Item risk
 
 - `HIGH_RISK`
 - `SUSPICIOUS`
 - `INSUFFICIENT_EVIDENCE`
 - `LIKELY_BENIGN`
 
-只有至少兩項相互獨立且可直接支持的高可信證據，才可使用「惡意」描述。
+Use the word "malicious" only with at least two independent pieces of high-confidence evidence that support it directly.
 
-## 整體結論
+## Overall conclusion
+
+Choose one level per workflow, from lowest to highest; write the label in the user's language.
 
 ### `/infection-investigation`
 
-1. `未見明確中毒跡象`
-2. `存在需要覆核的持久化項目`
-3. `觀察到運行中的可疑活動`
-4. `高度疑似運行中的惡意活動`
+1. **No clear sign of infection**
+2. **Persistence items need review**
+3. **Suspicious running activity observed**
+4. **Running malicious activity highly suspected**
 
 ### `/event-investigation`
 
-1. `未見明確異常事件鏈`
-2. `存在需要覆核的安全事件`
-3. `觀察到相互關聯的高風險活動`
-4. `高度疑似惡意事件鏈`
+1. **No clear anomalous event chain**
+2. **Security events need review**
+3. **Correlated high-risk activity observed**
+4. **Malicious event chain highly suspected**
 
 ### `/file-investigation`
 
-1. `未見明確惡意檔案證據`
-2. `檔案需要進一步覆核`
-3. `檔案與可疑活動存在關聯`
-4. `高度疑似惡意檔案及執行活動`
+1. **No clear evidence of a malicious file**
+2. **The file needs further review**
+3. **The file is correlated with suspicious activity**
+4. **Malicious file and execution activity highly suspected**
 
-最高等級必須有相互支持的多來源證據；單一 Detection、執行中程序或網路連線不足以達成。
+The highest level requires mutually supporting multi-source evidence; a single detection, running process, or network connection is not enough.
 
-## 信心水準
+## Confidence level
 
 - `HIGH`
 - `MEDIUM`
 - `LOW`
 
-基礎證據不完整時，低風險結論不得標示為 `HIGH`。
+When the base evidence is incomplete, a low-risk conclusion must not be marked `HIGH`.
 
-## 輸出契約
+## Output contract
 
-- 單項風險表
-- 整體結論
-- 支持證據
-- 反證與合法可能性
-- 證據矛盾
-- 信心水準
-- 證據限制
-- 建議處置：立即、後續、非破壞性驗證
+- Item risk table
+- Overall conclusion
+- Supporting evidence
+- Counter-evidence and legitimate possibilities
+- Evidence contradictions
+- Confidence level
+- Evidence limitations
+- Recommended actions: immediate, follow-up, non-destructive verification
 
-完成狀態：`ASSESSMENT_COMPLETE`。
+Completion state: `ASSESSMENT_COMPLETE`.

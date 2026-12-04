@@ -182,6 +182,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 
 - 通用 AI agent 契約:[`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md)（英文，為準）／[`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md)（中文翻譯）
 - 跨 runtime 最小啟動契約:[`BOOTSTRAP.md`](BOOTSTRAP.md)
+- AGY adapter:[`.agents/`](.agents/agents.md)（英文，為準）／[`docs/zh-TW/agents/`](docs/zh-TW/agents/agents.md)（中文翻譯）
 - Claude Code 啟動 adapter:[`CLAUDE.md`](CLAUDE.md)
 - 機器可讀能力與工具清單:[`agent-manifest.json`](agent-manifest.json)
 - 通用 MCP 設定範本:[`mcp-config.example.json`](mcp-config.example.json)

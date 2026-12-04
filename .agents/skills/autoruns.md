@@ -1,26 +1,28 @@
 ---
 name: autoruns
-description: 以 Autoruns 摘要與同一 snapshot 的分頁建立持久化基準與初步覆核清單。
+description: Build the persistence baseline and the initial triage list from the Autoruns summary and pages of the same snapshot.
 ---
 
-# Autoruns 持久化基準
+# Autoruns persistence baseline
 
-## 目標
+English | [繁體中文](../../docs/zh-TW/agents/skills/autoruns.md)
 
-建立本次調查唯一的 Autoruns 基準，並產生後續定向補證需要的項目清單。
+## Goal
 
-## 工具限制
+Build the one Autoruns baseline of this investigation and produce the list of items that need targeted enrichment later.
 
-- 只能使用 `local-forensic/collect_autoruns` 與 `local-forensic/read_autoruns_snapshot`。
-- 不得建立解析腳本或改用 Shell。
-- MCP 不產生風險分類；分類由 AGY 完成。
+## Tool limits
 
-## 蒐集順序
+- Use only `local-forensic/collect_autoruns` and `local-forensic/read_autoruns_snapshot`.
+- Do not create parsing scripts or switch to a shell.
+- MCP does not produce a risk classification; AGY does the classification.
 
-1. 先調用 `collect_autoruns(category="*", view="summary")`，記錄 `autoruns_snapshot_id`、`row_count`、`counts_by_category` 與 `output_text_sha256`。
-2. 以 `read_autoruns_snapshot` 對同一 snapshot 分頁：`flagged_rows_truncated=true` 時取完 flagged rows；初步判讀需要的 Category（Logon、Scheduled Tasks、Services、WMI 等）逐頁讀取未被 flag 的列。不得為分頁重新採集。`category` 必須是 `counts_by_category` 中的完整名稱（不分大小寫），例如 `Logon` 不會包含 `Winlogon`。
-3. 摘要可用且分頁完成時，設定 `BASELINE_COMPLETE`；並記錄各 Category 逐列覆核數與總列數。
-4. 摘要回報 `summary_available=false`（無法辨識表頭）時，改用 `view="full"`；若 full 輸出遭截斷或無法確認完整性，改用官方 Category selector 分段重取，不讀取內部 output file：
+## Collection order
+
+1. First call `collect_autoruns(category="*", view="summary")` and record `autoruns_snapshot_id`, `row_count`, `counts_by_category`, and `output_text_sha256`.
+2. Page the same snapshot with `read_autoruns_snapshot`: when `flagged_rows_truncated=true`, read all flagged rows; read the unflagged rows page by page for the Categories initial triage needs (Logon, Scheduled Tasks, Services, WMI, and so on). Never re-collect just to page. `category` must be a full name from `counts_by_category` (case-insensitive); for example, `Logon` does not include `Winlogon`.
+3. When the summary is available and paging is done, set `BASELINE_COMPLETE`, and record per Category the number of individually reviewed rows and the total.
+4. When the summary reports `summary_available=false` (the header could not be recognized), use `view="full"` instead; if the full output is truncated or its completeness cannot be confirmed, re-collect in parts with the official Category selectors instead of reading the internal output file:
    - `b` Boot execute
    - `c` Codecs
    - `d` AppInit DLLs
@@ -38,39 +40,39 @@ description: 以 Autoruns 摘要與同一 snapshot 的分頁建立持久化基�
    - `s` Services and non-disabled drivers
    - `t` Scheduled tasks
    - `w` Winlogon entries
-5. 分段結果必須保留 Category，不得把不同時間點輸出假裝成同一快照。
+5. Partial results must keep their Category; never present output from different points in time as one snapshot.
 
-## 初步判讀
+## Initial triage
 
-主要依據：
+Main criteria:
 
-1. 啟動位置
-2. 啟動方式
-3. 檔案存在性
+1. Launch location
+2. Launch method
+3. File existence
 
-補充依據：Signer、Company、Description、Enabled、Profile 與實際回傳欄位。
+Supplementary criteria: Signer, Company, Description, Enabled, Profile, and the fields actually returned.
 
-初步標籤：
+Initial labels:
 
 - `REVIEW_REQUIRED`
 - `LOW_PRIORITY`
 - `INSUFFICIENT_DATA`
 
-初步標籤不是惡意結論。Server 回傳的 flags（例如 `empty_company`、`script_host_launcher`）只是事實屬性，用於排定覆核順序；未被 flag 的列不代表已排除。
+An initial label is not a malicious conclusion. The flags the server returns (for example `empty_company`, `script_host_launcher`) are only factual attributes used to order the review; an unflagged row is not ruled out.
 
-## 輸出契約
+## Output contract
 
-產生：
+Produce:
 
-- `baseline_scope`：全量或已取得的 Category
-- `baseline_complete`：true/false
-- `collection_time`：MCP 回傳或目前對話可確認的時間
-- `autoruns_snapshot_id` 與 `output_text_sha256`
-- `row_count`：snapshot 總列數
-- `reviewed_row_count`：各 Category 逐列覆核的列數
-- `review_items`：需要補證的 Entry、Category、Image Path／Launch String 與理由
+- `baseline_scope`: everything, or the Categories obtained
+- `baseline_complete`: true/false
+- `collection_time`: the time MCP returned or that the current chat can confirm
+- `autoruns_snapshot_id` and `output_text_sha256`
+- `row_count`: total rows in the snapshot
+- `reviewed_row_count`: rows individually reviewed per Category
+- `review_items`: entries that need enrichment, with Category, image path / launch string, and reason
 - `low_priority_items`
 - `insufficient_items`
 - `limitations`
 
-完成狀態：`BASELINE_COMPLETE` 或 `BASELINE_PARTIAL`。
+Completion state: `BASELINE_COMPLETE` or `BASELINE_PARTIAL`.

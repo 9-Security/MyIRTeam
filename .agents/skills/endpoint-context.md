@@ -1,28 +1,30 @@
 ---
 name: endpoint-context
-description: 蒐集 Defender、Local Users／Administrators 與目前網路環境，作為事件調查的端點背景證據。
+description: Collect Defender, local users / Administrators, and the current network environment as endpoint context evidence for an event investigation.
 ---
 
-# 端點安全背景
+# Endpoint security context
 
-## 工具
+English | [繁體中文](../../docs/zh-TW/agents/skills/endpoint-context.md)
+
+## Tools
 
 - `local-forensic/collect_defender_context`
 - `local-forensic/list_local_users_and_admins`
 - `local-forensic/collect_network_context`
 
-## 原則
+## Principles
 
-- Defender Exclusion 不等同惡意，需與程序、檔案及事件時間線交叉驗證。
-- Defender Cmdlet 不可用不代表端點沒有防毒。
-- Administrators 成員須與帳號建立／群組變更事件交叉驗證。
-- DNS Cache、ARP、Route 與 Proxy 是目前狀態，不代表歷史活動。
-- 不得修改 Defender、帳號、群組或網路設定。
+- A Defender exclusion is not malicious by itself; cross-check it with processes, files, and the event timeline.
+- An unavailable Defender cmdlet does not mean the endpoint has no antivirus.
+- Cross-check Administrators membership with account creation / group change events.
+- DNS cache, ARP, routes, and proxy settings are current state, not historical activity.
+- Do not modify Defender, account, group, or network settings.
 
-## 輸出
+## Output
 
-- Defender 狀態、Exclusions 與最近偵測
-- 本機使用者與管理員
-- 目前網路背景
-- 與主事件的關聯
-- 限制與下一步
+- Defender state, exclusions, and recent detections
+- Local users and administrators
+- Current network context
+- Correlation with the main event
+- Limitations and next steps

@@ -89,7 +89,13 @@ def main() -> int:
     workflow_text = "\n".join(path.read_text(encoding="utf-8") for path in workflow_files)
     for path in workflow_files:
         frontmatter_name(path)
-    invoked_skills = set(re.findall(r"執行 `([a-z0-9-]+)`", workflow_text))
+    # English workflows write "Run `skill`" or "runs `skill`"; older Chinese
+    # copies wrote "執行 `skill`".
+    invoked_skills = set(
+        re.findall(r"(?:執行|\b[Rr]uns?) `([a-z0-9-]+)`", workflow_text)
+    )
+    if not invoked_skills:
+        fail("AGY workflows invoke no skills; the skill-reference pattern is stale.")
     missing_skills = invoked_skills - skill_names
     if missing_skills:
         fail(f"AGY workflows reference missing skills: {sorted(missing_skills)}")
