@@ -404,16 +404,18 @@ def select_indicators(
             existing[field] += [entry for entry in indicator[field] if entry not in existing[field]]
         if indicator["description"] and indicator["description"] not in existing["description"]:
             existing["description"] = "\n".join(part for part in (existing["description"], indicator["description"]) if part)
-        # The merged sighting window spans every timestamp of both sightings, so
-        # last_seen can never fall before first_seen.
+        # The merged window spans every timestamp of both sightings, so last_seen
+        # never falls before first_seen. A bound is set only if some sighting
+        # gave that bound: neither is invented from the other.
         times = [
             value
             for value in (existing["first_seen"], existing["last_seen"], indicator["first_seen"], indicator["last_seen"])
             if value
         ]
+        had_first_seen = bool(existing["first_seen"] or indicator["first_seen"])
         had_last_seen = bool(existing["last_seen"] or indicator["last_seen"])
-        existing["first_seen"] = min(times) if times else ""
-        existing["last_seen"] = max(times) if times and had_last_seen else ""
+        existing["first_seen"] = min(times) if had_first_seen else ""
+        existing["last_seen"] = max(times) if had_last_seen else ""
         warnings.append(f"indicator {index} duplicates indicator {first_index[key]}; merged")
     skipped.sort(key=lambda entry: entry["index"])
     return list(accepted.values()), skipped, warnings

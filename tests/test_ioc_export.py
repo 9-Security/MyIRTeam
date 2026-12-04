@@ -183,6 +183,33 @@ def test_validation_and_duplicates() -> None:
     ], "csv", now=NOW)
     row = list(csv.DictReader(io.StringIO(window["content"])))[0]
     assert row["first_seen"] == "2026-02-01T00:00:00.000Z" and row["last_seen"] == "2026-02-10T00:00:00.000Z", row
+    # Neither bound is invented from the other.
+    only_last = ioc_export.export_iocs([
+        {"type": "domain", "value": "l.example", "assessment": "LIKELY", "evidence_ids": ["e1"],
+         "last_seen": "2026-02-01T00:00:00Z"},
+        {"type": "domain", "value": "l.example", "assessment": "LIKELY", "evidence_ids": ["e2"],
+         "last_seen": "2026-02-05T00:00:00Z"},
+    ], now=NOW)
+    only_last_object = json.loads(only_last["content"])["objects"][0]
+    assert only_last_object["valid_from"] == only_last_object["created"], only_last_object
+    # last_seen (Feb 5) is before valid_from (the export time), so no valid_until.
+    assert "valid_until" not in only_last_object, only_last_object
+    only_first = ioc_export.export_iocs([
+        {"type": "domain", "value": "f.example", "assessment": "LIKELY", "evidence_ids": ["e1"],
+         "first_seen": "2026-02-01T00:00:00Z"},
+        {"type": "domain", "value": "f.example", "assessment": "LIKELY", "evidence_ids": ["e2"],
+         "first_seen": "2026-02-05T00:00:00Z"},
+    ], "csv", now=NOW)
+    first_row = list(csv.DictReader(io.StringIO(only_first["content"])))[0]
+    assert first_row["first_seen"] == "2026-02-01T00:00:00.000Z" and first_row["last_seen"] == "", first_row
+    only_last_csv = ioc_export.export_iocs([
+        {"type": "domain", "value": "l.example", "assessment": "LIKELY", "evidence_ids": ["e1"],
+         "last_seen": "2026-02-01T00:00:00Z"},
+        {"type": "domain", "value": "l.example", "assessment": "LIKELY", "evidence_ids": ["e2"],
+         "last_seen": "2026-02-05T00:00:00Z"},
+    ], "csv", now=NOW)
+    last_row = list(csv.DictReader(io.StringIO(only_last_csv["content"])))[0]
+    assert last_row["first_seen"] == "" and last_row["last_seen"] == "2026-02-05T00:00:00.000Z", last_row
 
     merged = ioc_export.export_iocs([
         {"type": "domain", "value": "a.example", "assessment": "LIKELY", "evidence_ids": ["e1"],
