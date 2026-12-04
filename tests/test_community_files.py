@@ -118,12 +118,15 @@ def test_issue_forms() -> None:
 
 
 FENCED_BLOCK = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
+INLINE_CODE = re.compile(r"``.+?``|`[^`\n]+`")
 MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 
 def relative_links(text: str) -> list[str]:
-    links = re.findall(r"\]\(([^)\s]+)\)", FENCED_BLOCK.sub("", text))
-    return [link for link in links if not re.match(r"[a-z]+:", link) and not link.startswith("#")]
+    # Text inside fenced blocks or inline code spans is an example, not a link.
+    prose = INLINE_CODE.sub("", FENCED_BLOCK.sub("", text))
+    links = re.findall(r"\]\(([^)\s]+)\)", prose)
+    return [link for link in links if not re.match(r"[a-z]+:", link)]
 
 
 def heading_anchors(path: Path) -> set[str]:
@@ -145,7 +148,8 @@ def test_relative_links_resolve() -> None:
         source = ROOT / name
         for link in relative_links(source.read_text(encoding="utf-8")):
             target, _, anchor = link.partition("#")
-            resolved = (source.parent / unquote(target)).resolve()
+            # "#anchor" alone points into the same document.
+            resolved = (source.parent / unquote(target)).resolve() if target else source
             assert resolved.exists(), f"{name}: broken link {link}"
             if anchor and resolved.suffix == ".md":
                 assert anchor in heading_anchors(resolved), f"{name}: missing anchor {link}"
