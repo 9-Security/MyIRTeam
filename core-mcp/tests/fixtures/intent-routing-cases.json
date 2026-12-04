@@ -30,8 +30,120 @@
       "expected_clarification": false
     },
     {
+      "id": "generic_en_abnormal",
+      "user_request": "Check my computer for abnormal behavior",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_en_weird",
+      "user_request": "My laptop is acting weird",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_en_strange",
+      "user_request": "This computer is behaving strangely",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_en_unusual",
+      "user_request": "Something unusual is happening on my PC",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_en_hacked",
+      "user_request": "Has my computer been hacked?",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_en_virus",
+      "user_request": "Is there a virus on my computer?",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_strange",
+      "user_request": "幫我看電腦是不是怪怪的",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_abnormal",
+      "user_request": "電腦不正常",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_hacked",
+      "user_request": "我的電腦是不是被駭了",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_intrusion",
+      "user_request": "主機是否被入侵",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_trojan",
+      "user_request": "這台電腦有沒有木馬",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_backdoor",
+      "user_request": "電腦有沒有後門",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_behaviour",
+      "user_request": "檢查電腦有無可疑行為",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_check_host",
+      "user_request": "幫我檢查這台主機",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_ransomware",
+      "user_request": "電腦好像有勒索軟體",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
       "id": "event_zh",
       "user_request": "請調查可疑 RDP 登入事件",
+      "expected_route_id": "event-investigation",
+      "expected_workflow_id": "event-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "event_beats_generic",
+      "user_request": "電腦怪怪的，請調查可疑 RDP 登入事件",
       "expected_route_id": "event-investigation",
       "expected_workflow_id": "event-investigation",
       "expected_clarification": false
@@ -87,6 +199,36 @@
     {
       "id": "unresolved",
       "user_request": "請幫忙看看",
+      "expected_route_id": "fallback",
+      "expected_workflow_id": null,
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    },
+    {
+      "id": "not_generic_virustotal",
+      "user_request": "Look up this hash on VirusTotal",
+      "expected_route_id": "fallback",
+      "expected_workflow_id": null,
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    },
+    {
+      "id": "not_generic_threat_intel",
+      "user_request": "Write a threat intel summary",
+      "expected_route_id": "fallback",
+      "expected_workflow_id": null,
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    },
+    {
+      "id": "not_generic_ioc_export",
+      "user_request": "把入侵指標匯出成 STIX",
       "expected_route_id": "fallback",
       "expected_workflow_id": null,
       "expected_clarification": true,

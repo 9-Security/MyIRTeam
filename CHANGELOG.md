@@ -13,6 +13,14 @@ Changes to the standalone ledger package are listed in
 
 ### Changed
 
+- The resolver recognizes more everyday ways of asking for a host check and
+  starts `infection-investigation` instead of asking for clarification: for
+  example "abnormal", "acting weird", "hacked", "Is there a virus on my
+  computer?", 「怪怪的」, 「不正常」, 「被駭」, 「被入侵」, 「木馬」, 「後門」, and
+  「幫我檢查這台主機」. Broad words that also appear in non-investigation requests
+  (a bare "virus" as in VirusTotal, "threat", 「入侵」 as in 「入侵指標」) are left
+  out, and more specific routes still take precedence; both are covered by
+  routing cases.
 - `DEPLOYMENT_CHECKLIST.md` and `PORTABLE.md` are now in English and
   authoritative; the Traditional Chinese originals became
   `DEPLOYMENT_CHECKLIST.zh-TW.md` and `PORTABLE.zh-TW.md`, kept in step by
