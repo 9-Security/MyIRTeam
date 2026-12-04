@@ -1,32 +1,61 @@
 # MyIRTeam — Agent-neutral Windows DFIR Workspace
 
-一個以證據為核心、**不綁定特定 AI agent runtime** 的 Windows 鑑識工作區。MCP server 負責受限蒐證與離線分析,呼叫端 AI 負責因果、反證、風險與報告。Claude、Codex、Cursor、AGY 或自製 agent 只要能連接 stdio MCP,都能使用相同核心能力。
+English | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
 
-跨 runtime 最小入口見 [`BOOTSTRAP.md`](BOOTSTRAP.md)，通用操作契約見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md),機器可讀能力見 [`agent-manifest.json`](agent-manifest.json),MCP 設定起點見 [`mcp-config.example.json`](mcp-config.example.json)。[`AGENTS.md`](AGENTS.md) 是支援該格式之 agent 的入口；[`.agents/`](.agents/) 則只是選用的 AGY adapter,不是核心依賴。
+An evidence-first Windows forensics workspace that is **not tied to any one AI agent
+runtime**. MCP servers perform bounded evidence collection and offline analysis; the
+calling AI owns causal reasoning, counter-evidence, risk, and the report. Claude,
+Codex, Cursor, AGY, or a custom agent can use the same core capabilities as long as
+it can connect to stdio MCP servers.
 
-## Agent-neutral 核心
+The minimal cross-runtime entry point is [`BOOTSTRAP.md`](BOOTSTRAP.md), the
+agent-neutral operating contract is [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md), the
+machine-readable capabilities are in [`agent-manifest.json`](agent-manifest.json),
+and the MCP configuration starting point is
+[`mcp-config.example.json`](mcp-config.example.json). [`AGENTS.md`](AGENTS.md) is
+the entry point for agents that support that format; [`.agents/`](.agents/) is only
+an optional AGY adapter, not a core dependency.
+
+> Operator documents other than this README (BOOTSTRAP, AI_AGENT_GUIDE, PORTABLE,
+> the deployment checklist, and the USB collection manual) are currently written in
+> Traditional Chinese.
+
+## Agent-neutral core
 
 ```text
-任一 MCP-capable AI agent
+Any MCP-capable AI agent
         │
-        ├─ myirteam-core MCP  → deterministic intent、能力、schema、機器化工作流
-        ├─ local-forensic MCP → live Windows 唯讀 triage
-        ├─ ir-collect MCP     → 已採集 artifacts 深度分析與關聯
-        └─ artifact-forensic  → allowlisted standalone／ZIP-member artifact 的 EZ Tools、Hayabusa、capa、YARA leads
+        ├─ myirteam-core MCP  → deterministic intent, capabilities, schemas, machine-readable workflows
+        ├─ local-forensic MCP → read-only live Windows triage
+        ├─ ir-collect MCP     → deep analysis and correlation of collected artifacts
+        └─ artifact-forensic  → EZ Tools, Hayabusa, capa, and YARA leads for allowlisted standalone / ZIP-member artifacts
                 │
-                └─ facts / provenance / leads → 呼叫端 AI 判讀
+                └─ facts / provenance / leads → interpreted by the calling AI
 ```
 
-- 不要求 AGY 的 slash command、角色系統或內部狀態。
-- `@shar` 是 AGY adapter 沿用的 SOC 因果分析別名；其他 agent 直接執行同一推理階段即可。
-- Adapter 可以改變 UI 與命令名稱,不能改變 MCP 證據邊界及「線索不是判決」原則。
+- AGY slash commands, role system, or internal state are not required.
+- `@shar` is the SOC causal-analysis alias kept by the AGY adapter; other agents
+  run the same reasoning stage directly.
+- An adapter may change the UI and command names, but not the MCP evidence boundary
+  or the "leads are not verdicts" principle.
 
-`myirteam-core` 是跨平台、唯讀的 discovery server,提供 `get_bootstrap_instructions`、`resolve_investigation_intent`、`get_project_capabilities`、`get_workflow`、`get_evidence_schema`;它不讀 live 主機或 evidence path。resolver 只依 manifest 與參數是否存在決定 workflow，不會開啟路徑。即使 agent 無法直接讀取專案檔案,也能透過 MCP 取得相同契約。
+`myirteam-core` is a cross-platform, read-only discovery server that provides
+`get_bootstrap_instructions`, `resolve_investigation_intent`,
+`get_project_capabilities`, `get_workflow`, and `get_evidence_schema`. It never
+reads the live host or an evidence path. The resolver selects a workflow from the
+manifest and from which parameters are present; it does not open paths. Agents that
+cannot read project files directly still receive the same contract through MCP.
 
-四個 server 都透過 MCP initialization `instructions` 宣告共通入口與禁止繞過規則，
-讓不會自動讀取 workspace 文件的 client 也能取得最低限度的執行提示。
+All four servers declare the shared entry point and the no-bypass rules in their MCP
+initialization `instructions`, so clients that do not load workspace documents still
+receive the minimum operating guidance.
 
-所有 `local-forensic`、`ir-collect` 與 `artifact-forensic` 工具預設回傳 `response_format="evidence_v1"`,取得統一的 evidence ID、snapshot、狀態、errors、limitations 與 provenance。`response_format="legacy"` 已預設關閉：未經 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 時，legacy 請求在工具執行前即被拒絕並回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`；此開關僅供尚未遷移的整合在移除前暫時使用。
+Every `local-forensic`, `ir-collect`, and `artifact-forensic` tool returns
+`response_format="evidence_v1"` by default: a uniform evidence ID, snapshot, status,
+errors, limitations, and provenance. `response_format="legacy"` is off by default:
+unless the operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`, a legacy request is
+refused with `LEGACY_RESPONSE_FORMAT_DISABLED` before the tool runs. The switch exists
+only for integrations that have not migrated yet, until legacy output is removed.
 
 ## Source-only repository
 
@@ -45,7 +74,7 @@ stable paths, and SHA-256 values remain machine-readable in
 Source-only validation works without these tools; tool-backed E2E tests report `SKIP`
 until the pinned tools are installed.
 
-## 通用 Agent 快速註冊
+## Quick registration for any agent
 
 ```powershell
 pip install -r core-mcp\requirements.txt
@@ -54,114 +83,174 @@ pip install -r ir-collect-mcp\requirements.txt
 pip install -r artifact-forensic-mcp\requirements.txt
 ```
 
-目前四個 server 統一鎖定 MCP Python SDK 穩定 v1 API（`mcp>=1.27,<2`）；
-升級到 v2 必須另行完成相容性驗證。
+All four servers pin the stable v1 API of the MCP Python SDK (`mcp>=1.27,<2`);
+moving to v2 requires a separate compatibility review.
 
-接著依目前專案位置自動產生 MCP 設定：
+Then generate MCP configuration for the current project location:
 
 ```powershell
 python portable_setup.py
 ```
 
-這會產生 generic、Claude、Cursor、AGY JSON 與 Codex TOML；選擇對應檔案匯入或合併後重新載入。專案搬移或 USB 磁碟代號改變時，再執行一次即可；完整說明見 [`PORTABLE.md`](PORTABLE.md)。若 runtime 不自動讀取 workspace 指令，將 [`BOOTSTRAP.md`](BOOTSTRAP.md) 匯入 project/system instructions。每個新調查的固定入口為：
+This writes generic, Claude, Cursor, and AGY JSON plus Codex TOML; import or merge the
+matching file and reload the client. Run it again after moving the project or when a
+USB drive letter changes; see [`PORTABLE.md`](PORTABLE.md). If the runtime does not
+load workspace instructions automatically, import [`BOOTSTRAP.md`](BOOTSTRAP.md) into
+its project or system instructions. Every new investigation starts with:
 
 ```text
-myirteam-core/resolve_investigation_intent("<完整使用者請求>")
-myirteam-core/get_workflow("<resolver 回傳的 workflow_id>")
+myirteam-core/resolve_investigation_intent("<complete user request>")
+myirteam-core/get_workflow("<workflow_id returned by the resolver>")
 ```
 
-Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agents/) adapter 載入，Claude Code 由 [`CLAUDE.md`](CLAUDE.md) 載入。其他 client 使用 `BOOTSTRAP.md`；若只能先發現 MCP，也可呼叫 `myirteam-core/get_bootstrap_instructions`。所有 client 仍使用相同 manifest resolver 與 machine-readable workflow。
+Codex loads this entry point from [`AGENTS.md`](AGENTS.md), AGY from the
+[`.agents/`](.agents/) adapter, and Claude Code from [`CLAUDE.md`](CLAUDE.md). Other
+clients use `BOOTSTRAP.md`; a client that can only discover MCP may call
+`myirteam-core/get_bootstrap_instructions` first. Every client still uses the same
+manifest resolver and machine-readable workflows.
 
-## 四種使用形態
+## Four usage modes
 
-| 形態 | 用途 | 入口 |
+| Mode | Purpose | Entry point |
 |---|---|---|
-| **Live 主機 AI 調查** | 對「目前執行 MCP server 的 Windows 主機」即時 triage | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）；工作流 ID `infection-investigation`、`event-investigation`、`file-investigation` |
-| **離線深度分析** | 對「已採集的 artifact 資料夾／ZIP」做安全複本分析、facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖；ZIP 具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder>`） |
-| **離線 artifact hunt** | 驗證 sidecar、盤點／雜湊證據與 ZIP members，回傳明確 artifact coverage，安全定向解析 ZIP 或 standalone 的 EVTX、Prefetch、Amcache、Registry（含受限 `.LOG1/.LOG2`）、MFT／USN，檢查 PE／entropy／strings，並產生來源型態正確的 Hayabusa、capa、YARA leads | `artifact-forensic` MCP（[`artifact-forensic-mcp/`](artifact-forensic-mcp/)）；工作流 ID `offline-artifact-investigation`、`offline-file-investigation` |
-| **Model A：隨身碟採集 → 實驗室分析** | 帶鑑識 USB 到受駭端點**只採集**,回實驗室才分析(受害機不跑 AI) | 採集 [`usb-collect/`](usb-collect/) → 分析 `ir-collect` |
+| **Live host AI investigation** | Live triage of the Windows host running the MCP server | `local-forensic` MCP ([`mcp-server/`](mcp-server/)); workflow IDs `infection-investigation`, `event-investigation`, `file-investigation` |
+| **Offline deep analysis** | Safe-copy analysis of collected artifact folders / ZIPs: facts, ATT&CK Guided Hunt, cross-host correlation, and an investigation graph. ZIPs are guarded by member, size, and compression-ratio limits with before/after source SHA-256; missing count maps are explicitly marked unavailable | `ir-collect` MCP ([`ir-collect-mcp/`](ir-collect-mcp/)); workflow ID `deep-analysis` (AGY alias `/deep-analysis <folder>`) |
+| **Offline artifact hunt** | Verify sidecars, inventory and hash evidence and ZIP members with explicit artifact coverage; parse ZIP or standalone EVTX, Prefetch, Amcache, Registry (including bounded `.LOG1/.LOG2`), and MFT / USN; inspect PE, entropy, and strings; produce Hayabusa, capa, and YARA leads that match the source type | `artifact-forensic` MCP ([`artifact-forensic-mcp/`](artifact-forensic-mcp/)); workflow IDs `offline-artifact-investigation`, `offline-file-investigation` |
+| **Model A: USB collection → lab analysis** | Take a forensic USB to the compromised endpoint and **only collect**; analyze back in the lab (no AI runs on the victim host) | Collect with [`usb-collect/`](usb-collect/) → analyze with `ir-collect` |
 
-## Model A：受駭端點純採集,實驗室分析（推薦的現場鑑識流程）
+## Model A: collect on the endpoint, analyze in the lab (recommended field workflow)
 
-受害端只跑一支採集器、輸出寫 USB、最小足跡;分析全部回實驗室,AI 全程不碰受害機。
+The victim host runs a single collector that writes its output to the USB drive, for a
+minimal footprint. All analysis happens in the lab; the AI never touches the victim
+host.
 
 ```
-[現場] 提權跑 usb-collect\COLLECT.bat  ->  <HOST>-<UTC>.zip (+.sha256) 落在 USB
-   |                                        （寫 USB，不寫端點 C:；記保管鏈）
-[實驗室] 驗 SHA-256  ->  ir-collect: analyze_triage_zip("<...>.zip")
-   |                     （或 correlate_hosts / expand_investigation_graph）
-[判定] 呼叫端 AI 執行 SOC 因果 + 嚴格覆核 + 報告（Guided Hunt 命中是線索,不是判決）
+[Field] Run usb-collect\COLLECT.bat elevated  ->  <HOST>-<UTC>.zip (+.sha256) on the USB
+   |                                               (written to USB, not the endpoint C:; custody logged)
+[Lab]   Verify SHA-256  ->  ir-collect: analyze_triage_zip("<...>.zip")
+   |                        (or correlate_hosts / expand_investigation_graph)
+[Verdict] Calling AI performs SOC causal analysis + strict review + report (Guided Hunt hits are leads, not verdicts)
 ```
 
-- 現場速查:[`usb-collect/FIELD_SOP.md`](usb-collect/FIELD_SOP.md)
-- 實驗室分析主機部署:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
-- 完整使用手冊:[`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)
-- 分析引擎(MCP)設計與工具清單:[`ir-collect-mcp/DESIGN.md`](ir-collect-mcp/DESIGN.md)、[`ir-collect-mcp/README.md`](ir-collect-mcp/README.md)
+- Field quick reference: [`usb-collect/FIELD_SOP.md`](usb-collect/FIELD_SOP.md)
+- Lab analysis host deployment: [`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- Full manual: [`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)
+- Analysis engine (MCP) design and tool list: [`ir-collect-mcp/DESIGN.md`](ir-collect-mcp/DESIGN.md), [`ir-collect-mcp/README.md`](ir-collect-mcp/README.md)
 
-## ir-collect MCP（AI 無關,任何 MCP client 可用）
+## ir-collect MCP (AI-agnostic, usable from any MCP client)
 
-把 IR_Collect 的**離線分析引擎**包成獨立 MCP server,任何 agent runtime 都可消費。7 個工具:6 個唯讀分析（`get_ircollect_info`、`analyze_artifact_folder`、`analyze_triage_zip`、`ingest_analysis_report`、`correlate_hosts`、`expand_investigation_graph`）+ 1 個 **gated** 採集（`collect_triage_package`,預設停用）。細節見 [`ir-collect-mcp/`](ir-collect-mcp/)。
+Wraps the IR_Collect **offline analysis engine** as a standalone MCP server that any
+agent runtime can consume. Seven tools: six read-only analysis tools
+(`get_ircollect_info`, `analyze_artifact_folder`, `analyze_triage_zip`,
+`ingest_analysis_report`, `correlate_hosts`, `expand_investigation_graph`) and one
+**gated** collection tool (`collect_triage_package`, disabled by default). See
+[`ir-collect-mcp/`](ir-collect-mcp/).
 
-> 部署提醒:分析工具在 `IRCOLLECT_EVIDENCE_ROOTS` 設定前會安全地拒絕所有路徑。請在使用中的 MCP client 設定把它指到證據資料夾；通用範例見 [`mcp-config.example.json`](mcp-config.example.json),AGY adapter 設定則位於 [`.agents/mcp_config.json`](.agents/mcp_config.json)。
+> Deployment note: analysis tools safely refuse every path until
+> `IRCOLLECT_EVIDENCE_ROOTS` is set. Point it at your evidence folder in the active
+> MCP client configuration; see [`mcp-config.example.json`](mcp-config.example.json)
+> for a generic example and [`.agents/mcp_config.json`](.agents/mcp_config.json) for
+> the AGY adapter.
 
-## 強制控制與保管鏈
+## Enforced controls and chain of custody
 
-- **Tool annotations**：每支 MCP 工具宣告 `readOnlyHint`／`destructiveHint`，client 在呼叫前即可分辨唯讀工具與會改變主機的工具。
-- **Evidence ledger**：三個 evidence server 會自動把每次呼叫寫入 `cases/ledger/` 的 append-only、hash-chained JSONL；回應中的 `provenance.ledger_ref` 指向對應紀錄，並以 `prev_record_hash` 提供外部錨點：把 `seq` 與 `prev_record_hash` 記在工單或 SIEM，覆核時以 `python -m myirteam_common.ledger verify <file> --anchor <seq>:<prev_record_hash>` 驗證，即使整份 ledger 被改寫並重算 hash 也能發現。基本驗證：`python -m myirteam_common.ledger verify <file>`。
-- **Live collection 三道閘門**：部署旗標 → `acknowledge_live_response` → MCP elicitation 人員確認（含 operator，記入回應與 ledger）。
-- **Claude Code 調查模式**：[`.claude/settings.json`](.claude/settings.json) 的 hooks 在 resolver 被呼叫後阻擋 Shell、寫檔、subagent、直接讀證據與 live collection；以 `#end-investigation` 結束。`permissions.deny` 另外永久禁止以 Edit／Write 修改 ledger、hooks、`.claude/settings*.json` 與 hook 狀態檔；這些控制約束 agent 的檔案工具，正式主機仍應以作業系統權限保護 `cases/ledger/` 與 `.claude/`。
+- **Tool annotations**: every MCP tool declares `readOnlyHint` / `destructiveHint`, so
+  a client can tell read-only tools from host-changing ones before calling them.
+- **Evidence ledger**: the three evidence servers append every call to an append-only,
+  hash-chained JSONL ledger under `cases/ledger/`. `provenance.ledger_ref` in each
+  response points to its record and carries `prev_record_hash` as an external anchor:
+  record `seq` and `prev_record_hash` in a ticket or SIEM, then verify with
+  `python -m myirteam_common.ledger verify <file> --anchor <seq>:<prev_record_hash>`.
+  This detects a ledger that was rewritten even with recomputed hashes. Basic check:
+  `python -m myirteam_common.ledger verify <file>`.
+- **Three gates for live collection**: deployment flag → `acknowledge_live_response` →
+  MCP elicitation confirmation by a person (operator recorded in the response and the
+  ledger).
+- **Claude Code investigation mode**: hooks in [`.claude/settings.json`](.claude/settings.json)
+  block Shell, file writes, subagents, direct evidence reads, and live collection once
+  the resolver has been called; the user ends the mode with `#end-investigation`.
+  `permissions.deny` also blocks Edit / Write on the ledger, the hooks,
+  `.claude/settings*.json`, and the hook state at all times. These controls constrain
+  the agent's file tools; production hosts should still protect `cases/ledger/` and
+  `.claude/` with operating-system permissions.
+- **MCP-native entry points**: every workflow is an MCP prompt of `myirteam-core`
+  (Claude Code: `/mcp__myirteam-core__infection-investigation`, and so on); contract
+  documents are exposed as `myirteam://` resources; `evidence_v1` responses are also
+  returned as `structuredContent`.
+- **Autoruns summary and paging**: `collect_autoruns(view="summary")` returns counts,
+  factual attribute flags, and a snapshot ID; `read_autoruns_snapshot` pages that same
+  snapshot instead of returning thousands of rows at once.
 
-- **MCP 原生入口**：每個 workflow 都是 `myirteam-core` 的 MCP Prompt（Claude Code：`/mcp__myirteam-core__infection-investigation` 等）；契約文件以 `myirteam://` Resources 提供；`evidence_v1` 回應同時以 `structuredContent` 回傳。
-- **Autoruns 摘要與分頁**：`collect_autoruns(view="summary")` 回傳計數、事實屬性 flags 與 snapshot ID，`read_autoruns_snapshot` 對同一 snapshot 分頁，避免一次灌入數千列。
+See [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5 for details.
 
-細節見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5。
+## Validation and development
 
-## 驗證與開發
-
-全部測試由 [`tests/suite/test_scripts.py`](tests/suite/test_scripts.py) 統一執行；每支測試仍是可單獨執行的腳本（`python -B <script>`），方便在沒有 pytest 的現場 Windows 主機上驗證。新增測試腳本必須登錄到該清單，否則 suite 會失敗。
+All tests run through [`tests/suite/test_scripts.py`](tests/suite/test_scripts.py).
+Each test is still a standalone script (`python -B <script>`), so it can be run on a
+field Windows host without pytest. A new test script must be registered in that list,
+or the suite fails.
 
 ```powershell
-python -m pip install -r requirements-dev.txt            # 或 uv sync --extra dev
-python -m pytest -q -rs                                  # 全部 source + MCP SDK 測試（缺 SDK 時 SKIP）
+python -m pip install -r requirements-dev.txt            # or: uv sync --extra dev
+python -m pytest -q -rs                                  # all source + MCP SDK tests (SKIP without the SDK)
 python -m ruff check .                                   # lint
-python -m mypy                                           # myirteam_common、portable_*.py 與三個 server package
-python portable_setup.py --check-reference               # 已提交的 MCP config 與工具 pin 是否一致
+python -m mypy                                           # myirteam_common, portable_*.py, and the three server packages
+python portable_setup.py --check-reference               # committed MCP configs match the tool pins
 ```
 
-Coverage（每支腳本在子程序中以 `coverage run --parallel-mode` 執行，設定與門檻在 `pyproject.toml` 的 `[tool.coverage]`）：
+Coverage (each script runs in a subprocess under `coverage run --parallel-mode`;
+settings and the threshold are in `[tool.coverage]` of `pyproject.toml`):
 
 ```powershell
-python -m coverage erase                                 # 清除先前（含中斷執行）留下的資料
+python -m coverage erase                                 # clear data left by earlier (or interrupted) runs
 $env:MYIRTEAM_COVERAGE = "1"; python -m pytest -q -rs; Remove-Item Env:MYIRTEAM_COVERAGE
 python -m coverage combine
-python -m coverage report                                # 低於 fail_under 時失敗
+python -m coverage report                                # fails below fail_under
 ```
 
-工具層級測試（`tests/test_local_forensic_tools.py`、`ir-collect-mcp/tests/test_ircollect_tools.py`、`artifact-forensic-mcp/tests/test_artifact_tools.py`）以替身取代 PowerShell／Sysinternals／IR_Collect／Hayabusa／capa／YARA／EZ Tools 執行器（有界執行器本身則以目前的 Python 直譯器實測），驗證參數驗證先於執行、只以 `FORENSIC_*` 環境變數傳遞輸入、Evidence Envelope 的工具名稱與 target，以及來源證據不被修改。
+Tool-level tests (`tests/test_local_forensic_tools.py`,
+`ir-collect-mcp/tests/test_ircollect_tools.py`,
+`artifact-forensic-mcp/tests/test_artifact_tools.py`) replace the PowerShell,
+Sysinternals, IR_Collect, Hayabusa, capa, YARA, and EZ Tools runners with fakes (the
+bounded runners themselves are exercised against the current Python interpreter).
+They verify that parameter validation happens before execution, that inputs are
+passed only through `FORENSIC_*` environment variables, the Evidence Envelope tool
+name and target, and that source evidence is not modified.
 
-需要實際外部工具或主機的手動 e2e 不在 suite 內：
+Manual E2E tests that need real external tools or a real host are not part of the
+suite:
 
 ```powershell
 python artifact-forensic-mcp\tests\e2e_static_tools.py   # installed pinned tools; missing tools are SKIP
 python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_Collect.exe; missing tool is SKIP
 ```
 
-- **工具 pin 單一事實來源**：外部工具版本與 SHA-256 只在 [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json) 維護；`mcp_env_pin` 指定對應的 server 環境變數。`portable_setup.py` 由此產生 per-machine config，`--write-reference` 重產 `mcp-config.example.json` 與 `.agents/mcp_config.json`。Server 內建的 `BUNDLED_*` 常數是執行期備援，由 `static_validate.py` 強制與 manifest 相同。
-- **CI**：`source-only`（Windows、無 SDK）驗證核心不依賴 SDK；`full`（Windows／Ubuntu × Python 3.11／3.13）跑 lint、型別、config drift 與全部測試；其中 Ubuntu／Python 3.13 另外強制 coverage 門檻。Dependabot 每週檢查 pip 與 GitHub Actions。
+- **Single source of truth for tool pins**: external tool versions and SHA-256 values
+  are maintained only in
+  [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json);
+  `mcp_env_pin` names the matching server environment variable. `portable_setup.py`
+  generates per-machine configuration from it, and `--write-reference` regenerates
+  `mcp-config.example.json` and `.agents/mcp_config.json`. The servers' built-in
+  `BUNDLED_*` constants are runtime fallbacks that `static_validate.py` keeps equal to
+  the manifest.
+- **CI**: `source-only` (Windows, no SDK) checks that the core does not depend on the
+  SDK; `full` (Windows / Ubuntu × Python 3.11 / 3.13) runs lint, type checks, config
+  drift, and all tests, and the Ubuntu / Python 3.13 cell also enforces the coverage
+  threshold. Dependabot checks pip and GitHub Actions weekly.
 
-## 其他文件
+## Other documents
 
-- 通用 AI agent 契約:[`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md)
-- 跨 runtime 最小啟動契約:[`BOOTSTRAP.md`](BOOTSTRAP.md)
-- Claude Code 啟動 adapter:[`CLAUDE.md`](CLAUDE.md)
-- 機器可讀能力與工具清單:[`agent-manifest.json`](agent-manifest.json)
-- 通用 MCP 設定範本:[`mcp-config.example.json`](mcp-config.example.json)
-- 可攜部署與 USB 搬移:[`PORTABLE.md`](PORTABLE.md)
-- 實驗室分析主機部署檢查清單:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
-- Evidence／Workflow schemas:[`schemas/`](schemas/)
-- 機器可讀工作流:[`workflows/`](workflows/)
-- 外部工具放置規範:[`External Tools/README.md`](External%20Tools/README.md)
-- 安全漏洞與證據提交規範:[`SECURITY.md`](SECURITY.md)
+- Agent-neutral AI agent contract: [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md)
+- Minimal cross-runtime startup contract: [`BOOTSTRAP.md`](BOOTSTRAP.md)
+- Claude Code startup adapter: [`CLAUDE.md`](CLAUDE.md)
+- Machine-readable capabilities and tool list: [`agent-manifest.json`](agent-manifest.json)
+- Generic MCP configuration template: [`mcp-config.example.json`](mcp-config.example.json)
+- Portable deployment and USB relocation: [`PORTABLE.md`](PORTABLE.md)
+- Lab analysis host deployment checklist: [`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- Evidence / workflow schemas: [`schemas/`](schemas/)
+- Machine-readable workflows: [`workflows/`](workflows/)
+- External tool placement: [`External Tools/README.md`](External%20Tools/README.md)
+- Vulnerability reporting and evidence submission policy: [`SECURITY.md`](SECURITY.md)
 
 ## License
 

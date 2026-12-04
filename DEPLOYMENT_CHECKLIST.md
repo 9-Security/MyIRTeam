@@ -12,7 +12,7 @@ usb-collect\COLLECT.bat               2. 放到 evidence roots 內
 和 .sha256，寫入 USB                  4. AI 做因果判讀，分析師覆核
 ```
 
-相關文件：[`README.md`](README.md)、[`PORTABLE.md`](PORTABLE.md)、
+相關文件：[`README.zh-TW.md`](README.zh-TW.md)、[`PORTABLE.md`](PORTABLE.md)、
 [`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)、
 [`External Tools/README.md`](External%20Tools/README.md)、
 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5。
