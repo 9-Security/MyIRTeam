@@ -375,9 +375,9 @@ def _run_multi_folder(cfg: Config, folder_paths: list[str], work_on_copy: bool,
         except ValueError as exc:
             return {"error": str(exc)}
         except OSError as exc:
-            # Same contract as analyze_artifact_folder_impl: a copy failure (locked
-            # or unreadable evidence file) is a reported error, not an exception.
-            return {"error": f"could not safely copy evidence folder: {exc}"}
+            # A filesystem failure while validating or copying the folders (locked
+            # or unreadable evidence) is a reported error, not an exception.
+            return {"error": f"could not prepare evidence folders: {exc}"}
         out_path = work / out_name
         args = build_args(out_path, targets)
         if isinstance(args, dict):  # build_args may reject with an error dict

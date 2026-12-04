@@ -45,6 +45,29 @@ def mcp_tool_names(server_path: Path) -> set[str]:
     return names
 
 
+def tools_calling_tools(server_path: Path) -> list[str]:
+    """Module-level functions that call an MCP tool of the same server directly.
+
+    A tool must reach shared logic through a plain helper: calling another
+    @audited tool returns an Evidence Envelope (or an MCP CallToolResult), not
+    raw data, and adds an unrelated ledger record.
+    """
+    tools = mcp_tool_names(server_path)
+    tree = ast.parse(server_path.read_text(encoding="utf-8"))
+    offenders: list[str] = []
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        called = {
+            inner.func.id
+            for inner in ast.walk(node)
+            if isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name)
+        }
+        for name in sorted(called & tools):
+            offenders.append(f"{server_path.parent.name}/{node.name} -> {name}")
+    return offenders
+
+
 def mcp_tool_parameters(server_path: Path) -> dict[str, set[str]]:
     tree = ast.parse(server_path.read_text(encoding="utf-8"))
     parameters: dict[str, set[str]] = {}
@@ -303,6 +326,11 @@ def main() -> int:
     ):
         if policy.get(policy_name) != expected:
             fail(f"Unexpected policy value for {policy_name}.")
+
+    for server_path in (MCP_SERVER, IR_MCP_SERVER, CORE_MCP_SERVER, ARTIFACT_MCP_SERVER):
+        offenders = tools_calling_tools(server_path)
+        if offenders:
+            fail(f"MCP tools must not call other tools directly: {offenders}")
 
     check_legacy_retirement(
         policy, string_constants(ROOT / "myirteam_common" / "evidence.py")

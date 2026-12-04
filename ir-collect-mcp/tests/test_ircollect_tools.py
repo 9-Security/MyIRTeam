@@ -251,9 +251,9 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
             single = m.analyze_artifact_folder(str(host_a))
             assert "could not safely copy" in single["data"]["error"], single["data"]
             multi = m.correlate_hosts([str(host_a), str(host_b)])
-            assert multi["status"] == "FAILED" and "could not safely copy" in multi["data"]["error"], multi["data"]
+            assert multi["status"] == "FAILED" and "could not prepare evidence folders" in multi["data"]["error"], multi["data"]
             graph_copy = m.expand_investigation_graph("Hash", "abc", 1, [str(host_a)])
-            assert "could not safely copy" in graph_copy["data"]["error"]
+            assert "could not prepare evidence folders" in graph_copy["data"]["error"]
             assert len(engine.calls) == runs
         finally:
             m._safe_copy_evidence_tree = original_copy

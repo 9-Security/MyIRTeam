@@ -130,7 +130,8 @@ python portable_setup.py --check-reference               # 已提交的 MCP conf
 Coverage（每支腳本在子程序中以 `coverage run --parallel-mode` 執行，設定與門檻在 `pyproject.toml` 的 `[tool.coverage]`）：
 
 ```powershell
-$env:MYIRTEAM_COVERAGE = "1"; python -m pytest -q -rs
+python -m coverage erase                                 # 清除先前（含中斷執行）留下的資料
+$env:MYIRTEAM_COVERAGE = "1"; python -m pytest -q -rs; Remove-Item Env:MYIRTEAM_COVERAGE
 python -m coverage combine
 python -m coverage report                                # 低於 fail_under 時失敗
 ```

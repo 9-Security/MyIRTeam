@@ -706,6 +706,17 @@ def collect_ir_event_bundle(
     )
 
 
+def _as_pid(value: Any) -> int | None:
+    """A non-negative integer PID, or None for missing or malformed values."""
+    if isinstance(value, bool):
+        return None
+    try:
+        pid = int(value)
+    except (TypeError, ValueError):
+        return None
+    return pid if pid >= 0 else None
+
+
 @mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
 @audited(LEDGER)
 def build_process_tree_snapshot(
@@ -729,12 +740,15 @@ def build_process_tree_snapshot(
     if "error" in process_result:
         return local_response(response_format, "build_process_tree_snapshot", process_result, "live_process")
 
-    rows = process_result.get("processes", [])
-    by_pid = {
-        int(row.get("ProcessId")): row
-        for row in rows
-        if isinstance(row, dict) and row.get("ProcessId") is not None
-    }
+    raw_rows = process_result.get("processes", [])
+    # Malformed rows (non-objects) are counted and reported, never raised on.
+    rows = [row for row in raw_rows if isinstance(row, dict)]
+    malformed_row_count = len(raw_rows) - len(rows)
+    by_pid: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        row_pid = _as_pid(row.get("ProcessId"))
+        if row_pid is not None:
+            by_pid[row_pid] = row
     selected = rows
     if identifiers:
         normalized = {item.lower() for item in identifiers}
@@ -748,7 +762,9 @@ def build_process_tree_snapshot(
 
     tree_rows = []
     for row in selected:
-        parent = by_pid.get(int(row.get("ParentProcessId") or -1))
+        # PID 0 or a missing/non-numeric parent ID means no observable parent.
+        parent_pid = _as_pid(row.get("ParentProcessId"))
+        parent = by_pid.get(parent_pid) if parent_pid else None
         tree_rows.append(
             {
                 **row,
@@ -764,6 +780,7 @@ def build_process_tree_snapshot(
         "collected_at_utc": process_result.get("collected_at_utc", utc_now()),
         "filters": identifiers,
         "process_count": len(tree_rows),
+        "malformed_row_count": malformed_row_count,
         "processes": tree_rows,
         "note": "This is a point-in-time snapshot. A missing parent is not proof of orphaning or malicious activity.",
     }

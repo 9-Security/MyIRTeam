@@ -127,6 +127,25 @@ def check_powershell_tools(m: types.ModuleType) -> None:
         calls = len(rec.calls)
         refused = m.build_process_tree_snapshot([str(i) for i in range(m.MAX_IDENTIFIER_COUNT + 1)])
         assert refused["status"] == "FAILED" and len(rec.calls) == calls
+        # Malformed rows are counted, never raised on (null rows, non-numeric PIDs).
+        rec.result = [
+            None,
+            "text",
+            {"ProcessId": "N/A", "Name": "odd.exe", "ParentProcessId": "x"},
+            {"ProcessId": 4, "Name": "System", "ParentProcessId": 0},
+            {"ProcessId": 300, "Name": "child.exe", "ParentProcessId": "4"},
+            {"ProcessId": True, "Name": "bool.exe", "ParentProcessId": None},
+        ]
+        messy = m.build_process_tree_snapshot()
+        assert messy["status"] == "SUCCESS", messy["data"]
+        assert messy["data"]["malformed_row_count"] == 2 and messy["data"]["process_count"] == 4
+        messy_rows = {row["Name"]: row for row in messy["data"]["processes"]}
+        assert messy_rows["child.exe"]["ParentName"] == "System", "string parent IDs still resolve"
+        assert messy_rows["System"]["ParentObserved"] is False, "PID 0 is not an observable parent"
+        assert messy_rows["odd.exe"]["ParentObserved"] is False
+        assert [row["Name"] for row in m.build_process_tree_snapshot(["odd.exe"])["data"]["processes"]] == ["odd.exe"]
+        assert m._as_pid(True) is None and m._as_pid(-1) is None and m._as_pid("12") == 12
+
         rec.result = {"error": "PowerShell executable was not found."}
         assert m.build_process_tree_snapshot()["status"] == "FAILED"
 
@@ -430,26 +449,26 @@ def check_inventory_tools(m: types.ModuleType, temp: Path) -> None:
         m.BASE_DIR = original_base
 
 
-def check_no_tool_calls_another_tool(m: types.ModuleType) -> None:
-    """A tool must reach shared logic through helpers, not through another audited tool."""
-    import ast
-
-    tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
-    tools = {
-        node.name
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef)
-        and any(isinstance(d, ast.Call) and getattr(d.func, "attr", "") == "tool" for d in node.decorator_list)
-    }
-    assert len(tools) >= 20, tools
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef):
-            called = {
-                inner.func.id
-                for inner in ast.walk(node)
-                if isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name)
-            }
-            assert not (called & tools), f"{node.name} calls tool(s) {sorted(called & tools)}"
+def check_tool_call_guard(temp: Path) -> None:
+    """static_validate's tools_calling_tools guard catches sync and async offenders."""
+    spec = importlib.util.spec_from_file_location("static_validate_for_tools", ROOT / "tests" / "static_validate.py")
+    assert spec and spec.loader
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    assert validator.tools_calling_tools(MODULE_PATH) == []
+    offender = temp / "server" / "server.py"
+    offender.parent.mkdir()
+    offender.write_text(
+        "@mcp.tool()\n"
+        "def a():\n    return 1\n\n"
+        "@mcp.tool()\n"
+        "async def b():\n    return a()\n\n"
+        "def helper():\n    return 2\n\n"
+        "@mcp.tool()\n"
+        "def c():\n    return helper()\n",
+        encoding="utf-8",
+    )
+    assert validator.tools_calling_tools(offender) == ["server/b -> a"]
 
 
 def main() -> None:
@@ -461,7 +480,7 @@ def main() -> None:
         check_sysinternals_tools(m, temp)
         check_runners(m, temp)
         check_inventory_tools(m, temp)
-    check_no_tool_calls_another_tool(m)
+        check_tool_call_guard(temp)
     print("local-forensic tool tests passed.")
 
 
