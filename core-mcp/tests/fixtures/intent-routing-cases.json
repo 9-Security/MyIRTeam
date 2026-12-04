@@ -72,6 +72,13 @@
       "expected_clarification": false
     },
     {
+      "id": "generic_en_virus_at_end",
+      "user_request": "I think I have a virus",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
       "id": "generic_zh_strange",
       "user_request": "幫我看電腦是不是怪怪的",
       "expected_route_id": "generic-endpoint-anomaly",
@@ -209,6 +216,26 @@
     {
       "id": "not_generic_virustotal",
       "user_request": "Look up this hash on VirusTotal",
+      "expected_route_id": "fallback",
+      "expected_workflow_id": null,
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    },
+    {
+      "id": "not_generic_via_virustotal",
+      "user_request": "Check this hash via VirusTotal",
+      "expected_route_id": "fallback",
+      "expected_workflow_id": null,
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    },
+    {
+      "id": "not_generic_virus_online",
+      "user_request": "Search virus online databases for this report",
       "expected_route_id": "fallback",
       "expected_workflow_id": null,
       "expected_clarification": true,
