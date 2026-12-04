@@ -15,11 +15,11 @@ Policy (safe defaults):
   machine-usable. Values echoed back in ``skipped`` are defanged again.
 - Output carries a TLP 2.0 marking (default ``amber+strict``). Marking
   definitions are referenced by their well-known STIX IDs and not embedded.
-- Indicator STIX IDs are UUIDv5 values derived from the indicator type and
-  normalized value, so re-exporting the same indicator yields the same ID and
-  platforms such as OpenCTI merge it instead of duplicating it. ``created`` and
-  ``modified`` are the export time. Each export's Report object (``case_id``)
-  gets its own ID, because its contents can differ between exports.
+- Every export creates new STIX objects. IDs are UUIDv5 values derived from
+  the export time and the exported content, so the same call is reproducible,
+  but a later export never reuses an ID with a different ``created`` time,
+  which STIX 2.1 versioning forbids. Platforms that import the same indicator
+  twice should deduplicate it by its pattern.
 
 Standard library only, so it runs where the MCP SDK is not installed.
 """
@@ -65,7 +65,7 @@ STATE_INDICATOR_TYPES = {
     "UNCONFIRMED": ["anomalous-activity"],
 }
 
-# Fixed namespace for deterministic MyIRTeam STIX identifiers.
+# Fixed namespace for MyIRTeam STIX identifiers (UUIDv5).
 ID_NAMESPACE = uuid.UUID("6f1b1c55-6d0e-5a7e-9c4e-0b5e7f3a2d11")
 
 INDICATOR_TYPES = (
@@ -80,8 +80,9 @@ REGISTRY_HIVES = {
     "HKCR": "HKEY_CLASSES_ROOT",
     "HKCC": "HKEY_CURRENT_CONFIG",
 }
-RESERVED_DOMAIN_SUFFIXES = (
-    ".invalid", ".example", ".test", ".localhost", ".local",
+# Reserved (RFC 2606, RFC 6761) and internal names: the name itself or any subdomain.
+RESERVED_DOMAINS = (
+    "invalid", "example", "test", "localhost", "local",
     "example.com", "example.net", "example.org",
 )
 URL_SCHEMES = ("http", "https", "ftp")
@@ -154,6 +155,16 @@ def defang(value: str) -> str:
     return text.replace(".", "[.]").replace("@", "[@]")
 
 
+def is_reserved_domain(domain: str) -> bool:
+    return any(domain == reserved or domain.endswith("." + reserved) for reserved in RESERVED_DOMAINS)
+
+
+def internal_address_warning(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> list[str]:
+    if address.is_global:
+        return []
+    return ["internal, reserved, or documentation address: sharing it may expose internal topology"]
+
+
 def normalize_domain(value: str) -> str:
     domain = value.lower().rstrip(".")
     try:
@@ -188,13 +199,12 @@ def normalize_value(indicator_type: str, raw: str) -> tuple[str, list[str]]:
         if (address.version == 4) != (indicator_type == "ipv4"):
             raise IndicatorError(f"value is an IPv{address.version} address, not {indicator_type}")
         normalized = str(network) if network else str(address)
-        if not address.is_global:
-            warnings.append("internal, reserved, or documentation address: sharing it may expose internal topology")
+        warnings.extend(internal_address_warning(address))
         return normalized, warnings
 
     if indicator_type == "domain":
         normalized = normalize_domain(value)
-        if normalized.endswith(RESERVED_DOMAIN_SUFFIXES):
+        if is_reserved_domain(normalized):
             warnings.append("reserved or internal domain: not a public indicator")
         return normalized, warnings
 
@@ -204,10 +214,12 @@ def normalize_value(indicator_type: str, raw: str) -> tuple[str, list[str]]:
             raise IndicatorError(f"a URL needs a scheme ({', '.join(URL_SCHEMES)}) and a host")
         host = parts.hostname
         try:
-            ipaddress.ip_address(host)
+            host_address = ipaddress.ip_address(host)
         except ValueError:
-            if normalize_domain(host).endswith(RESERVED_DOMAIN_SUFFIXES):
+            if is_reserved_domain(normalize_domain(host)):
                 warnings.append("reserved or internal domain in URL: not a public indicator")
+        else:
+            warnings.extend(f"{warning} (URL host)" for warning in internal_address_warning(host_address))
         try:
             parts.port  # noqa: B018 - raises ValueError for an invalid port
         except ValueError as exc:
@@ -227,7 +239,7 @@ def normalize_value(indicator_type: str, raw: str) -> tuple[str, list[str]]:
         if not separator or not EMAIL_LOCAL_PART.match(local):
             raise IndicatorError("not a valid email address")
         normalized_domain = normalize_domain(domain)
-        if normalized_domain.endswith(RESERVED_DOMAIN_SUFFIXES):
+        if is_reserved_domain(normalized_domain):
             warnings.append("reserved or internal email domain: not a public indicator")
         return f"{local}@{normalized_domain}", warnings
 
@@ -392,10 +404,16 @@ def select_indicators(
             existing[field] += [entry for entry in indicator[field] if entry not in existing[field]]
         if indicator["description"] and indicator["description"] not in existing["description"]:
             existing["description"] = "\n".join(part for part in (existing["description"], indicator["description"]) if part)
-        seen = [value for value in (existing["first_seen"], indicator["first_seen"]) if value]
-        existing["first_seen"] = min(seen) if seen else ""
-        seen = [value for value in (existing["last_seen"], indicator["last_seen"]) if value]
-        existing["last_seen"] = max(seen) if seen else ""
+        # The merged sighting window spans every timestamp of both sightings, so
+        # last_seen can never fall before first_seen.
+        times = [
+            value
+            for value in (existing["first_seen"], existing["last_seen"], indicator["first_seen"], indicator["last_seen"])
+            if value
+        ]
+        had_last_seen = bool(existing["last_seen"] or indicator["last_seen"])
+        existing["first_seen"] = min(times) if times else ""
+        existing["last_seen"] = max(times) if times and had_last_seen else ""
         warnings.append(f"indicator {index} duplicates indicator {first_index[key]}; merged")
     skipped.sort(key=lambda entry: entry["index"])
     return list(accepted.values()), skipped, warnings
@@ -415,7 +433,7 @@ def canonical_key(indicator_type: str, value: str) -> str:
     return value.lower()
 
 
-def deterministic_id(object_type: str, *parts: str) -> str:
+def stix_id(object_type: str, *parts: str) -> str:
     return f"{object_type}--{uuid.uuid5(ID_NAMESPACE, '|'.join((object_type, *parts)))}"
 
 
@@ -430,7 +448,9 @@ def stix_bundle(
         stix_object: dict[str, Any] = {
             "type": "indicator",
             "spec_version": "2.1",
-            "id": deterministic_id("indicator", indicator["type"], canonical_key(indicator["type"], indicator["value"])),
+            # Exported value (not the case-folded key) and export time: one ID never
+            # carries two patterns or two creation times.
+            "id": stix_id("indicator", generated_at, indicator["type"], indicator["value"]),
             "created": generated_at,
             "modified": generated_at,
             "name": f"{indicator['type']}: {indicator['value']}"[:250],
@@ -464,7 +484,7 @@ def stix_bundle(
                 "spec_version": "2.1",
                 # Each export is its own report snapshot: a fixed ID with a new
                 # `created` and different object_refs would break STIX versioning.
-                "id": deterministic_id("report", case_id, generated_at),
+                "id": stix_id("report", generated_at, case_id),
                 "created": generated_at,
                 "modified": generated_at,
                 "name": f"MyIRTeam indicators for case {case_id}"[:250],
@@ -476,7 +496,7 @@ def stix_bundle(
                 "x_myirteam_case_id": case_id,
             }
         )
-    bundle_id = deterministic_id("bundle", case_id, generated_at, *(stix_object["id"] for stix_object in objects))
+    bundle_id = stix_id("bundle", case_id, generated_at, *(stix_object["id"] for stix_object in objects))
     return {"type": "bundle", "id": bundle_id, "objects": objects}
 
 

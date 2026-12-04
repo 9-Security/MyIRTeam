@@ -76,27 +76,34 @@ def test_policy_and_normalization() -> None:
     assert email["indicator_types"] == ["anomalous-activity"] and email["confidence"] == 30
 
 
-def test_deterministic_ids_and_report() -> None:
+def test_ids_and_report() -> None:
     first = json.loads(ioc_export.export_iocs(sample_iocs()[:2], now=NOW, case_id="DEMO-2026-001")["content"])
-    later = datetime(2026, 4, 1, tzinfo=timezone.utc)
-    second = json.loads(ioc_export.export_iocs(sample_iocs()[:1], now=later)["content"])
-    assert first["objects"][0]["id"] == second["objects"][0]["id"], "same indicator, same STIX ID"
+    repeat = json.loads(ioc_export.export_iocs(sample_iocs()[:2], now=NOW, case_id="DEMO-2026-001")["content"])
+    assert first == repeat, "the same call at the same time is reproducible"
     report = first["objects"][-1]
     assert report["type"] == "report" and report["x_myirteam_case_id"] == "DEMO-2026-001"
     assert report["object_refs"] == [obj["id"] for obj in first["objects"][:-1]]
-    # Re-exporting a case yields a new report snapshot, not a conflicting version.
+    # A later export creates new objects: no ID is reused with another `created` time.
+    later = datetime(2026, 4, 1, tzinfo=timezone.utc)
     again = json.loads(ioc_export.export_iocs(sample_iocs()[:2], now=later, case_id="DEMO-2026-001")["content"])
-    assert again["objects"][-1]["id"] != report["id"]
-    assert again["objects"][0]["id"] == first["objects"][0]["id"]
-    # URL paths are case-sensitive; hashes and domains are not.
-    upper = ioc_export.export_iocs([{"type": "url", "value": "http://a.example/X", "assessment": "LIKELY",
-                                     "evidence_ids": ["e"]}], now=NOW)
-    lower = ioc_export.export_iocs([{"type": "url", "value": "HTTP://A.EXAMPLE/x", "assessment": "LIKELY",
-                                     "evidence_ids": ["e"]}], now=NOW)
-    upper_object = json.loads(upper["content"])["objects"][0]
-    lower_object = json.loads(lower["content"])["objects"][0]
-    assert upper_object["id"] != lower_object["id"]
-    assert lower_object["pattern"] == "[url:value = 'http://a.example/x']"
+    assert not {obj["id"] for obj in again["objects"]} & {obj["id"] for obj in first["objects"]}
+    # One ID never carries two patterns: case variants of a Windows file name are
+    # merged into one indicator, and its ID follows the exported value.
+    names = ioc_export.export_iocs([
+        {"type": "file_name", "value": "UpdSvc.exe", "assessment": "LIKELY", "evidence_ids": ["e1"]},
+        {"type": "file_name", "value": "updsvc.EXE", "assessment": "LIKELY", "evidence_ids": ["e2"]},
+    ], now=NOW)
+    name_object = json.loads(names["content"])["objects"][0]
+    assert names["exported_count"] == 1 and name_object["pattern"] == "[file:name = 'UpdSvc.exe']"
+    assert name_object["id"] == ioc_export.stix_id("indicator", name_object["created"], "file_name", "UpdSvc.exe")
+    # URL paths are case-sensitive; the scheme and host are not.
+    urls = ioc_export.export_iocs([
+        {"type": "url", "value": "http://a.example/X", "assessment": "LIKELY", "evidence_ids": ["e"]},
+        {"type": "url", "value": "HTTP://A.EXAMPLE/x", "assessment": "LIKELY", "evidence_ids": ["e"]},
+        {"type": "url", "value": "http://A.example/x", "assessment": "LIKELY", "evidence_ids": ["e"]},
+    ], now=NOW)
+    url_patterns = [obj["pattern"] for obj in json.loads(urls["content"])["objects"]]
+    assert url_patterns == ["[url:value = 'http://a.example/X']", "[url:value = 'http://a.example/x']"]
 
 
 def test_validation_and_duplicates() -> None:
@@ -155,6 +162,27 @@ def test_validation_and_duplicates() -> None:
         {"type": "email", "value": "Billing@x.EXAMPLE", "assessment": "CONFIRMED", "evidence_ids": ["e3"]},
     ], now=NOW)
     assert senders["status"] == "SUCCESS" and senders["exported_count"] == 2, senders
+
+    # Reserved names match whole labels only; private URL hosts warn like bare IPs.
+    public = single(type="domain", value="myexample.com")
+    assert public["warnings"] == [], public["warnings"]
+    reserved = single(type="domain", value="cdn.example.com")
+    assert any("reserved" in warning for warning in reserved["warnings"])
+    private_url = single(type="url", value="http://192.168.1.10/a")
+    assert any("internal" in warning and "URL host" in warning for warning in private_url["warnings"])
+    v6_url = single(type="url", value="http://[fe80::1]/a")
+    assert any("internal" in warning for warning in v6_url["warnings"])
+    assert single(type="url", value="http://8.8.8.8/a")["warnings"] == []
+
+    # A merged sighting window never inverts.
+    window = ioc_export.export_iocs([
+        {"type": "domain", "value": "w.example", "assessment": "LIKELY", "evidence_ids": ["e1"],
+         "first_seen": "2026-02-10T00:00:00Z"},
+        {"type": "domain", "value": "w.example", "assessment": "LIKELY", "evidence_ids": ["e2"],
+         "last_seen": "2026-02-01T00:00:00Z"},
+    ], "csv", now=NOW)
+    row = list(csv.DictReader(io.StringIO(window["content"])))[0]
+    assert row["first_seen"] == "2026-02-01T00:00:00.000Z" and row["last_seen"] == "2026-02-10T00:00:00.000Z", row
 
     merged = ioc_export.export_iocs([
         {"type": "domain", "value": "a.example", "assessment": "LIKELY", "evidence_ids": ["e1"],
@@ -226,7 +254,7 @@ def test_core_tool_wrapper() -> None:
 
 def main() -> None:
     test_policy_and_normalization()
-    test_deterministic_ids_and_report()
+    test_ids_and_report()
     test_validation_and_duplicates()
     test_csv_export()
     test_core_tool_wrapper()
