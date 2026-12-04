@@ -16,8 +16,9 @@ and the MCP configuration starting point is
 the entry point for agents that support that format; [`.agents/`](.agents/) is only
 an optional AGY adapter, not a core dependency.
 
-> Language of the other documents: `BOOTSTRAP.md`, `CLAUDE.md`, `SECURITY.md`, and
-> `ir-collect-mcp/README.md` are in English. `AGENTS.md`, `AI_AGENT_GUIDE.md`,
+> Language of the other documents: `BOOTSTRAP.md`, `CLAUDE.md`, `SECURITY.md`,
+> `ir-collect-mcp/README.md`, and `AI_AGENT_GUIDE.md` are in English
+> (`AI_AGENT_GUIDE.md` also has a Traditional Chinese translation). `AGENTS.md`,
 > `PORTABLE.md`, `DEPLOYMENT_CHECKLIST.md`, the `usb-collect/` manuals,
 > `ir-collect-mcp/DESIGN.md`, and the `mcp-server/` and `artifact-forensic-mcp/`
 > READMEs are currently in Traditional Chinese.

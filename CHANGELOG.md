@@ -54,7 +54,8 @@ development versions on the same branch and were never released.
   for the standalone test scripts, a coverage floor, CI on Windows and Ubuntu
   (including a job without the MCP SDK), and Dependabot.
 - Documentation: English README with Traditional Chinese and Japanese
-  versions, core principles, a lab deployment checklist, and community files
+  versions, an English `AI_AGENT_GUIDE.md` (now authoritative; the Traditional
+  Chinese original became `AI_AGENT_GUIDE.zh-TW.md`, kept in step by a test), core principles, a lab deployment checklist, and community files
   (contributing guide, code of conduct, issue and pull request templates,
   this changelog).
 

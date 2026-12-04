@@ -82,7 +82,7 @@ fails. Run Python with `-B` so no `__pycache__` is written into the tree.
 | You change | Also update |
 |---|---|
 | A tool (add, rename, arguments) | `agent-manifest.json` tool lists and annotations, the server `instructions` if needed, workflows that use it, tests, and the tool list in the READMEs |
-| A workflow | `workflows/<id>.json` (validated against `schemas/workflow-v1.schema.json`), `AI_AGENT_GUIDE.md`, and the AGY adapter under `.agents/` |
+| A workflow | `workflows/<id>.json` (validated against `schemas/workflow-v1.schema.json`), `AI_AGENT_GUIDE.md` and its translation `AI_AGENT_GUIDE.zh-TW.md` (`tests/test_translations.py` checks they agree), and the AGY adapter under `.agents/` |
 | The Evidence Envelope | `schemas/evidence-envelope-v1.schema.json` and `tests/test_contract_schemas.py`; keep existing fields compatible |
 | The report template | `templates/report-template.md` (bump its version marker for breaking changes) and `examples/demo-case/example-report.md` |
 | The ledger package | upstream first (`packages/mcp-evidence-ledger`), then `python -B packages/vendor_lock.py update mcp-evidence-ledger` |

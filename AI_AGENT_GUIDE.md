@@ -1,83 +1,176 @@
-# MyIRTeam 通用 AI Agent 操作指南
+# MyIRTeam Agent-Neutral AI Agent Operating Guide
 
-MyIRTeam 的核心不是 AGY、Claude、Codex、Cursor 或任何特定代理框架，而是四個以 stdio 提供的 MCP server，加上一套證據判讀契約。任何能連接 MCP 的 AI agent 都可以使用本專案；`.agents/` 只是既有的 AGY adapter。
+English | [繁體中文](AI_AGENT_GUIDE.zh-TW.md)
 
-所有 runtime 共用的最小啟動規則見 [`BOOTSTRAP.md`](BOOTSTRAP.md)，機器可讀的 server、工具及工作流清單見 [`agent-manifest.json`](agent-manifest.json)，通用設定起點見 [`mcp-config.example.json`](mcp-config.example.json)。
+> This English version is authoritative. When you change the contract, update
+> both versions (`tests/test_translations.py` checks that their sections, code
+> spans, and links agree).
 
-`mcp-config.example.json` 使用常見的 `mcpServers` 外層格式。若某個 agent runtime 使用不同設定 schema,請保留範例中的 server 名稱、`command`、`args` 與 `env` 語意，再映射到該 runtime；這不改變 MCP 工具契約。
+MyIRTeam is not built around AGY, Claude, Codex, Cursor, or any other agent
+framework. Its core is four MCP servers served over stdio plus an evidence
+interpretation contract. Any AI agent that can connect to MCP can use the
+project; `.agents/` is only the existing AGY adapter.
 
-建議先執行 `python portable_setup.py`，使用依目前專案路徑產生的 client-specific
-JSON／TOML 設定。所有 server 經 `portable_mcp.py` 啟動；內建工具與相對
-allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號改變後重新產生設定即可，
-詳見 [`PORTABLE.md`](PORTABLE.md)。
+The minimal startup rules shared by every runtime are in
+[`BOOTSTRAP.md`](BOOTSTRAP.md); the machine-readable list of servers, tools, and
+workflows is [`agent-manifest.json`](agent-manifest.json); the generic
+configuration starting point is [`mcp-config.example.json`](mcp-config.example.json).
 
-## 1. 相容條件
+`mcp-config.example.json` uses the common `mcpServers` wrapper format. If an
+agent runtime uses a different configuration schema, keep the server names and
+the meaning of `command`, `args`, and `env` from the example and map them to that
+runtime; this does not change the MCP tool contract.
 
-完整使用本專案的 agent runtime 必須能：
+Run `python portable_setup.py` first and use the client-specific JSON/TOML
+configuration it generates for the current project path. Every server starts
+through `portable_mcp.py`; bundled tools and relative allowlist paths resolve
+against the project root. After moving the project or when a USB drive letter
+changes, regenerate the configuration; see [`PORTABLE.md`](PORTABLE.md).
 
-1. 啟動 stdio MCP server。
-2. 將 MCP 工具回應原樣交給目前的主 AI agent。
-3. 在同一調查上下文中保留證據、時間與工具錯誤。
-4. 讓 AI agent 自行做風險分類、因果關聯與報告，不把這些工作下放給 MCP。
+## 1. Compatibility requirements
 
-沒有 MCP 能力的純聊天模型不能直接蒐證；它需要 MCP bridge 才能執行完整流程。不得改用 Shell、PowerShell、Python 或工具 CLI 繞過 MCP 證據邊界。
+To use the project fully, an agent runtime must be able to:
 
-## 2. 核心元件
+1. Start stdio MCP servers.
+2. Pass MCP tool responses unchanged to the current main AI agent.
+3. Keep evidence, times, and tool errors in the same investigation context.
+4. Let the AI agent do risk classification, causal correlation, and reporting
+   itself, without delegating that work to MCP.
+
+A chat-only model without MCP cannot collect evidence directly; it needs an MCP
+bridge to run the full workflow. Do not bypass the MCP evidence boundary with
+Shell, PowerShell, Python, or a tool's CLI.
+
+## 2. Core components
 
 ### `myirteam-core`
 
-- 目標：讓任何 agent 發現專案能力、schema 與工作流。
-- 入口：`core-mcp/server.py`。
-- 性質：跨平台、唯讀,不碰 live 主機或 evidence path。
-- 能力：`get_project_capabilities`、`get_bootstrap_instructions`、`resolve_investigation_intent`、`get_workflow`、`get_evidence_schema`、`get_report_template`（[調查報告範本](templates/report-template.md)：摘要與處置、案件欄位、帶評估狀態的發現、時間軸、反證、ATT&CK、去武裝化 IoC、覆蓋與限制、L1→L2 升級判斷、建議行動、保管鏈錨點）、`export_iocs`（把報告中已評估的 IoC 轉成 STIX 2.1 或 CSV；預設只匯出 `CONFIRMED`／`LIKELY`，每筆須附 evidence ID，TLP 預設 `AMBER+STRICT`，內容回傳於對話，不寫檔）。
-- MCP initialization `instructions` 也會傳送最小入口與禁止繞過規則；client 是否自動採用仍取決於 runtime。
-- 若 runtime 不會自動載入 workspace 指令，先匯入 `BOOTSTRAP.md`，或在 MCP 可用後先呼叫 `get_bootstrap_instructions`。
-- 每個新調查對話先呼叫 `resolve_investigation_intent`；resolver 已取得必要輸入時，依其 workflow ID 呼叫 `get_workflow` 並直接執行。需要完整能力清單時再呼叫 `get_project_capabilities`。
+- Purpose: let any agent discover the project's capabilities, schemas, and
+  workflows.
+- Entry point: `core-mcp/server.py`.
+- Nature: cross-platform and read-only; it never touches a live host or an
+  evidence path.
+- Capabilities: `get_project_capabilities`, `get_bootstrap_instructions`,
+  `resolve_investigation_intent`, `get_workflow`, `get_evidence_schema`,
+  `get_report_template` (the [investigation report template](templates/report-template.md):
+  summary and disposition, case fields, findings with assessment states,
+  timeline, counter-evidence, ATT&CK, defanged IoCs, coverage and limitations,
+  the L1-to-L2 escalation decision, recommended actions, and chain-of-custody
+  anchors), and `export_iocs` (converts the report's assessed IoCs into STIX 2.1
+  or CSV; by default only `CONFIRMED`/`LIKELY` are exported, each must cite
+  evidence IDs, the default TLP is `AMBER+STRICT`, and the content is returned in
+  the chat rather than written to a file).
+- MCP initialization `instructions` also carry the minimal entry point and the
+  no-bypass rule; whether a client applies them automatically depends on the
+  runtime.
+- If the runtime does not load workspace instructions automatically, import
+  `BOOTSTRAP.md` first, or call `get_bootstrap_instructions` once MCP is
+  available.
+- Every new investigation chat calls `resolve_investigation_intent` first. When
+  the resolver has the required inputs, call `get_workflow` with its workflow ID
+  and execute it directly. Call `get_project_capabilities` only when the full
+  capability list is needed.
 
 ### `local-forensic`
 
-- 目標：目前執行 MCP server 的 Windows live 主機。
-- 入口：`mcp-server/autoruns_mcp.py`（實作模組與固定 PowerShell 腳本在 `mcp-server/local_forensic/`）。
-- 性質：受限、唯讀、具輸出上限的現場 triage。
-- 能力：Autoruns、簽章、程序、程序樹、網路、DLL、Handle、Event Log、Service、Scheduled Task、WMI、Defender、帳號、網路背景、檔案 Metadata 與外部工具 inventory。
-- 回應：預設 `evidence_v1` 共用 Evidence Envelope；舊 client 須由 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 後才能明確傳入 `response_format="legacy"`（預設關閉）。
+- Target: the Windows live host that runs the MCP server.
+- Entry point: `mcp-server/autoruns_mcp.py` (implementation modules and fixed
+  PowerShell scripts are in `mcp-server/local_forensic/`).
+- Nature: constrained, read-only, output-bounded live triage.
+- Capabilities: Autoruns, signatures, processes, process tree, network, DLLs,
+  handles, Event Log, services, scheduled tasks, WMI, Defender, accounts, network
+  context, file metadata, and the external tool inventory.
+- Responses: the shared Evidence Envelope `evidence_v1` by default. Old clients
+  can pass `response_format="legacy"` explicitly only after the operator sets
+  `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` (off by default).
 
 ### `ir-collect`
 
-- 目標：已採集的 artifact 資料夾、triage ZIP 或既有 IR_Collect JSON 報告。
-- 入口：`ir-collect-mcp/server.py`（實作模組在 `ir-collect-mcp/ir_collect/`）。
-- 性質：離線分析；輸入路徑必須位於 `IRCOLLECT_EVIDENCE_ROOTS`，每次 engine-backed 操作前重驗已設定的 IR_Collect SHA-256 pin。
-- 能力：facts、ATT&CK Guided Hunt 線索、跨主機關聯及多跳調查圖；ZIP 會先做 bounded 安全串流解壓並記錄來源前後 SHA-256，缺少 source/entity count map 時明確標為 `coverage_reporting=UNAVAILABLE`，不代表 artifact 不存在。
-- 回應：預設 `evidence_v1` 共用 Evidence Envelope並保留 IR_Collect provenance；舊 client 須由 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 後才能明確傳入 `response_format="legacy"`（預設關閉）。
-- `collect_triage_package` 是唯一非唯讀工具，具有部署、呼叫與 MCP elicitation 人員核准三道閘門（見 §5），且不得進入任何預設自動工作流。
+- Target: collected artifact folders, triage ZIPs, or existing IR_Collect JSON
+  reports.
+- Entry point: `ir-collect-mcp/server.py` (implementation modules are in
+  `ir-collect-mcp/ir_collect/`).
+- Nature: offline analysis. Input paths must be under
+  `IRCOLLECT_EVIDENCE_ROOTS`, and the configured IR_Collect SHA-256 pin is
+  re-verified before every engine-backed operation.
+- Capabilities: facts, ATT&CK Guided Hunt leads, cross-host correlation, and
+  multi-hop investigation graphs. ZIPs are first extracted with bounded, safe
+  streaming, recording the source SHA-256 before and after. When the source or
+  entity count maps are missing, the response is explicitly marked
+  `coverage_reporting=UNAVAILABLE`, which does not mean the artifact is absent.
+- Responses: the shared Evidence Envelope `evidence_v1` by default, keeping
+  IR_Collect provenance. Old clients can pass `response_format="legacy"`
+  explicitly only after the operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`
+  (off by default).
+- `collect_triage_package` is the only tool that is not read-only. It passes
+  three gates (deployment, call, and human approval through MCP elicitation; see
+  §5) and must never enter any default automatic workflow.
 
 ### `artifact-forensic`
 
-- 目標：位於 `ARTIFACT_EVIDENCE_ROOTS` 下的離線 `.evtx`、可執行檔或其他明確檔案。
-- 入口：`artifact-forensic-mcp/server.py`（實作模組在 `artifact-forensic-mcp/artifact_forensic/`）。
-- 性質：唯讀的 Windows Hayabusa／capa／YARA capability pack；不執行樣本、不提供 live-analysis 或規則更新。
-- 能力：`get_artifact_forensic_info` 驗證版本與 SHA-256；`inventory_evidence_path` 建立 bounded metadata／hash manifest；`inventory_archive_members` 不解壓內容地盤點 ZIP member、候選 artifact 類型與明確 coverage；`verify_sha256_manifest` 驗證 USB sidecar／sha256sum；`inspect_binary_file` 與 `inspect_archive_member_binary` 回傳格式、雜湊、entropy、PE sections／overlay 與 bounded strings；`parse_windows_artifact_with_eztools` 解析 standalone EVTX、Prefetch、Amcache、Registry、MFT／USN；`parse_archive_member_with_eztools` 對單一安全 ZIP member 的內部暫存副本執行相同解析，Registry 可額外指定同目錄 hive `.LOG1/.LOG2`；Hayabusa、capa 與 YARA 均有 standalone 與 ZIP-member 定向補證工具。
-- YARA backend：`auto` 優先選已 pin SHA-256 的 bundled YARA-X 1.19.0 `yr.exe`；若部署者另行設定並 pin 傳統 YARA，才作為 fallback。未驗證執行檔一律拒絕。
-- 回應：預設 `evidence_v1` 共用 Evidence Envelope；舊 client 須由 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 後才能明確傳入 `response_format="legacy"`（預設關閉）。所有工具命中都是待關聯線索，不是 MCP verdict。
+- Target: offline `.evtx`, executables, or other explicit files under
+  `ARTIFACT_EVIDENCE_ROOTS`.
+- Entry point: `artifact-forensic-mcp/server.py` (implementation modules are in
+  `artifact-forensic-mcp/artifact_forensic/`).
+- Nature: a read-only Windows Hayabusa/capa/YARA capability pack. It never
+  executes samples and offers no live analysis or rule updates.
+- Capabilities: `get_artifact_forensic_info` verifies versions and SHA-256;
+  `inventory_evidence_path` builds a bounded metadata/hash manifest;
+  `inventory_archive_members` inventories ZIP members, candidate artifact types,
+  and explicit coverage without extracting content; `verify_sha256_manifest`
+  verifies a USB sidecar/sha256sum; `inspect_binary_file` and
+  `inspect_archive_member_binary` return format, hashes, entropy, PE
+  sections/overlay, and bounded strings; `parse_windows_artifact_with_eztools`
+  parses standalone EVTX, Prefetch, Amcache, Registry, and MFT/USN;
+  `parse_archive_member_with_eztools` runs the same parsing on an internal
+  temporary copy of a single safe ZIP member, and for Registry can also take the
+  hive's `.LOG1/.LOG2` from the same directory. Hayabusa, capa, and YARA each have
+  standalone and ZIP-member tools for targeted corroboration.
+- YARA backend: `auto` prefers the bundled, SHA-256-pinned YARA-X 1.19.0
+  `yr.exe`; classic YARA is a fallback only if the deployment configures and pins
+  it separately. Unverified executables are always refused.
+- Responses: the shared Evidence Envelope `evidence_v1` by default. Old clients
+  can pass `response_format="legacy"` explicitly only after the operator sets
+  `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` (off by default). Every tool hit is a lead
+  to correlate, not an MCP verdict.
 
-## 3. Agent-neutral 證據契約
+## 3. Agent-neutral evidence contract
 
-不同 agent runtime 必須遵守相同規則：
+Every agent runtime must follow the same rules:
 
-- `local-forensic`、`ir-collect` 與 `artifact-forensic` 預設回傳 `evidence_v1`；工作流仍應明確傳入此值，只有相容舊整合且 operator 已啟用開關時才明確要求 `legacy`。
-- 蒐證與離線分析只使用目前對話／執行上下文中的 `local-forensic`、`ir-collect` 或 `artifact-forensic` MCP 回應。
-- MCP 回傳 facts、原始工具語意及受限輸出；AI agent 負責風險、因果、反證與結論。
-- 每項判讀區分 `CONFIRMED`、`LIKELY`、`UNCONFIRMED`、`CONTRADICTED`、`NOT_OBSERVED`。
-- 單一 Event ID、Hash、未簽章、異常路徑、ADS、Defender Detection、執行中程序或外部連線都不能單獨證明惡意。
-- 不同時間取得的程序、網路與檔案狀態不得假裝成同一快照。
-- 工具失敗、Access Denied、Channel 缺失或輸出截斷都是證據限制，不等於活動未發生。
-- Guided Hunt matches 是可解釋的調查線索，不是 verdict。
-- 不執行、刪除、隔離、上傳或修改可疑檔案與持久化設定。
-- 調查中不得修改專案原始碼、adapter、workflow、MCP 設定、server 或工具檔，也不得建立臨時分析、repair 或 scratch script。
-- 工具缺失或失敗時停止或降級受影響流程並回報；不得自行修復後接續同一證據鏈。維護完成後重新載入 MCP，開始新的調查。
-- 對話報告只在目前聊天回傳；未經使用者明確要求，不建立 Markdown、JSON、HTML 或其他報告檔。HTML 另需明確 opt-in。
+- `local-forensic`, `ir-collect`, and `artifact-forensic` return `evidence_v1` by
+  default. Workflows should still pass that value explicitly, and request
+  `legacy` only for a compatible old integration after the operator has enabled
+  the switch.
+- Evidence collection and offline analysis use only `local-forensic`,
+  `ir-collect`, or `artifact-forensic` MCP responses from the current
+  conversation or execution context.
+- MCP returns facts, the original tool semantics, and bounded output; the AI
+  agent owns risk, causality, counter-evidence, and conclusions.
+- Each assessment distinguishes `CONFIRMED`, `LIKELY`, `UNCONFIRMED`,
+  `CONTRADICTED`, and `NOT_OBSERVED`.
+- A single Event ID, hash, missing signature, unusual path, ADS, Defender
+  detection, running process, or outbound connection cannot prove malice on its
+  own.
+- Process, network, and file states captured at different times must not be
+  presented as one snapshot.
+- A tool failure, Access Denied, a missing channel, or truncated output is an
+  evidence limitation; it does not mean the activity did not happen.
+- Guided Hunt matches are explainable investigation leads, not verdicts.
+- Do not execute, delete, quarantine, upload, or modify suspicious files or
+  persistence settings.
+- During an investigation, do not modify project source, adapters, workflows,
+  MCP configuration, servers, or tool files, and do not create temporary
+  analysis, repair, or scratch scripts.
+- When a tool is missing or fails, stop or degrade the affected flow and report
+  it; do not repair it yourself and continue the same evidence chain. After
+  maintenance, reload MCP and start a new investigation.
+- The dialog report is returned only in the current chat. Do not create
+  Markdown, JSON, HTML, or other report files unless the user explicitly asks.
+  HTML also requires explicit opt-in.
 
-角色名稱只是同一主 AI agent 的推理階段，不要求 runtime 支援角色或 subagent：
+Role names are reasoning stages of the same main AI agent; the runtime does not
+need to support roles or subagents:
 
 ```text
 preflight
@@ -89,134 +182,229 @@ preflight
   -> report
 ```
 
-## 4. 通用工作流
+## 4. Shared workflows
 
-斜線命令是 AGY adapter 的便捷別名。其他 agent 直接以工作流 ID 或自然語言選擇相同流程即可。
+Slash commands are convenience aliases of the AGY adapter. Other agents select
+the same flows directly by workflow ID or in natural language.
 
-自然語言入口必須先交給 `myirteam-core/resolve_investigation_intent`。其中 generic endpoint anomaly 會固定導向目前 `local-forensic` 主機的 `infection-investigation`，不要求證據上傳；這不會授權 `collect_triage_package`。若 resolver 回傳 missing inputs，才針對缺少欄位詢問使用者。
+A natural-language request must first go to
+`myirteam-core/resolve_investigation_intent`. A generic endpoint-anomaly request
+always routes to `infection-investigation` on the current `local-forensic` host
+and asks for no evidence upload; this does not authorize
+`collect_triage_package`. Ask the user only for the fields the resolver reports
+as missing inputs.
 
 ### `infection-investigation`
 
-適用：詢問 live Windows 主機是否中毒、是否有可疑持久化。
+Use for: whether a live Windows host is infected or has suspicious persistence.
 
-1. `get_forensic_context` 建立主機、權限、時區及工具基準。
-2. `collect_autoruns(category="*", view="summary")` 建立持久化基準摘要（計數、事實屬性 flags、最多 200 筆 flagged rows、`autoruns_snapshot_id`）。摘要回報 `summary_available=false`（無表頭）時改用 `view="full"`，full 截斷時按官方 Category selector 分段重取。摘要回報 `rows_truncated=true` 時，snapshot 只含前 `row_limit` 列，須按官方 Category selector 分段重取摘要，未全部涵蓋前基準視為不完整。`read_autoruns_snapshot` 的 `category` 為完整 Category 名稱（不分大小寫，同 `counts_by_category`），不是子字串。
-3. 以 `read_autoruns_snapshot` 對同一 snapshot 分頁，補齊截斷的 flagged rows 及判讀所需 Category 的其他列；不得為分頁重新採集。
-4. AI 只依啟動位置、方式、檔案存在性與實際欄位產生 review items，不在此階段宣告惡意。Flags 不是判定，未被 flag 的列也不代表已排除；報告需列出各 Category 逐列覆核數與總列數。
-5. 對 review items 才使用批次簽章、定向程序、必要網路與 DLL；需要時交叉查 Service、Task、WMI、Defender、帳號或網路背景。
-6. 建立 Autorun → Persistence object → File → Signature → Process → Network → DLL 因果鏈。
-7. 做反證覆核，分離單項風險、整體結論與信心水準。
-8. 先回傳對話報告；HTML 另行詢問。
+1. `get_forensic_context` establishes the host, privileges, time zone, and tool
+   baseline.
+2. `collect_autoruns(category="*", view="summary")` builds the persistence
+   baseline summary (counts, factual attribute flags, at most 200 flagged rows,
+   and `autoruns_snapshot_id`). If the summary reports `summary_available=false`
+   (no header), use `view="full"` instead; if full output is truncated, re-collect
+   by official Category selector. If the summary reports `rows_truncated=true`,
+   the snapshot holds only the first `row_limit` rows: re-collect the summary by
+   official Category selector, and treat the baseline as incomplete until every
+   category is covered. The `category` of `read_autoruns_snapshot` is a full
+   Category name (case-insensitive, as in `counts_by_category`), not a substring.
+3. Page through the same snapshot with `read_autoruns_snapshot` to fill in
+   truncated flagged rows and the other rows of the Categories the assessment
+   needs; never re-collect to page.
+4. The AI builds review items only from the autostart location, mechanism, file
+   existence, and actual fields, and declares nothing malicious at this stage.
+   Flags are not verdicts, and an unflagged row is not cleared; the report lists,
+   per Category, how many rows were reviewed out of the total.
+5. Use batch signature checks, targeted process, and necessary network and DLL
+   tools only for review items; cross-check services, tasks, WMI, Defender,
+   accounts, or network context when needed.
+6. Build the Autorun → Persistence object → File → Signature → Process → Network
+   → DLL causal chain.
+7. Review counter-evidence, and separate per-item risk, the overall conclusion,
+   and confidence.
+8. Return the dialog report first; ask separately about HTML.
 
 ### `event-investigation`
 
-適用：登入、PowerShell、服務安裝、排程、帳號異動、RDP、Defender、WMI 或 Log 清除事件。
+Use for: logon, PowerShell, service installation, scheduled task, account
+change, RDP, Defender, WMI, or log-clearing events.
 
-1. `get_forensic_context`。
-2. `collect_ir_event_bundle`；未指定時間時使用最近 24 小時，定向需求可用 `collect_event_log_events`。
-3. 依線索查 Service、Task、WMI、Defender、帳號或目前網路背景。
-4. 按 UTC 關聯 Event → Account → Process/CommandLine → Persistence/File → Network。
-5. 反證覆核並輸出時間線、Channel 狀態、限制、結論與信心。
+1. `get_forensic_context`.
+2. `collect_ir_event_bundle`; without a specified time range use the last 24
+   hours. Use `collect_event_log_events` for targeted needs.
+3. Follow the leads into services, tasks, WMI, Defender, accounts, or the current
+   network context.
+4. Correlate in UTC: Event → Account → Process/CommandLine → Persistence/File →
+   Network.
+5. Review counter-evidence and report the timeline, channel status, limitations,
+   conclusion, and confidence.
 
 ### `file-investigation`
 
-適用：使用者提供明確的單一 Windows 檔案路徑。
+Use for: an explicit single Windows file path provided by the user.
 
-1. `get_forensic_context`。
-2. `get_file_metadata`、`check_file_signatures`、`list_open_handles`。
-3. 定向查對應程序；只有程序存在時才查網路，需要改變判定時才查 DLL。
-4. 關聯 File → Metadata/Hash/ADS → Signature → Handle → Process/Parent → Network/DLL。
-5. 反證覆核並輸出合法解釋、證據缺口、風險與信心。
+1. `get_forensic_context`.
+2. `get_file_metadata`, `check_file_signatures`, `list_open_handles`.
+3. Target the related process; query the network only if the process exists, and
+   DLLs only when they would change the assessment.
+4. Correlate File → Metadata/Hash/ADS → Signature → Handle → Process/Parent →
+   Network/DLL.
+5. Review counter-evidence and report legitimate explanations, evidence gaps,
+   risk, and confidence.
 
 ### `deep-analysis`
 
-適用：已有 KAPE／triage 輸出、解壓後的 IR_Collect case、collector CSV 資料夾或 triage ZIP。
+Use for: existing KAPE/triage output, an extracted IR_Collect case, a collector
+CSV folder, or a triage ZIP.
 
-1. `get_ircollect_info` 確認 exe、版本、SHA-256、schema 與 evidence roots。引擎缺失或完整性不符時，若輸入全部是既有的 IR_Collect JSON 報告（`summary_v3`、`correlation_v1`、`graph_v1`），仍可只用 `ingest_analysis_report` 分析（不執行引擎），並把引擎狀態列為限制；資料夾、ZIP、`correlate_hosts` 與 `expand_investigation_graph` 需要已驗證的引擎，否則停止並回報阻礙。
-2. ZIP 有 `.sha256` sidecar 時，先用 `artifact-forensic/verify_sha256_manifest` 驗證並保留 MATCH／MISMATCH 狀態。
-3. 資料夾用 `analyze_artifact_folder`；ZIP 用 `analyze_triage_zip`；既有 JSON 用 `ingest_analysis_report`。
-4. ZIP 的 bounded 回應無法確認 raw artifact 覆蓋或需要定向驗證時，用 `inventory_archive_members` 取得各類 `PRESENT`／`NOT_OBSERVED`、可解析與阻擋數量，再找精確 member。結構化 artifact 用 `parse_archive_member_with_eztools`；EVTX 規則補證用 `analyze_evtx_archive_member_with_hayabusa`；程式檔依需要用 `inspect_archive_member_binary`、`analyze_archive_member_with_capa` 與 `scan_archive_member_with_yara`。不得把 ZIP member 送入 standalone 工具，也不得用 Shell 解壓替代。
-5. 兩台以上主機時用 `correlate_hosts`；有明確種子實體時用 `expand_investigation_graph`。
-6. 將 facts、Guided Hunt leads、共享實體及圖關係交給主 AI agent 做因果與反證覆核。
-7. 保留 `tool_version`、`evidence_digest`、ZIP／member digest、是否分析複本及所有降級資訊。
+1. `get_ircollect_info` confirms the exe, version, SHA-256, schema, and evidence
+   roots. If the engine is missing or fails the integrity check and every input
+   is an existing IR_Collect JSON report (`summary_v3`, `correlation_v1`,
+   `graph_v1`), analysis can continue with `ingest_analysis_report` alone (the
+   engine is not run), recording the engine status as a limitation. Folders,
+   ZIPs, `correlate_hosts`, and `expand_investigation_graph` need a verified
+   engine; otherwise stop and report the blocker.
+2. If a ZIP has a `.sha256` sidecar, verify it first with
+   `artifact-forensic/verify_sha256_manifest` and keep the MATCH/MISMATCH status.
+3. Use `analyze_artifact_folder` for folders, `analyze_triage_zip` for ZIPs, and
+   `ingest_analysis_report` for existing JSON.
+4. When the bounded ZIP response cannot confirm raw artifact coverage or targeted
+   verification is needed, use `inventory_archive_members` to get each category's
+   `PRESENT`/`NOT_OBSERVED` status and the parseable and blocked counts, then
+   find the exact member. Use `parse_archive_member_with_eztools` for structured
+   artifacts, `analyze_evtx_archive_member_with_hayabusa` for EVTX rule
+   corroboration, and `inspect_archive_member_binary`,
+   `analyze_archive_member_with_capa`, and `scan_archive_member_with_yara` for
+   executables as needed. Never send a ZIP member to a standalone tool, and never
+   extract with Shell instead.
+5. Use `correlate_hosts` for two or more hosts, and `expand_investigation_graph`
+   when there is an explicit seed entity.
+6. Hand facts, Guided Hunt leads, shared entities, and graph relationships to the
+   main AI agent for causal analysis and counter-evidence review.
+7. Keep `tool_version`, `evidence_digest`, the ZIP/member digests, whether a copy
+   was analyzed, and all degradation information.
 
-此工作流不得以 live collection 代替缺少的 artifact 路徑。
+This workflow must not use live collection to replace a missing artifact path.
 
 ### `offline-artifact-investigation`
 
-適用：一個明確、已採集且位於 allowlist 下的 standalone 或 ZIP member EVTX、Prefetch、Amcache、Registry 或 NTFS artifact。
+Use for: one explicit, already-collected standalone or ZIP-member EVTX,
+Prefetch, Amcache, Registry, or NTFS artifact under the allowlist.
 
-1. `get_artifact_forensic_info` 驗證 parser 版本與 SHA-256。
-2. Standalone artifact 用 `inventory_evidence_path` 記錄來源大小、時間與 SHA-256；ZIP member 先用 `inventory_archive_members` 確認精確且唯一的 member、來源 ZIP digest、安全狀態與 artifact coverage。
-3. Standalone 用 `parse_windows_artifact_with_eztools`；ZIP member 用 `parse_archive_member_with_eztools`，依 `artifact_type` 選用 EvtxECmd、PECmd、AmcacheParser、RECmd 或 MFTECmd。Registry 只可額外指定同目錄、同 hive 名稱的 `.LOG1/.LOG2`；有明確 companions 時 RECmd 才啟用 transaction-log replay，並在 provenance 標記。
-4. Registry 只能使用固定的 `dfir`、`registry_aseps`、`system_aseps`、`software_aseps`、`user_activity` profile。
-5. 只有會改變判讀時才補 Hayabusa、capa 或 allowlisted YARA；standalone 與 ZIP member 必須使用各自對應工具。最後由主 AI agent 做因果與反證覆核。
+1. `get_artifact_forensic_info` verifies the parser versions and SHA-256.
+2. For a standalone artifact, record the source size, times, and SHA-256 with
+   `inventory_evidence_path`. For a ZIP member, first use
+   `inventory_archive_members` to confirm the exact, unique member, the source
+   ZIP digest, safety status, and artifact coverage.
+3. Use `parse_windows_artifact_with_eztools` for a standalone artifact and
+   `parse_archive_member_with_eztools` for a ZIP member, choosing EvtxECmd, PECmd,
+   AmcacheParser, RECmd, or MFTECmd by `artifact_type`. Registry may additionally
+   take only `.LOG1/.LOG2` files from the same directory with the same hive name;
+   RECmd enables transaction-log replay only when companions are given
+   explicitly, and marks it in the provenance.
+4. Registry may use only the fixed `dfir`, `registry_aseps`, `system_aseps`,
+   `software_aseps`, and `user_activity` profiles.
+5. Add Hayabusa, capa, or allowlisted YARA only when they would change the
+   assessment; standalone artifacts and ZIP members must use their respective
+   tools. The main AI agent then does the causal and counter-evidence review.
 
 ### `offline-file-investigation`
 
-適用：一個位於 evidence allowlist 下、不得執行的離線檔案。
+Use for: one offline file under the evidence allowlist that must not be
+executed.
 
-1. 盤點 metadata 與雜湊，再以 `inspect_binary_file` 取得格式、entropy、PE 結構、overlay 與 bounded strings。
-2. 支援格式才使用 capa；只有 reviewed YARA rules 已 allowlist 且會影響判讀時才掃描。
-3. Hash、timestamp、entropy、string、overlay、capa 與 YARA 命中均為觀察／線索，不得單獨視為惡意。
+1. Inventory metadata and hashes, then use `inspect_binary_file` for the format,
+   entropy, PE structure, overlay, and bounded strings.
+2. Use capa only for supported formats; scan with YARA only when reviewed YARA
+   rules are allowlisted and the result would affect the assessment.
+3. Hashes, timestamps, entropy, strings, overlays, and capa and YARA hits are
+   observations or leads, never proof of malice on their own.
 
-## 5. 強制控制與保管鏈
+## 5. Enforced controls and chain of custody
 
-文字規則之外，以下機制在 server 或 client 端以程式強制，不依賴模型自律：
+Beyond written rules, the following mechanisms are enforced in code on the server
+or client side and do not depend on model self-discipline:
 
-| 機制 | 位置 | 行為 |
+| Mechanism | Where | Behaviour |
 |---|---|---|
-| MCP tool annotations | 四個 server 的每支工具 | 唯讀工具標示 `readOnlyHint=true`；`collect_triage_package` 標示 `readOnlyHint=false`、`destructiveHint=true`（寫入受害端可能覆寫未配置空間）。分類必須與 manifest 的 `read_only_tools`／`gated_tools` 一致，由 `tests/static_validate.py` 檢查 |
-| Evidence ledger | `local-forensic`、`ir-collect`、`artifact-forensic` | 每次工具呼叫由 server 追加一筆 JSONL 紀錄（工具、參數、UTC、狀態、`evidence_id`、回應 SHA-256），並以 `prev_hash` 串成 hash chain。預設位置 `cases/ledger/<server>/<YYYYMMDD>/`；`MYIRTEAM_LEDGER_ROOT` 可改位置，`MYIRTEAM_LEDGER=off` 可停用 |
-| Ledger 參照 | Evidence Envelope `provenance.ledger_ref` | `session_id`＋`seq` 指向對應紀錄；紀錄的 `result_sha256` 是回應 `structuredContent`（含 `ledger_ref`）canonical JSON（排序鍵、緊湊格式、UTF-8）的 SHA-256。`prev_record_hash` 是此回應之前的 chain head，回應離開主機後即成為外部錨點 |
-| Ledger 檔案保護 | Claude Code `.claude/settings.json` `permissions.deny` | 不論是否在調查模式，Edit／Write 都不得修改 `cases/ledger/`、`.claude/hooks/`、`.claude/settings.json`、`.claude/settings.local.json` 與 `.claude/state/`。維護這些檔案須在 Claude Code 以外進行 |
-| Gated collection 第三道閘門 | `ir-collect/collect_triage_package` | 部署閘門與 `acknowledge_live_response` 之後，再以 MCP elicitation 要求人員確認並填寫 operator；client 不支援 elicitation 時拒絕執行（fail closed）。只有部署明確設定 `IRCOLLECT_REQUIRE_ELICITATION=0` 才略過 |
-| Client 端調查模式 | Claude Code `.claude/settings.json` hooks | resolver 導向 workflow 後進入調查模式，阻擋 Shell、寫檔（使用者 opt-in 後僅允許新建 `reports/*.html`）、subagent、以路徑或 pattern 直接讀取證據（不分大小寫）與 live collection；非 MyIRTeam 的 MCP 工具與 resources 需核准；使用者以 `#end-investigation` 結束。其他 runtime 應以各自的 permission／sandbox 機制實作同等控制 |
+| MCP tool annotations | Every tool of the four servers | Read-only tools declare `readOnlyHint=true`; `collect_triage_package` declares `readOnlyHint=false` and `destructiveHint=true` (writing to the victim host may overwrite unallocated space). The classification must match the manifest's `read_only_tools`/`gated_tools`, checked by `tests/static_validate.py` |
+| Evidence ledger | `local-forensic`, `ir-collect`, `artifact-forensic` | For every tool call the server appends a JSONL record (tool, arguments, UTC, status, `evidence_id`, response SHA-256), chained by `prev_hash`. Default location `cases/ledger/<server>/<YYYYMMDD>/`; `MYIRTEAM_LEDGER_ROOT` changes the location and `MYIRTEAM_LEDGER=off` disables it |
+| Ledger reference | Evidence Envelope `provenance.ledger_ref` | `session_id` + `seq` point to the record; the record's `result_sha256` is the SHA-256 of the canonical JSON (sorted keys, compact, UTF-8) of the response `structuredContent`, including `ledger_ref`. `prev_record_hash` is the chain head before this response and becomes an external anchor once the response leaves the host |
+| Ledger file protection | Claude Code `.claude/settings.json` `permissions.deny` | Whether or not investigation mode is active, Edit/Write may not modify `cases/ledger/`, `.claude/hooks/`, `.claude/settings.json`, `.claude/settings.local.json`, or `.claude/state/`. Maintain these files outside Claude Code |
+| Third gate for gated collection | `ir-collect/collect_triage_package` | After the deployment gate and `acknowledge_live_response`, MCP elicitation asks a person to confirm and enter the operator; if the client does not support elicitation, the call is refused (fail closed). Only a deployment that explicitly sets `IRCOLLECT_REQUIRE_ELICITATION=0` skips it |
+| Client-side investigation mode | Claude Code `.claude/settings.json` hooks | After the resolver routes to a workflow, investigation mode blocks Shell, file writes (only a new `reports/*.html` is allowed after the user opts in), subagents, direct evidence reads by path or pattern (case-insensitive), and live collection; MCP tools and resources outside MyIRTeam need approval; the user ends the mode with `#end-investigation`. Other runtimes should implement equivalent controls with their own permission/sandbox mechanisms |
 
-Ledger 驗證屬調查外的維護或覆核工作：
+Ledger verification is maintenance or review work outside an investigation:
 
 ```text
 python -m myirteam_common.ledger verify cases/ledger/<server>/<YYYYMMDD>/<file>.jsonl
 python -m myirteam_common.ledger verify <file>.jsonl --anchor <seq>:<prev_record_hash> [--anchor ...]
 ```
 
-Hash chain 只能偵測「無法重算整條鏈」的修改；任何能寫入 ledger 檔的程序（例如維護模式下的 Shell）都能改寫紀錄並重算所有 hash。因此報告引用 `provenance.ledger_ref` 時須包含 `seq` 與 `prev_record_hash`，並把它保存在主機以外（工單、SIEM、案件系統）。覆核時以 `--anchor` 帶入這些值：檔案被整份改寫或截斷時，對應錨點會驗證失敗。最後一次呼叫的紀錄由下一次呼叫的 `prev_record_hash` 錨定；session 的最後一筆紀錄沒有後續回應可錨定，屬殘餘風險。只存在本機的 chat transcript（例如 Claude Code 的本機對話紀錄）不算外部錨點，因為能改寫 ledger 的程序同樣能改寫它。
+A hash chain only detects modifications made without recomputing the whole
+chain; any process that can write the ledger file (for example Shell in
+maintenance mode) can rewrite records and recompute every hash. A report that
+cites `provenance.ledger_ref` must therefore include `seq` and
+`prev_record_hash` and keep them outside the host (ticket, SIEM, case system).
+Pass these values with `--anchor` during review: if the file was rewritten or
+truncated, the corresponding anchor fails verification. The record of the last
+call is anchored by the `prev_record_hash` of the next call; the last record of a
+session has no later response to anchor it, which is a residual risk. A chat
+transcript stored only on the local machine (for example Claude Code's local
+conversation history) is not an external anchor, because a process that can
+rewrite the ledger can rewrite it too.
 
-殘餘風險：Claude Code 的 deny 規則與 hooks 只約束 agent 的檔案工具，不是對抗惡意程序的安全邊界；Shell 仍可在調查模式外修改檔案。正式分析主機應以作業系統權限讓 `cases/ledger/` 只允許 MCP server 執行帳號寫入，並將 `.claude/` 設為唯讀。
+Residual risk: Claude Code's deny rules and hooks only constrain the agent's file
+tools; they are not a security boundary against a malicious process, and Shell
+can still modify files outside investigation mode. A production analysis host
+should use operating-system permissions so that only the account running the MCP
+servers can write to `cases/ledger/`, and make `.claude/` read-only.
 
-Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中。格式與驗證規則由獨立套件 [`packages/mcp-evidence-ledger`](packages/mcp-evidence-ledger/SPEC.md) 定義，MyIRTeam 只提供 Evidence Envelope adapter（`myirteam_common/ledger.py`）。
+The ledger is chain-of-custody metadata, not a report; the dialog report is still
+returned only in the chat. The format and verification rules are defined by the
+standalone package [`packages/mcp-evidence-ledger`](packages/mcp-evidence-ledger/SPEC.md);
+MyIRTeam provides only the Evidence Envelope adapter (`myirteam_common/ledger.py`).
 
-### MCP 原生入口與輸出
+### Native MCP entry points and output
 
-| 能力 | 內容 |
+| Capability | Content |
 |---|---|
-| Prompts | `myirteam-core` 依 manifest 為每個 workflow 自動產生一個 prompt（名稱即 workflow ID，參數為該 workflow 的必要輸入與選填 `request`）。Claude Code 顯示為 `/mcp__myirteam-core__<workflow_id>`。Prompt 仍要求先呼叫 `resolve_investigation_intent`，resolver 結果為準 |
-| Resources | `myirteam://manifest`、`myirteam://bootstrap`、`myirteam://schemas/evidence-envelope-v1`、`myirteam://schemas/workflow-v1`、`myirteam://report-template`、`myirteam://workflows/{workflow_id}`；原有 tools 保留給不支援 resources 的 client |
-| Structured content | `evidence_v1` 回應以 MCP `structuredContent` 回傳 envelope，text content 為同一份 JSON；`legacy`（僅在 operator 啟用時）維持原本純文字或舊格式 |
-| `outputSchema` | 暫不宣告：operator 仍可重新啟用 `legacy`，無法符合 envelope schema，client 會拒絕不符合宣告 schema 的結果。待 legacy 退場後再宣告 |
-| Legacy 退場 | 三階段：deprecated（已完成）→ default off（現行：預設拒絕 legacy 並回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`，工具不執行；僅 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 可暫時啟用，未設定或無法辨識的值一律視為關閉）→ removed（只接受 `evidence_v1` 並宣告 `outputSchema`）。目前階段見 manifest `policy.legacy_response_retirement` |
+| Prompts | `myirteam-core` generates one prompt per workflow from the manifest (named after the workflow ID; arguments are the workflow's required inputs plus an optional `request`). Claude Code shows them as `/mcp__myirteam-core__<workflow_id>`. A prompt still requires calling `resolve_investigation_intent` first, and the resolver result wins |
+| Resources | `myirteam://manifest`, `myirteam://bootstrap`, `myirteam://schemas/evidence-envelope-v1`, `myirteam://schemas/workflow-v1`, `myirteam://report-template`, `myirteam://workflows/{workflow_id}`; the existing tools remain for clients without resource support |
+| Structured content | `evidence_v1` responses return the envelope as MCP `structuredContent`, with the same JSON as text content; `legacy` (only when the operator enables it) keeps the original plain text or old format |
+| `outputSchema` | Not declared yet: the operator can still re-enable `legacy`, which cannot satisfy the envelope schema, and clients reject results that do not match a declared schema. It will be declared once legacy is retired |
+| Legacy retirement | Three phases: deprecated (done) → default off (current: `legacy` is refused by default with `LEGACY_RESPONSE_FORMAT_DISABLED` and the tool does not run; only `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` re-enables it temporarily, and an unset or unrecognized value counts as off) → removed (only `evidence_v1` is accepted and `outputSchema` is declared). The current phase is in the manifest's `policy.legacy_response_retirement` |
 
-## 6. 工具錯誤語意
+## 6. Tool error semantics
 
-| 狀況 | Agent 必須採取的解讀 |
+| Situation | How the agent must interpret it |
 |---|---|
-| MCP tool 未出現 | 停止受影響流程並回報 client 尚未載入 server；在調查外重新載入，之後開始新調查 |
-| Bundled EXE 不存在 | 停止受影響流程並回報部署缺口；不得在調查中自行修復，部署完成後開始新調查 |
-| Access denied | 保留錯誤並降低證據完整性 |
-| 查無目前程序／連線 | 只標示 `NOT_OBSERVED`，不推論歷史上未發生 |
-| Event Channel 失敗 | 證據來源不可用，不等於零事件 |
-| Evidence roots 拒絕 | 修正 allowlist 設定，不使用 Shell 繞過 |
-| Guided Hunt 命中 | 形成待驗證假設，不直接提升為惡意判決 |
-| `LEDGER_WRITE_FAILED` limitation | 證據本身仍可用，但該次回應沒有保管鏈紀錄；在報告限制中列出 |
-| Client hook 拒絕 | 屬政策決定而非工具故障；不得改用其他工具繞過，回報被阻擋的動作 |
-| `AUTORUNS_SNAPSHOT_NOT_FOUND` | Snapshot 只存在於該 server process（最近 8 份，且合計最多 100,000 列）；重新取得摘要，不得混用不同 snapshot 的列 |
-| Elicitation 被拒或不可用 | Live collection 未執行；不得重試繞過，改分析已採集的證據 |
+| MCP tool missing | Stop the affected flow and report that the client has not loaded the server; reload outside the investigation, then start a new investigation |
+| Bundled EXE missing | Stop the affected flow and report the deployment gap; do not repair it during the investigation, and start a new investigation once deployment is complete |
+| Access denied | Keep the error and lower the evidence completeness |
+| No current process/connection found | Mark only `NOT_OBSERVED`; do not infer that it never happened |
+| Event channel failure | The evidence source is unavailable; this is not zero events |
+| Evidence roots refusal | Fix the allowlist configuration; do not bypass it with Shell |
+| Guided Hunt hit | Form a hypothesis to verify; do not promote it directly to a malicious verdict |
+| `LEDGER_WRITE_FAILED` limitation | The evidence itself is still usable, but that response has no chain-of-custody record; list it in the report's limitations |
+| Client hook denial | A policy decision, not a tool failure; do not bypass it with another tool, and report the blocked action |
+| `AUTORUNS_SNAPSHOT_NOT_FOUND` | Snapshots live only in that server process (the latest 8, with at most 100,000 rows in total); fetch the summary again and never mix rows from different snapshots |
+| Elicitation declined or unavailable | Live collection did not run; do not retry to get around it, and analyze already-collected evidence instead |
 
-## 7. Runtime adapter
+## 7. Runtime adapters
 
-- AGY：使用 `.agents/` 的 skills、workflows 與 slash aliases。
-- Codex／支援 `AGENTS.md` 的 agent：讀取根目錄 `AGENTS.md`，並以本指南及 manifest 為核心契約。
-- Claude、Cursor 或其他 MCP client：優先執行 `portable_setup.py` 並使用對應產生檔；將 `BOOTSTRAP.md` 匯入 project/system instructions。
-- 自製 agent runtime：載入 `BOOTSTRAP.md`，或先呼叫 `myirteam-core/get_bootstrap_instructions`；每個新調查再呼叫 `resolve_investigation_intent`。無 missing inputs 時呼叫 `get_workflow`，再將 tool call 送往對應 evidence server。
+- AGY: uses the skills, workflows, and slash aliases in `.agents/`.
+- Codex and agents that support `AGENTS.md`: read the root `AGENTS.md` and treat
+  this guide and the manifest as the core contract.
+- Claude, Cursor, or other MCP clients: run `portable_setup.py` first and use the
+  matching generated file; import `BOOTSTRAP.md` into the project or system
+  instructions.
+- Custom agent runtimes: load `BOOTSTRAP.md`, or call
+  `myirteam-core/get_bootstrap_instructions` first; call
+  `resolve_investigation_intent` for every new investigation. Without missing
+  inputs, call `get_workflow` and send the tool calls to the corresponding
+  evidence server.
 
-Adapter 可以改變命令名稱或 UI，但不得改變證據邊界、工具錯誤語意及「線索不是判決」原則。
+An adapter may change command names or the UI, but not the evidence boundary,
+the tool error semantics, or the "leads are not verdicts" principle.

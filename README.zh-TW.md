@@ -4,7 +4,7 @@
 
 一個以證據為核心、**不綁定特定 AI agent runtime** 的 Windows 鑑識工作區。MCP server 負責受限蒐證與離線分析,呼叫端 AI 負責因果、反證、風險與報告。Claude、Codex、Cursor、AGY 或自製 agent 只要能連接 stdio MCP,都能使用相同核心能力。
 
-跨 runtime 最小入口見 [`BOOTSTRAP.md`](BOOTSTRAP.md)，通用操作契約見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md),機器可讀能力見 [`agent-manifest.json`](agent-manifest.json),MCP 設定起點見 [`mcp-config.example.json`](mcp-config.example.json)。[`AGENTS.md`](AGENTS.md) 是支援該格式之 agent 的入口；[`.agents/`](.agents/) 則只是選用的 AGY adapter,不是核心依賴。
+跨 runtime 最小入口見 [`BOOTSTRAP.md`](BOOTSTRAP.md)，通用操作契約見 [`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md)（中文翻譯；以英文版 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) 為準）,機器可讀能力見 [`agent-manifest.json`](agent-manifest.json),MCP 設定起點見 [`mcp-config.example.json`](mcp-config.example.json)。[`AGENTS.md`](AGENTS.md) 是支援該格式之 agent 的入口；[`.agents/`](.agents/) 則只是選用的 AGY adapter,不是核心依賴。
 
 ## 為什麼是 MyIRTeam
 
@@ -143,7 +143,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 - **MCP 原生入口**：每個 workflow 都是 `myirteam-core` 的 MCP Prompt（Claude Code：`/mcp__myirteam-core__infection-investigation` 等）；契約文件以 `myirteam://` Resources 提供；`evidence_v1` 回應同時以 `structuredContent` 回傳。
 - **Autoruns 摘要與分頁**：`collect_autoruns(view="summary")` 回傳計數、事實屬性 flags 與 snapshot ID，`read_autoruns_snapshot` 對同一 snapshot 分頁，避免一次灌入數千列。
 
-細節見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5。
+細節見 [`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md) §5。
 
 ## 驗證與開發
 
@@ -180,7 +180,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 
 ## 其他文件
 
-- 通用 AI agent 契約:[`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md)
+- 通用 AI agent 契約:[`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md)（英文，為準）／[`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md)（中文翻譯）
 - 跨 runtime 最小啟動契約:[`BOOTSTRAP.md`](BOOTSTRAP.md)
 - Claude Code 啟動 adapter:[`CLAUDE.md`](CLAUDE.md)
 - 機器可讀能力與工具清單:[`agent-manifest.json`](agent-manifest.json)

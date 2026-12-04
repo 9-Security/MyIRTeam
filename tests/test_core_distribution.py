@@ -16,6 +16,7 @@ CORE_FILES = (
     "LICENSE",
     "BOOTSTRAP.md",
     "AI_AGENT_GUIDE.md",
+    "AI_AGENT_GUIDE.zh-TW.md",
     "agent-manifest.json",
     "mcp-config.example.json",
     "portable_mcp.py",

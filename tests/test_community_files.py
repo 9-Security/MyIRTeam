@@ -23,6 +23,8 @@ LINKED_DOCUMENTS = (
     "README.md",
     "README.zh-TW.md",
     "README.ja.md",
+    "AI_AGENT_GUIDE.md",
+    "AI_AGENT_GUIDE.zh-TW.md",
     "CONTRIBUTING.md",
     "CODE_OF_CONDUCT.md",
     "CHANGELOG.md",

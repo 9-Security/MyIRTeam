@@ -15,7 +15,7 @@ Codex、Cursor、AGY、独自エージェントのいずれでも同じコア機
 あってコア依存ではありません。
 
 > 他のドキュメントの言語：`BOOTSTRAP.md`、`CLAUDE.md`、`SECURITY.md`、
-> `ir-collect-mcp/README.md` は英語です。`AGENTS.md`、`AI_AGENT_GUIDE.md`、`PORTABLE.md`、
+> `ir-collect-mcp/README.md`、`AI_AGENT_GUIDE.md` は英語です（`AI_AGENT_GUIDE.md` には繁体字中国語訳もあります）。`AGENTS.md`、`PORTABLE.md`、
 > `DEPLOYMENT_CHECKLIST.md`、`usb-collect/` のマニュアル、`ir-collect-mcp/DESIGN.md`、
 > `mcp-server/` と `artifact-forensic-mcp/` の README は現在、繁体字中国語です。
 
