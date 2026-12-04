@@ -38,6 +38,10 @@ vendor, role system, or slash-command support.
 - Tool matches and Guided Hunt leads are not verdicts. Distinguish observed evidence,
   inference, uncertainty, contradiction, missing evidence, and tool limitations.
 - Never claim a host is safe when a required baseline is unavailable.
+- When evidence integrity matters, cite `provenance.ledger_ref` (`session_id`, `seq`,
+  `prev_record_hash`). Keeping it outside the host (ticket, SIEM, case system) anchors
+  the server ledger: `python -m myirteam_common.ledger verify <file> --anchor
+  <seq>:<prev_record_hash>` then detects a rewritten ledger.
 
 If the required MCP tool is not registered, ask the user to reload or configure the
 MCP client. Do not substitute another evidence-access path.
