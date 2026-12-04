@@ -18,8 +18,8 @@ if not "%errorlevel%"=="0" (
 )
 
 rem --- The collector must sit next to this script ---
-if not exist "IR_Collect.exe" (
-    echo [!] IR_Collect.exe not found next to COLLECT.bat. Aborting.
+if not exist "9SEC_EvidW.exe" (
+    echo [!] 9SEC_EvidW.exe not found next to COLLECT.bat. Aborting.
     pause
     exit /b 1
 )
@@ -36,12 +36,12 @@ echo [+] UTC time  : %TS%
 echo [+] Output    : %~dp0%EVID%.zip  (written to THIS USB, not the endpoint disk)
 echo.
 echo [+] Collector SHA-256 (record this for chain of custody):
-certutil -hashfile "IR_Collect.exe" SHA256 | findstr /v ":"
+certutil -hashfile "9SEC_EvidW.exe" SHA256 | findstr /v ":"
 echo.
 
 echo [+] Starting collection. This can take several minutes. Do NOT remove the USB.
 echo.
-"IR_Collect.exe" -c "%EVID%"
+"9SEC_EvidW.exe" -c "%EVID%"
 set "RC=%errorlevel%"
 
 if not exist "%EVID%.zip" (

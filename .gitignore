@@ -82,7 +82,7 @@ collection_log.txt
 *.runtimeconfig.json
 
 # The field kit source/configuration is public; its collector binary is not.
-/usb-collect/IR_Collect.exe
+/usb-collect/9SEC_EvidW.exe
 
 # Generic build and test output
 dist/

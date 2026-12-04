@@ -26,11 +26,11 @@
 
 ### 明確非目標 (v1)
 
-- **live 採集預設關閉、僅 opt-in**（`collect_triage_package` 包 `IR_Collect.exe -c`）。採集是高影響、
+- **live 採集預設關閉、僅 opt-in**（`collect_triage_package` 包 `9SEC_EvidW.exe -c`）。採集是高影響、
   需 admin、會改動主機（非零足跡），採**三道 gate**（部署開關、呼叫確認、MCP elicitation 人員核准）且不進任何自動流程；預設路徑仍是分析
   already-collected 資料夾（見「採集（gated）」里程碑）。
 - **不下判決**。Guided Hunt 命中是「leads, not verdicts」，原樣傳遞，分類與結論交給呼叫端的 AI。
-- **不自動下載/更新** IR_Collect.exe 或任何工具。
+- **不自動下載/更新** 9SEC_EvidW.exe 或任何工具。
 - **不修改** IR_Collect 原始碼；整合面只有它的 CLI + 穩定 JSON schema。
 - **不依賴 AGY**。此 server 不讀 `AGENTS.md`、不依賴 `.agents` 角色系統；AGY 只是眾多消費者之一。
 
@@ -72,7 +72,7 @@ v0.24.2 帶 `tool_version` 與 `evidence_digest`）。兩個 repo 保持解耦:s
   ir-collect MCP server  (Python, FastMCP)   ← 本文件的產物
         │  subprocess（沿用 autoruns_mcp.py 既有 run/decode 機制）
         ▼
-  IR_Collect.exe  -analyze/-correlate/-graph  <work_dir>\out.json
+  9SEC_EvidW.exe  -analyze/-correlate/-graph  <work_dir>\out.json
         │  （winexe：stdout 不可靠 → server 一律讀 out.json 檔案）
         ▼
   out.json (summary_v3 / correlation_v1 / graph_v1)
@@ -101,7 +101,7 @@ v0.24.2 帶 `tool_version` 與 `evidence_digest`）。兩個 repo 保持解耦:s
 ```python
 @mcp.tool()
 def get_ircollect_info() -> dict[str, Any]:
-    """Report the wrapped IR_Collect.exe: path, version, SHA-256, integrity vs
+    """Report the wrapped 9SEC_EvidW.exe: path, version, SHA-256, integrity vs
     manifest, and the output schemas this server understands. Call first to
     confirm the engine is present and trusted before analysis."""
 ```
@@ -111,7 +111,7 @@ def get_ircollect_info() -> dict[str, Any]:
 {
   "schema_version": "1.0",
   "collected_at_utc": "2026-07-20T...Z",
-  "exe": { "path": "...\\IR_Collect.exe", "exists": true, "size_bytes": 891904,
+  "exe": { "path": "...\\9SEC_EvidW.exe", "exists": true, "size_bytes": 891904,
            "sha256": "5c00...", "file_version": "0.24.2.0" },
   "reported": { "tool_name": "IR_Collect", "tool_version": "0.24.2" },  // from -version when readable, otherwise file_version
   "supported_schemas": ["summary_v3", "correlation_v1", "graph_v1"],
@@ -132,7 +132,7 @@ def analyze_artifact_folder(folder_path: str, work_on_copy: bool = True) -> dict
     touches a live host. Guided Hunt matches are investigative LEADS, not verdicts."""
 ```
 
-**CLI 對應**:`IR_Collect.exe -analyze <work_folder> <work_dir>\summary.json` → 讀 `summary.json`。
+**CLI 對應**:`9SEC_EvidW.exe -analyze <work_folder> <work_dir>\summary.json` → 讀 `summary.json`。
 
 **回傳（精簡後的 `summary_v3`）**
 ```jsonc
@@ -188,7 +188,7 @@ def correlate_hosts(folder_paths: list[str], work_on_copy: bool = True) -> dict[
     """Cross-host shared-entity + temporal correlation over >=2 artifact folders."""
 ```
 
-**CLI**:`IR_Collect.exe -correlate <work_dir>\corr.json <folderA> <folderB> [...]` → 讀 `corr.json`。
+**CLI**:`9SEC_EvidW.exe -correlate <work_dir>\corr.json <folderA> <folderB> [...]` → 讀 `corr.json`。
 **注意**：`-correlate` CLI 不接受 entity-types 參數，固定使用預設集合 Path/Hash/User/IP/AppId，因此本工具**不暴露** `entity_types`（以實際 CLI 為準，非早期草稿）。**回傳**精簡 `correlation_v1`（`shared_entities` /
 `temporal_correlations` 取前 N 名 + 每項 hosts；帶 provenance）。
 
@@ -201,7 +201,7 @@ def expand_investigation_graph(seed_type: str, seed_value: str, max_depth: int,
     """Multi-hop investigation graph expanded from a seed entity across folders."""
 ```
 
-**CLI**:`IR_Collect.exe -graph <seed_type> <seed_value> <max_depth> <work_dir>\graph.json <folderA> [...]`。
+**CLI**:`9SEC_EvidW.exe -graph <seed_type> <seed_value> <max_depth> <work_dir>\graph.json <folderA> [...]`。
 `max_depth` 驗證 1–4。**回傳**精簡 `graph_v1`（node/edge 取上限；帶 depth、hosts；provenance）。
 
 ---
@@ -210,7 +210,7 @@ def expand_investigation_graph(seed_type: str, seed_value: str, max_depth: int,
 
 ### 5.1 winexe → **stdout 不可靠，一律讀 out 檔**
 
-IR_Collect.exe 是 WinForms/.NET Framework winexe（GUI subsystem）。headless 執行時 console 輸出會延遲/晚 flush，
+9SEC_EvidW.exe 是 WinForms/.NET Framework winexe（GUI subsystem）。headless 執行時 console 輸出會延遲/晚 flush，
 **但指定的 out.json 一定會寫出**。因此每個工具**必須**傳明確的 out 路徑並讀該檔案，**絕不**解析 stdout。
 stdout 只用來判斷 exit code / 抓錯誤訊息。
 
@@ -249,14 +249,14 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
 
 ## 7. 設定與部署
 
-### 7.1 IR_Collect.exe 放置（沿用 External Tools 紀律）
+### 7.1 9SEC_EvidW.exe 放置（沿用 External Tools 紀律）
 
 以 build artifact 形式放到固定路徑，記 SHA-256（不入任一 repo）。建議在 `external_tools_manifest.json`
 新增一筆:
 ```jsonc
 {
   "name": "IR_Collect",
-  "stable_relative_path": "External Tools/IR_Collect/IR_Collect.exe",
+  "stable_relative_path": "External Tools/IR_Collect/9SEC_EvidW.exe",
   "version": "0.24.2",
   "sha256": "<actual value>",
   "source": "9-Security/IR_Collect GitHub Releases (self-signed)"
@@ -267,7 +267,7 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
 
 | 變數 | 用途 | 範例 |
 |---|---|---|
-| `IRCOLLECT_EXE` | IR_Collect.exe 路徑 | `External Tools/IR_Collect/IR_Collect.exe` |
+| `IRCOLLECT_EXE` | 9SEC_EvidW.exe 路徑 | `External Tools/IR_Collect/9SEC_EvidW.exe` |
 | `IRCOLLECT_EVIDENCE_ROOTS` | 允許分析的根目錄（`os.pathsep` 分隔；相對於 project root） | `evidence;cases` |
 | `IRCOLLECT_WORK_DIR` | 暫存複本/out.json | `%TEMP%\ir-collect-mcp` |
 | `IRCOLLECT_EXPECTED_SHA256` | 完整性期望值（或讀 manifest） | `5c00...` |
@@ -328,7 +328,7 @@ evidence boundary（「只能用 MCP 工具」）自動涵蓋新 server，不需
 |---|---|---|
 | **M1 骨架 + 旗艦** | `server.py`（FastMCP）、`get_ircollect_info`、`analyze_artifact_folder`、路徑白名單、`work_on_copy`、讀 out 檔、sample-case 整合測試 | ✅ 完成 |
 | **M2 其餘工具** | `ingest_analysis_report`、`correlate_hosts`、`expand_investigation_graph` + 各自上限/驗證 | ✅ 完成 |
-| **M3 生態整合** | External Tools manifest 註冊 + SHA-256、IR_Collect.exe 置於固定路徑、MyIRTeam `mcp_config.json` 併列 `ir-collect`、`deep-artifact-analysis` skill + `/deep-analysis` workflow/入口、AGENTS.md 邊界調和、Claude/Codex/Cursor 使用說明 | ✅ 完成 |
+| **M3 生態整合** | External Tools manifest 註冊 + SHA-256、9SEC_EvidW.exe 置於固定路徑、MyIRTeam `mcp_config.json` 併列 `ir-collect`、`deep-artifact-analysis` skill + `/deep-analysis` workflow/入口、AGENTS.md 邊界調和、Claude/Codex/Cursor 使用說明 | ✅ 完成 |
 | **採集（gated）** | `collect_triage_package`（`-c`）—— 三道 gate（`IRCOLLECT_ALLOW_COLLECTION=1` 部署開關 + `acknowledge_live_response=true` 呼叫確認 + MCP elicitation 人員核准，fail closed）、預設停用、不進任何自動流程、輸出 ZIP + SHA-256；真實採集用 `tests/e2e_collect_manual.py` 手動觸發 | ✅ 完成 |
 
 ---
@@ -336,7 +336,7 @@ evidence boundary（「只能用 MCP 工具」）自動涵蓋新 server，不需
 ## 11. 待決事項與風險
 
 1. **server 程式碼落腳**（建議:自己的資料夾 `ir-collect-mcp/`，未來可抽成獨立 repo；與 MyIRTeam、IR_Collect 皆解耦）。
-2. **IR_Collect.exe 散佈**:build artifact 放固定路徑 + SHA-256（External Tools 流程）。**版本／schema 對齊**:
+2. **9SEC_EvidW.exe 散佈**:build artifact 放固定路徑 + SHA-256（External Tools 流程）。**版本／schema 對齊**:
    server 記錄自己理解的 schema 版本，若 exe 吐出更新 schema 版本 → 警告而非崩潰。
 3. **Windows-only exe**:v1 僅 Windows。緩解方向:未來 IR_Collect 出 self-contained .NET build，或 server 於
    非 Windows 上僅提供 `ingest_analysis_report`（純讀 JSON，不需 exe）。

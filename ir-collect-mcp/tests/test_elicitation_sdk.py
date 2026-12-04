@@ -65,7 +65,7 @@ async def _scenario(m, root: Path) -> None:
     from mcp import types
     from mcp.shared.memory import create_connected_server_and_client_session
 
-    dummy_exe = root / "IR_Collect.exe"
+    dummy_exe = root / "9SEC_EvidW.exe"
     dummy_exe.write_bytes(b"x")
     m.CONFIG = m.Config(
         exe_path=dummy_exe,

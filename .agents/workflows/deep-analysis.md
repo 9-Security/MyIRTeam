@@ -73,7 +73,7 @@ Switch to the report writer and run `forensic-report`. Finish the dialog report 
 | Situation | Handling |
 |---|---|
 | ir-collect not registered | Stop and report that the client/server is not loaded; do not change configuration yourself during the investigation; start a new investigation after maintenance |
-| IR_Collect.exe missing, pin not set, or SHA-256 mismatch | Mark the engine as unavailable / integrity failed; do not claim a restart can fix it |
+| 9SEC_EvidW.exe missing, pin not set, or SHA-256 mismatch | Mark the engine as unavailable / integrity failed; do not claim a restart can fix it |
 | ZIP parent inventory incomplete | Stop; do not look for the sidecar with a shell. The operator can move the ZIP and its sidecar into a folder of their own and start a new investigation |
 | ZIP sidecar mismatch or incomplete verification | Stop and do not analyze that ZIP; keep the verification result and its limits |
 | Folder or ZIP outside the evidence roots | Report the configuration limit and ask the user to adjust `IRCOLLECT_EVIDENCE_ROOTS`; a ZIP's parent directory must also be under `ARTIFACT_EVIDENCE_ROOTS` |

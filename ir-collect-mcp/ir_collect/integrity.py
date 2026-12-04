@@ -31,14 +31,14 @@ def normalized_pin(cfg: Config) -> str | None:
 
 
 class EngineIntegrityError(RuntimeError):
-    """Raised by ``verified_engine`` when IR_Collect.exe must not run.
+    """Raised by ``verified_engine`` when 9SEC_EvidW.exe must not run.
 
     ``integrity`` is the same structured FAILED result that
     ``ircollect_integrity_status`` returns, so callers can surface its ``code``.
     """
 
     def __init__(self, integrity: dict[str, Any]) -> None:
-        super().__init__(str(integrity.get("error") or "IR_Collect.exe integrity check failed."))
+        super().__init__(str(integrity.get("error") or "9SEC_EvidW.exe integrity check failed."))
         self.integrity = integrity
 
 
@@ -97,7 +97,7 @@ def _verify(cfg: Config, hash_file: Callable[[Path], str]) -> dict[str, Any]:
         return {
             "status": "FAILED",
             "code": EXE_MISSING_CODE,
-            "error": f"IR_Collect.exe not found at {cfg.exe_path}. Set IRCOLLECT_EXE.",
+            "error": f"9SEC_EvidW.exe not found at {cfg.exe_path}. Set IRCOLLECT_EXE.",
             "expected_sha256": normalized_pin(cfg),
             "verified": False,
         }
@@ -109,7 +109,7 @@ def _verify(cfg: Config, hash_file: Callable[[Path], str]) -> dict[str, Any]:
             "status": "FAILED",
             "code": PIN_MISSING_CODE,
             "error": (
-                f"No SHA-256 pin is configured for IR_Collect.exe at {cfg.exe_path}. "
+                f"No SHA-256 pin is configured for 9SEC_EvidW.exe at {cfg.exe_path}. "
                 "Set IRCOLLECT_EXPECTED_SHA256 to the verified SHA-256 of this build "
                 "(from External Tools/external_tools_manifest.json or the vendor release); "
                 "an unpinned executable is never run."
@@ -123,7 +123,7 @@ def _verify(cfg: Config, hash_file: Callable[[Path], str]) -> dict[str, Any]:
         return {
             "status": "FAILED",
             "code": HASH_FAILED_CODE,
-            "error": f"could not hash IR_Collect.exe: {exc}",
+            "error": f"could not hash 9SEC_EvidW.exe: {exc}",
             "expected_sha256": expected,
             "verified": False,
         }
@@ -131,7 +131,7 @@ def _verify(cfg: Config, hash_file: Callable[[Path], str]) -> dict[str, Any]:
         return {
             "status": "FAILED",
             "code": PIN_MISMATCH_CODE,
-            "error": "IR_Collect.exe SHA-256 does not match IRCOLLECT_EXPECTED_SHA256.",
+            "error": "9SEC_EvidW.exe SHA-256 does not match IRCOLLECT_EXPECTED_SHA256.",
             "sha256": digest,
             "expected_sha256": expected,
             "verified": False,
@@ -161,7 +161,7 @@ def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
 
 @contextlib.contextmanager
 def verified_engine(cfg: Config) -> Iterator[dict[str, Any]]:
-    """Verify IR_Collect.exe and keep it pinned for the duration of the block.
+    """Verify 9SEC_EvidW.exe and keep it pinned for the duration of the block.
 
     The executable is hashed through the handle that stays open until the block
     exits. On Windows that handle denies writers and deleters, so the file that
@@ -209,14 +209,14 @@ def ircollect_info_impl(cfg: Config) -> dict[str, Any]:
         "notes": [],
     }
     if not exists:
-        info["error"] = f"IR_Collect.exe not found at {exe}. Set IRCOLLECT_EXE."
+        info["error"] = f"9SEC_EvidW.exe not found at {exe}. Set IRCOLLECT_EXE."
         return info
     try:
         stat = exe.stat()
         digest = sha256_file(exe)
     except OSError as exc:
         # Informational tool: report the failure instead of raising.
-        info["error"] = f"could not read IR_Collect.exe at {exe}: {exc}"
+        info["error"] = f"could not read 9SEC_EvidW.exe at {exe}: {exc}"
         info["integrity"] = {"expected_sha256": normalized_pin(cfg), "match": None}
         return info
     info["exe"].update({

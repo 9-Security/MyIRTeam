@@ -2,7 +2,7 @@
 
 [English](README.md) | 繁體中文
 
-不需要真實事件、不需要 `IR_Collect.exe`，在任何作業系統上都能跑完一次完整的
+不需要真實事件、不需要 `9SEC_EvidW.exe`，在任何作業系統上都能跑完一次完整的
 MyIRTeam 調查。案例是一起跨兩台 Windows 主機的虛構入侵，以 IR_Collect JSON 報告
 的形式提供。
 
@@ -36,7 +36,7 @@ MyIRTeam 調查。案例是一起跨兩台 Windows 主機的虛構入侵，以 I
    IRCOLLECT_EVIDENCE_ROOTS=examples/demo-case/evidence
    ```
 
-   示範不需要引擎。下方流程表假設沒有安裝 `IR_Collect.exe`；若已安裝，引擎檢查會成功，
+   示範不需要引擎。下方流程表假設沒有安裝 `9SEC_EvidW.exe`；若已安裝，引擎檢查會成功，
    workflow 會經由一般的離線分析步驟，同樣走到讀入報告。
 
 3. **向 agent 提出請求：**
@@ -57,7 +57,7 @@ MyIRTeam 調查。案例是一起跨兩台 Windows 主機的虛構入侵，以 I
 | 步驟 | 工具 | 預期結果 |
 |---|---|---|
 | 路由 | `myirteam-core/resolve_investigation_intent` | `deep-analysis`，沒有缺少的輸入 |
-| 引擎檢查 | `ir-collect/get_ircollect_info` | `FAILED`（沒有 `IR_Collect.exe`） |
+| 引擎檢查 | `ir-collect/get_ircollect_info` | `FAILED`（沒有 `9SEC_EvidW.exe`） |
 | 判斷 | agent | 輸入全部是報告，改走只讀報告的路徑，並把引擎狀態列為限制 |
 | 讀入 | `ir-collect/ingest_analysis_report` × 4 | `SUCCESS`；Guided Hunt 線索標為 `UNCONFIRMED` |
 | 分析與覆核 | agent | 串起兩台主機的因果鏈；推翻 Teams 線索 |

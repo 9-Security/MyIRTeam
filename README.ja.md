@@ -56,7 +56,7 @@ EDR でもウイルス対策ソフトでも、結論を自動で出すエンジ�
 
 [合成デモケース](examples/demo-case/README.md)では、架空の 2 ホストにまたがる侵入
 （マクロ文書、エンコードされた PowerShell、スケジュールタスク、サービスアカウントによる
-横展開、新規サービス）を、`IR_Collect.exe` や実際の証拠なしに、どの OS でも一通り
+横展開、新規サービス）を、`9SEC_EvidW.exe` や実際の証拠なしに、どの OS でも一通り
 体験できます。エージェントの結果は[レポート例](examples/demo-case/example-report.md)と
 比較してください。レポート例は全ワークフロー共通の
 [調査レポートテンプレート](templates/report-template.md)に沿っています。
@@ -109,7 +109,7 @@ legacy 出力が削除されるまでの間、移行が済んでいない連携�
 - 実際のエンドポイント証拠、収集済み ZIP、サイドカー、フォレンジックレポート
 - マシン固有の MCP／エージェント設定
 - サードパーティの実行ファイル、DLL、パーサーのマップ／プラグイン、ルールバンドル
-- 別途ビルドまたは配布される現場収集ツール `IR_Collect.exe`
+- 別途ビルドまたは配布される現場収集ツール `9SEC_EvidW.exe`
 
 任意のツールは [`External Tools/README.md`](External%20Tools/README.md) に従って
 ローカルにインストールしてください。期待されるバージョン、固定パス、SHA-256 は
@@ -264,7 +264,7 @@ IR_Collect、Hayabusa、capa、YARA、EZ Tools の実行部分をテスト用の
 
 ```powershell
 python artifact-forensic-mcp\tests\e2e_static_tools.py   # 固定版ツールをインストール済みの場合。未インストールのツールは SKIP
-python ir-collect-mcp\tests\e2e_sample_case.py           # 固定版 IR_Collect.exe をインストール済みの場合。未インストールなら SKIP
+python ir-collect-mcp\tests\e2e_sample_case.py           # 固定版 9SEC_EvidW.exe をインストール済みの場合。未インストールなら SKIP
 ```
 
 - **ツール固定値の唯一の情報源**：外部ツールのバージョンと SHA-256 は

@@ -7,7 +7,7 @@ for full coverage. It is intentionally double-gated so it never fires by acciden
 Run it yourself, consciously, from an elevated shell:
 
     set IRCOLLECT_ALLOW_COLLECTION=1
-    set IRCOLLECT_EXE=External Tools/IR_Collect/IR_Collect.exe
+    set IRCOLLECT_EXE=External Tools/IR_Collect/9SEC_EvidW.exe
     python ir-collect-mcp/tests/e2e_collect_manual.py --i-understand-live-response
 
 Override the output dir with IRCOLLECT_COLLECT_DIR (default: %TEMP%/ir-collect-mcp/collections).
@@ -62,10 +62,10 @@ def main() -> int:
 
     m = _load_module()
     if not m.CONFIG.exe_path.is_file():
-        print(f"SKIP: IR_Collect.exe not found at {m.CONFIG.exe_path} (set IRCOLLECT_EXE).")
+        print(f"SKIP: 9SEC_EvidW.exe not found at {m.CONFIG.exe_path} (set IRCOLLECT_EXE).")
         return 0
 
-    print(f"[!] Running REAL collection with IR_Collect.exe at {m.CONFIG.exe_path}")
+    print(f"[!] Running REAL collection with 9SEC_EvidW.exe at {m.CONFIG.exe_path}")
     print(f"[!] Output dir: {m.CONFIG.collect_dir}  (this WILL change the host / write files)")
     print(f"[!] Elevated: {m.is_admin()}  (non-admin collections are partial)")
     res = m.collect_triage_package_impl(m.CONFIG, "", acknowledge_live_response=True)

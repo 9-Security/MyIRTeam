@@ -18,7 +18,7 @@ Every tool returns the shared MyIRTeam Evidence Envelope
 `LEGACY_RESPONSE_FORMAT_DISABLED` unless the operator sets
 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` until its removal. The envelope carries a snapshot ID, transport status, errors, limitations, and the
 original IR_Collect provenance without turning Guided Hunt leads into verdicts.
-Every engine-backed operation re-hashes `IR_Collect.exe` immediately before use and
+Every engine-backed operation re-hashes `9SEC_EvidW.exe` immediately before use and
 runs it only when the hash matches a pin. The default path uses the built-in pin; a
 replacement `IRCOLLECT_EXE` needs `IRCOLLECT_EXPECTED_SHA256`, and without it the
 operation is refused with `IRCOLLECT_PIN_MISSING`. A mismatch is refused with
@@ -32,13 +32,13 @@ immediately before launch and a small race window remains.
 ## Requirements
 
 - Python 3.11+ and the `mcp` package (`pip install -r requirements.txt`).
-- A separately installed `External Tools/IR_Collect/IR_Collect.exe` (Windows / .NET Framework 4.5+), or an explicitly configured replacement with a SHA-256 pin. The executable is not included in the public source repository.
+- A separately installed `External Tools/IR_Collect/9SEC_EvidW.exe` (Windows / .NET Framework 4.5+), or an explicitly configured replacement with a SHA-256 pin. The executable is not included in the public source repository.
 
 ## Configuration (environment variables)
 
 | Variable | Purpose | Example |
 |---|---|---|
-| `IRCOLLECT_EXE` | Optional replacement path; relative paths use project root | `External Tools/IR_Collect/IR_Collect.exe` |
+| `IRCOLLECT_EXE` | Optional replacement path; relative paths use project root | `External Tools/IR_Collect/9SEC_EvidW.exe` |
 | `IRCOLLECT_EVIDENCE_ROOTS` | Allowlisted roots; relative paths use project root (`os.pathsep`-separated) | `evidence;cases` |
 | `IRCOLLECT_WORK_DIR` | Scratch dir for copies + out.json | `%TEMP%\ir-collect-mcp` |
 | `IRCOLLECT_EXPECTED_SHA256` | SHA-256 pin for the exe; required with a custom `IRCOLLECT_EXE` (the default path has a built-in pin) | `5c00...` |
@@ -55,7 +55,7 @@ Analysis tools **refuse every path** until `IRCOLLECT_EVIDENCE_ROOTS` is set —
 
 ### Live collection (`collect_triage_package`) — gated, high-impact
 
-Running `IR_Collect.exe -c` is a **live-response** action: it reads live artifacts and
+Running `9SEC_EvidW.exe -c` is a **live-response** action: it reads live artifacts and
 writes a triage ZIP **on the host** (not zero-footprint), takes minutes, and needs
 elevation for full coverage ($MFT / registry hives / SRUM). It is **triple-gated** and
 **never part of any default flow**:
@@ -104,7 +104,7 @@ client works with no project-specific setup:
 - **Codex / Cursor** — register the same server in the client's MCP settings; all declared
   tools appear automatically (six read-only analysis tools plus one gated collection tool).
 - **MyIRTeam / AGY** — already wired: `ir-collect` is registered in `.agents/mcp_config.json`
-  alongside `local-forensic`; after separately obtaining an authorized build, `IR_Collect.exe` is placed at `External Tools/IR_Collect/` and
+  alongside `local-forensic`; after separately obtaining an authorized build, `9SEC_EvidW.exe` is placed at `External Tools/IR_Collect/` and
   listed in `external_tools_manifest.json` (with SHA-256), and the `/deep-analysis <folder>`
   entry drives the `deep-artifact-analysis` skill. Set `IRCOLLECT_EVIDENCE_ROOTS` in that
   config to your evidence location before use.
@@ -137,7 +137,7 @@ python ir-collect-mcp/tests/test_ircollect_helpers.py     # helper unit tests (n
 python ir-collect-mcp/tests/e2e_sample_case.py            # installed tool E2E; SKIP when absent
 ```
 
-When the separately installed executable is available, the end-to-end test drives the pinned `IR_Collect.exe` over an anonymous
+When the separately installed executable is available, the end-to-end test drives the pinned `9SEC_EvidW.exe` over an anonymous
 synthetic folder and ZIP. When the optional richer fixture exists at
 `ir-collect-mcp/tests/fixtures/sample-case/`, it additionally asserts Guided Hunt,
 cross-host correlation, and graph drift guards. Override it with `IRCOLLECT_SAMPLE_CASE`;
@@ -147,7 +147,7 @@ separately pinned build.
 ## Notes
 
 - Read-only vs a live host; never collects. Guided Hunt matches are **leads, not verdicts**.
-- IR_Collect.exe is a WinForms *winexe* — its stdout is unreliable headless, so the server
+- 9SEC_EvidW.exe is a WinForms *winexe* — its stdout is unreliable headless, so the server
   always reads the out.json file, never stdout.
 - `-analyze` writes derived CSVs into the folder, so `analyze_artifact_folder` copies the
   folder first (`work_on_copy=True`) with symlink/junction rejection and never mutates

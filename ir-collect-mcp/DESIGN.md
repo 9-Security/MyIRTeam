@@ -26,11 +26,11 @@ Wrap **IR_Collect's offline analysis engine** (`-analyze` / `-correlate` / `-gra
 
 ### Explicit non-goals (v1)
 
-- **Live collection is off by default and opt-in only** (`collect_triage_package` wraps `IR_Collect.exe -c`). Collection is high-impact,
+- **Live collection is off by default and opt-in only** (`collect_triage_package` wraps `9SEC_EvidW.exe -c`). Collection is high-impact,
   needs admin, and changes the host (not a zero footprint), so it sits behind **three gates** (deployment switch, call confirmation, MCP elicitation human approval) and never enters an automatic flow; the default path is still analyzing
   an already-collected folder (see the "Collection (gated)" milestone).
 - **No verdicts.** Guided Hunt hits are "leads, not verdicts", passed through as they are; classification and conclusions belong to the calling AI.
-- **No automatic download / update** of IR_Collect.exe or any tool.
+- **No automatic download / update** of 9SEC_EvidW.exe or any tool.
 - **No changes** to IR_Collect's source; the only integration surface is its CLI + stable JSON schemas.
 - **No dependency on AGY.** This server does not read `AGENTS.md` and does not rely on the `.agents` role system; AGY is only one of many consumers.
 
@@ -72,7 +72,7 @@ and never touches the C# source.
   ir-collect MCP server  (Python, FastMCP)   ← what this document produces
         │  subprocess (reusing the existing run/decode mechanism of autoruns_mcp.py)
         ▼
-  IR_Collect.exe  -analyze/-correlate/-graph  <work_dir>\out.json
+  9SEC_EvidW.exe  -analyze/-correlate/-graph  <work_dir>\out.json
         │  (winexe: stdout is unreliable → the server always reads the out.json file)
         ▼
   out.json (summary_v3 / correlation_v1 / graph_v1)
@@ -101,7 +101,7 @@ A preflight tool modeled on `get_external_tool_inventory` / `get_forensic_contex
 ```python
 @mcp.tool()
 def get_ircollect_info() -> dict[str, Any]:
-    """Report the wrapped IR_Collect.exe: path, version, SHA-256, integrity vs
+    """Report the wrapped 9SEC_EvidW.exe: path, version, SHA-256, integrity vs
     manifest, and the output schemas this server understands. Call first to
     confirm the engine is present and trusted before analysis."""
 ```
@@ -111,7 +111,7 @@ def get_ircollect_info() -> dict[str, Any]:
 {
   "schema_version": "1.0",
   "collected_at_utc": "2026-07-20T...Z",
-  "exe": { "path": "...\\IR_Collect.exe", "exists": true, "size_bytes": 891904,
+  "exe": { "path": "...\\9SEC_EvidW.exe", "exists": true, "size_bytes": 891904,
            "sha256": "5c00...", "file_version": "0.24.2.0" },
   "reported": { "tool_name": "IR_Collect", "tool_version": "0.24.2" },  // from -version when readable, otherwise file_version
   "supported_schemas": ["summary_v3", "correlation_v1", "graph_v1"],
@@ -132,7 +132,7 @@ def analyze_artifact_folder(folder_path: str, work_on_copy: bool = True) -> dict
     touches a live host. Guided Hunt matches are investigative LEADS, not verdicts."""
 ```
 
-**CLI mapping**: `IR_Collect.exe -analyze <work_folder> <work_dir>\summary.json` → read `summary.json`.
+**CLI mapping**: `9SEC_EvidW.exe -analyze <work_folder> <work_dir>\summary.json` → read `summary.json`.
 
 **Returns (a trimmed `summary_v3`)**
 ```jsonc
@@ -188,7 +188,7 @@ def correlate_hosts(folder_paths: list[str], work_on_copy: bool = True) -> dict[
     """Cross-host shared-entity + temporal correlation over >=2 artifact folders."""
 ```
 
-**CLI**: `IR_Collect.exe -correlate <work_dir>\corr.json <folderA> <folderB> [...]` → read `corr.json`.
+**CLI**: `9SEC_EvidW.exe -correlate <work_dir>\corr.json <folderA> <folderB> [...]` → read `corr.json`.
 **Note**: the `-correlate` CLI takes no entity-types argument and always uses the default set Path/Hash/User/IP/AppId, so this tool **does not expose** `entity_types` (the actual CLI wins over early drafts). **Returns** a trimmed `correlation_v1` (the top N of `shared_entities` /
 `temporal_correlations`, with the hosts of each item; with provenance).
 
@@ -201,7 +201,7 @@ def expand_investigation_graph(seed_type: str, seed_value: str, max_depth: int,
     """Multi-hop investigation graph expanded from a seed entity across folders."""
 ```
 
-**CLI**: `IR_Collect.exe -graph <seed_type> <seed_value> <max_depth> <work_dir>\graph.json <folderA> [...]`.
+**CLI**: `9SEC_EvidW.exe -graph <seed_type> <seed_value> <max_depth> <work_dir>\graph.json <folderA> [...]`.
 `max_depth` is validated to 1–4. **Returns** a trimmed `graph_v1` (nodes/edges capped; with depth and hosts; provenance).
 
 ---
@@ -210,7 +210,7 @@ def expand_investigation_graph(seed_type: str, seed_value: str, max_depth: int,
 
 ### 5.1 winexe → **stdout is unreliable; always read the out file**
 
-IR_Collect.exe is a WinForms/.NET Framework winexe (GUI subsystem). Run headless, its console output is delayed / flushed late,
+9SEC_EvidW.exe is a WinForms/.NET Framework winexe (GUI subsystem). Run headless, its console output is delayed / flushed late,
 **but the given out.json is always written**. So every tool **must** pass an explicit out path and read that file, and **never** parse stdout.
 stdout is used only to judge the exit code / capture error messages.
 
@@ -249,14 +249,14 @@ Escape hatch: `work_on_copy=False` (when copying a large `$MFT` is costly), but 
 
 ## 7. Configuration and deployment
 
-### 7.1 Placing IR_Collect.exe (following the External Tools discipline)
+### 7.1 Placing 9SEC_EvidW.exe (following the External Tools discipline)
 
 Put it at a fixed path as a build artifact and record its SHA-256 (in neither repository). Recommended: add an entry to
 `external_tools_manifest.json`:
 ```jsonc
 {
   "name": "IR_Collect",
-  "stable_relative_path": "External Tools/IR_Collect/IR_Collect.exe",
+  "stable_relative_path": "External Tools/IR_Collect/9SEC_EvidW.exe",
   "version": "0.24.2",
   "sha256": "<actual value>",
   "source": "9-Security/IR_Collect GitHub Releases (self-signed)"
@@ -267,7 +267,7 @@ Put it at a fixed path as a build artifact and record its SHA-256 (in neither re
 
 | Variable | Purpose | Example |
 |---|---|---|
-| `IRCOLLECT_EXE` | Path to IR_Collect.exe | `External Tools/IR_Collect/IR_Collect.exe` |
+| `IRCOLLECT_EXE` | Path to 9SEC_EvidW.exe | `External Tools/IR_Collect/9SEC_EvidW.exe` |
 | `IRCOLLECT_EVIDENCE_ROOTS` | Roots allowed for analysis (`os.pathsep`-separated; relative to the project root) | `evidence;cases` |
 | `IRCOLLECT_WORK_DIR` | Temporary copies / out.json | `%TEMP%\ir-collect-mcp` |
 | `IRCOLLECT_EXPECTED_SHA256` | Expected integrity value (or read from the manifest) | `5c00...` |
@@ -328,7 +328,7 @@ semantics (read-only, leads-not-verdicts, schema meaning, argument limits). Resp
 |---|---|---|
 | **M1 skeleton + flagship** | `server.py` (FastMCP), `get_ircollect_info`, `analyze_artifact_folder`, path allowlist, `work_on_copy`, reading the out file, sample-case integration test | ✅ Done |
 | **M2 remaining tools** | `ingest_analysis_report`, `correlate_hosts`, `expand_investigation_graph` + their limits / validation | ✅ Done |
-| **M3 ecosystem integration** | External Tools manifest registration + SHA-256, IR_Collect.exe at a fixed path, MyIRTeam `mcp_config.json` with `ir-collect` side by side, `deep-artifact-analysis` skill + `/deep-analysis` workflow / entry point, AGENTS.md boundary alignment, Claude/Codex/Cursor usage notes | ✅ Done |
+| **M3 ecosystem integration** | External Tools manifest registration + SHA-256, 9SEC_EvidW.exe at a fixed path, MyIRTeam `mcp_config.json` with `ir-collect` side by side, `deep-artifact-analysis` skill + `/deep-analysis` workflow / entry point, AGENTS.md boundary alignment, Claude/Codex/Cursor usage notes | ✅ Done |
 | **Collection (gated)** | `collect_triage_package` (`-c`) — three gates (`IRCOLLECT_ALLOW_COLLECTION=1` deployment switch + `acknowledge_live_response=true` call confirmation + MCP elicitation human approval, fail closed), off by default, never in an automatic flow, outputs a ZIP + SHA-256; real collection is triggered by hand with `tests/e2e_collect_manual.py` | ✅ Done |
 
 ---
@@ -336,7 +336,7 @@ semantics (read-only, leads-not-verdicts, schema meaning, argument limits). Resp
 ## 11. Open questions and risks
 
 1. **Where the server code lives** (recommended: its own folder `ir-collect-mcp/`, which can later become a separate repository; decoupled from both MyIRTeam and IR_Collect).
-2. **Distributing IR_Collect.exe**: a build artifact at a fixed path + SHA-256 (the External Tools process). **Version / schema alignment**:
+2. **Distributing 9SEC_EvidW.exe**: a build artifact at a fixed path + SHA-256 (the External Tools process). **Version / schema alignment**:
    the server records the schema versions it understands; if the exe emits a newer schema version → warn rather than crash.
 3. **Windows-only exe**: v1 is Windows only. Mitigation: a future self-contained .NET build of IR_Collect, or on
    non-Windows the server offers only `ingest_analysis_report` (pure JSON reading, no exe needed).

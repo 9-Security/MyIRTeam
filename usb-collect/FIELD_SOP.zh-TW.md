@@ -11,7 +11,7 @@
 
 1. [ ] 確認**授權**範圍。
 2. [ ] USB 可寫、空間足夠、專用於本任務。
-3. [ ] （建議）已驗過 `IR_Collect.exe` SHA-256 對上 `CHECKSUMS.txt`。
+3. [ ] （建議）已驗過 `9SEC_EvidW.exe` SHA-256 對上 `CHECKSUMS.txt`。
 
 ## 採集（在端點上）
 
@@ -19,14 +19,16 @@
 5. [ ] 右鍵 `COLLECT.bat` → **以系統管理員身分執行**。
        （沒提權 = 缺 $MFT/hive/SRUM，只是部分採集。）
 6. [ ] 記下畫面上的 **UTC 時間** 與 **採集器 SHA-256**。
-7. [ ] 等它跑完（數分鐘）——**不要拔 USB**。
+7. [ ] 出現確認提示時，先輸入 `YES` 按 Enter，再輸入 `FORENSIC-STRICT` 按 Enter。
+       （輸入其他內容會取消採集。）
+8. [ ] 等它跑完（數分鐘）——**不要拔 USB**。
 
 ## 採集後
 
-8. [ ] 確認產生 `<HOST>-<UTC>.zip` 與 `.zip.sha256`。
-9. [ ] 驗雜湊:`Get-FileHash .\<HOST>-<UTC>.zip -Algorithm SHA256` 要等於 `.sha256` 內容。
-10. [ ] 案件筆記記下:現場時間、授權依據、USB 序號、主機名。
-11. [ ] **安全退出** USB。分析回實驗室做。
+9. [ ] 確認產生 `<HOST>-<UTC>.zip` 與 `.zip.sha256`。
+10. [ ] 驗雜湊:`Get-FileHash .\<HOST>-<UTC>.zip -Algorithm SHA256` 要等於 `.sha256` 內容。
+11. [ ] 案件筆記記下:現場時間、授權依據、USB 序號、主機名。
+12. [ ] **安全退出** USB。分析回實驗室做。
 
 ## 多台主機
 

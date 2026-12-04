@@ -31,7 +31,7 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 
 ## 5 分鐘上手
 
-[合成示範案例](examples/demo-case/README.zh-TW.md)帶你走過一起虛構的跨兩台主機入侵（巨集文件、編碼 PowerShell、排程工作、以服務帳號橫向移動、新增服務），任何作業系統都能執行，不需要 `IR_Collect.exe` 或真實證據。可以把 agent 的結果和[報告範例](examples/demo-case/example-report.md)比較；範例依照所有 workflow 共用的[調查報告範本](templates/report-template.md)撰寫。
+[合成示範案例](examples/demo-case/README.zh-TW.md)帶你走過一起虛構的跨兩台主機入侵（巨集文件、編碼 PowerShell、排程工作、以服務帳號橫向移動、新增服務），任何作業系統都能執行，不需要 `9SEC_EvidW.exe` 或真實證據。可以把 agent 的結果和[報告範例](examples/demo-case/example-report.md)比較；範例依照所有 workflow 共用的[調查報告範本](templates/report-template.md)撰寫。
 
 ## Agent-neutral 核心
 
@@ -65,7 +65,7 @@ documentation, and anonymous test fixtures. It intentionally excludes:
 - real endpoint evidence, collected ZIP files, sidecars, and forensic reports;
 - machine-specific MCP or agent configuration;
 - third-party executables, DLLs, parser maps/plugins, and rule bundles;
-- the separately built or distributed `IR_Collect.exe` field collector.
+- the separately built or distributed `9SEC_EvidW.exe` field collector.
 
 Install optional tools locally according to
 [`External Tools/README.md`](External%20Tools/README.md). Their expected versions,
@@ -172,7 +172,7 @@ python -m coverage report                                # 低於 fail_under 時
 
 ```powershell
 python artifact-forensic-mcp\tests\e2e_static_tools.py   # installed pinned tools; missing tools are SKIP
-python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_Collect.exe; missing tool is SKIP
+python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned 9SEC_EvidW.exe; missing tool is SKIP
 ```
 
 - **工具 pin 單一事實來源**：外部工具版本與 SHA-256 只在 [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json) 維護；`mcp_env_pin` 指定對應的 server 環境變數。`portable_setup.py` 由此產生 per-machine config，`--write-reference` 重產 `mcp-config.example.json` 與 `.agents/mcp_config.json`。Server 內建的 `BUNDLED_*` 常數是執行期備援，由 `static_validate.py` 強制與 manifest 相同。

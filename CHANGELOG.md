@@ -63,6 +63,24 @@ Changes to the standalone ledger package are listed in
   (enforced by `tests/static_validate.py`) until a planned migration.
 - Changes not yet released go under `## Unreleased` in this file.
 
+- The bundled IR_Collect engine moves from 0.24.2 to 0.26.0 (SHA-256
+  `28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00`, taken
+  from the verified v0.26.0 release ZIP). This updates the `BUNDLED_IRCOLLECT_SHA256`
+  pin, `mcp-config.example.json`, `.agents/mcp_config.json`, the external-tools
+  manifest, `usb-collect/CHECKSUMS.txt`, and the deployment checklists.
+- The engine executable keeps the release file name `9SEC_EvidW.exe`, which
+  IR_Collect has used since 0.25.1, instead of being renamed to
+  `IR_Collect.exe`. The default engine path is now
+  `External Tools/IR_Collect/9SEC_EvidW.exe`, and the USB kit runs
+  `usb-collect/9SEC_EvidW.exe`. Put the v0.26.0 release binary there unchanged;
+  an old `IR_Collect.exe` is no longer used, and an `IRCOLLECT_EXE` override
+  must point at the new file.
+- The USB field docs (`usb-collect/` manual, SOP, and README in both languages)
+  now describe the two ForensicStrict confirmations that `COLLECT.bat` shows
+  since IR_Collect 0.25.0: type `YES`, then `FORENSIC-STRICT`. Any other answer
+  cancels with exit code 3. The docs also explain exit code 4: the collection
+  finished, but with coverage gaps.
+
 ### Fixed
 
 - An unknown `response_format` (for example a typo such as `evidence-v1`) is now
@@ -121,6 +139,12 @@ Changes to the standalone ledger package are listed in
   The AGY adapter, `AI_AGENT_GUIDE.md`, and their translations describe the same
   steps, and `tests/test_workflow_gates.py` pins the routing. A ZIP's parent
   directory must now also be under `ARTIFACT_EVIDENCE_ROOTS`.
+
+- The `ir-collect` server now starts IR_Collect with stdin closed. Since
+  IR_Collect 0.25.0, `-c` under a ForensicStrict profile asks for confirmation
+  on the console. With an inherited stdin, that prompt would read the MCP
+  JSON-RPC pipe. Now `collect_triage_package` gets exit code 3 and no ZIP, and
+  its error message points to `COLLECT.bat` for ForensicStrict.
 
 ## 1.5.0 — 2026-12-04
 

@@ -40,7 +40,7 @@
       "id": "engine-gate-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Treat the engine as verified only when get_ircollect_info reports that IR_Collect.exe exists, a trusted SHA-256 pin is configured, and integrity.match is true. A missing pin, a mismatch, or an unreadable engine is not verified: engine operations refuse to run, so route to the engine-unavailable decision. With a verified engine, check the sidecar of every supplied triage ZIP before any analysis; otherwise analyze directly.",
+      "description": "Treat the engine as verified only when get_ircollect_info reports that 9SEC_EvidW.exe exists, a trusted SHA-256 pin is configured, and integrity.match is true. A missing pin, a mismatch, or an unreadable engine is not verified: engine operations refuse to run, so route to the engine-unavailable decision. With a verified engine, check the sidecar of every supplied triage ZIP before any analysis; otherwise analyze directly.",
       "outputs": [
         "engine_verified",
         "engine_limitation"
@@ -55,7 +55,7 @@
       "id": "engine-unavailable-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "IR_Collect.exe is missing, unverified, or its identity could not be confirmed. Ingesting an existing IR_Collect JSON report does not execute the engine, so when every supplied input is an existing IR_Collect JSON report (summary_v3, correlation_v1, or graph_v1) continue with report ingestion only and record the engine status as a limitation. Folder and ZIP analysis, correlate_hosts, and expand_investigation_graph require the verified engine: when any supplied input needs them, stop and report the engine blocker.",
+      "description": "9SEC_EvidW.exe is missing, unverified, or its identity could not be confirmed. Ingesting an existing IR_Collect JSON report does not execute the engine, so when every supplied input is an existing IR_Collect JSON report (summary_v3, correlation_v1, or graph_v1) continue with report ingestion only and record the engine status as a limitation. Folder and ZIP analysis, correlate_hosts, and expand_investigation_graph require the verified engine: when any supplied input needs them, stop and report the engine blocker.",
       "outputs": [
         "engine_limitation",
         "report_only_scope"
@@ -426,7 +426,7 @@
   "completion_criteria": [
     "IR_Collect engine identity and integrity status are recorded.",
     "When the engine is unavailable, only existing IR_Collect JSON reports are ingested, and the engine status is reported as a limitation of the analysis.",
-    "Folder and ZIP analysis, cross-host correlation, and graph expansion run only when IR_Collect.exe exists, a trusted SHA-256 pin is configured, and the pin matches.",
+    "Folder and ZIP analysis, cross-host correlation, and graph expansion run only when 9SEC_EvidW.exe exists, a trusted SHA-256 pin is configured, and the pin matches.",
     "Before ZIP sidecar discovery or verification, the artifact-forensic server and analyzer versions, integrity, evidence roots, limits, and unavailable analyzers are recorded.",
     "ZIP sidecar presence is decided only from a complete, non-recursive artifact-forensic inventory of the ZIP's parent directory; an incomplete inventory stops the workflow.",
     "When an exact adjacent ZIP sidecar is supplied, the ZIP itself has one clean MATCH before analysis; a mismatch or an incomplete verification stops the workflow.",

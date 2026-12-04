@@ -3,7 +3,7 @@
 English | [繁體中文](README.zh-TW.md)
 
 Try a complete MyIRTeam investigation without a real incident, without
-`IR_Collect.exe`, and on any operating system. The case is a small fictional
+`9SEC_EvidW.exe`, and on any operating system. The case is a small fictional
 intrusion across two Windows hosts, written as IR_Collect JSON reports.
 
 > **Everything here is synthetic.** The reports were written by hand in
@@ -39,7 +39,7 @@ intrusion across two Windows hosts, written as IR_Collect JSON reports.
    IRCOLLECT_EVIDENCE_ROOTS=examples/demo-case/evidence
    ```
 
-   The demo needs no engine. The table below assumes `IR_Collect.exe` is not
+   The demo needs no engine. The table below assumes `9SEC_EvidW.exe` is not
    installed; if it is, the engine check succeeds and the workflow reaches the
    same report ingestion through its normal offline-analysis step.
 
@@ -61,7 +61,7 @@ intrusion across two Windows hosts, written as IR_Collect JSON reports.
 | Step | Tool | Expected |
 |---|---|---|
 | Route | `myirteam-core/resolve_investigation_intent` | `deep-analysis`, no missing inputs |
-| Engine check | `ir-collect/get_ircollect_info` | `FAILED` (no `IR_Collect.exe`) |
+| Engine check | `ir-collect/get_ircollect_info` | `FAILED` (no `9SEC_EvidW.exe`) |
 | Decision | agent | All inputs are reports, so continue on the report-only path and record the engine as a limitation |
 | Ingest | `ir-collect/ingest_analysis_report` × 4 | `SUCCESS`; Guided Hunt leads labelled `UNCONFIRMED` |
 | Analysis and review | agent | Causal chain across both hosts; Teams lead contradicted |

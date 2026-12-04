@@ -63,7 +63,7 @@ reporting.
 The [synthetic demo case](examples/demo-case/README.md) walks through a fictional
 two-host intrusion (macro document, encoded PowerShell, scheduled task, lateral
 movement with a service account, new service) on any operating system, without
-`IR_Collect.exe` or real evidence. Compare your agent's answer with the
+`9SEC_EvidW.exe` or real evidence. Compare your agent's answer with the
 [example report](examples/demo-case/example-report.md), which follows the
 [investigation report template](templates/report-template.md) every workflow uses.
 
@@ -116,7 +116,7 @@ documentation, and anonymous test fixtures. It intentionally excludes:
 - real endpoint evidence, collected ZIP files, sidecars, and forensic reports;
 - machine-specific MCP or agent configuration;
 - third-party executables, DLLs, parser maps/plugins, and rule bundles;
-- the separately built or distributed `IR_Collect.exe` field collector.
+- the separately built or distributed `9SEC_EvidW.exe` field collector.
 
 Install optional tools locally according to
 [`External Tools/README.md`](External%20Tools/README.md). Their expected versions,
@@ -275,7 +275,7 @@ suite:
 
 ```powershell
 python artifact-forensic-mcp\tests\e2e_static_tools.py   # installed pinned tools; missing tools are SKIP
-python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_Collect.exe; missing tool is SKIP
+python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned 9SEC_EvidW.exe; missing tool is SKIP
 ```
 
 - **Single source of truth for tool pins**: external tool versions and SHA-256 values
