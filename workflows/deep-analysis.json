@@ -55,21 +55,114 @@
       "id": "engine-unavailable-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "9SEC_EvidW.exe is missing, unverified, or its identity could not be confirmed. Ingesting an existing IR_Collect JSON report does not execute the engine, so when every supplied input is an existing IR_Collect JSON report (summary_v3, correlation_v1, or graph_v1) continue with report ingestion only and record the engine status as a limitation. Folder and ZIP analysis, correlate_hosts, and expand_investigation_graph require the verified engine: when any supplied input needs them, stop and report the engine blocker.",
+      "description": "9SEC_EvidW.exe is missing, unverified, or its identity could not be confirmed, or the ir-collect server is not loaded. The engine must not run: the ir-collect server refuses unverified engines anyway. The ir-collect server refuses every engine operation (analysis, correlation, graph expansion) unless the engine SHA-256 pin matches, and when the server is not loaded those tools do not exist; this workflow state machine keeps no memory, so this state also routes by agent judgment. When the ir-collect server itself is not loaded, IR_Collect JSON reports cannot be ingested either and are recorded as unanalyzed. Ingested reports keep their own engine facts, Guided Hunt leads, and correlation. Folders and ZIPs analyzed from raw artifacts get no engine facts or Guided Hunt. New cross-host correlation and graph expansion are unavailable. A folder or ZIP can still be analyzed from its raw artifacts with artifact-forensic, which verifies its own analyzers: when a triage ZIP is supplied, check its sidecar first; otherwise route the inputs directly. Stop only when no supplied input can be analyzed this way.",
       "outputs": [
         "engine_limitation",
-        "report_only_scope"
+        "engine_free_scope"
       ],
       "transitions": {
-        "reports_only": "report-ingest",
-        "engine_required": "stopped"
+        "with_zip": "engine-free-preflight",
+        "without_zip": "input-layout-decision",
+        "nothing_analyzable": "stopped"
+      }
+    },
+    {
+      "id": "engine-free-preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Before using artifact-forensic on a triage ZIP while the IR_Collect engine is unavailable, record its server version, analyzer versions and SHA-256 integrity, evidence roots, and bounded limits. A missing optional analyzer is retained as a limitation and does not block the built-in inventory and sidecar tools; the next step is input routing after sidecar handling.",
+      "tool": "artifact-forensic/get_artifact_forensic_info",
+      "arguments": {},
+      "outputs": [
+        "artifact_forensic_version",
+        "analyzers",
+        "evidence_roots",
+        "limits",
+        "tool_limitations"
+      ],
+      "transitions": {
+        "success": "engine-free-sidecar-discovery",
+        "degraded": "engine-free-sidecar-discovery",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "engine-free-sidecar-discovery",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "For each supplied triage ZIP while the IR_Collect engine is unavailable, inventory its parent directory through artifact-forensic without recursion or hashing, to find only the adjacent <zip filename>.sha256 sidecar. Do not use Shell or direct filesystem access to look for it.",
+      "tool": "artifact-forensic/inventory_evidence_path",
+      "arguments": {
+        "recursive": false,
+        "include_sha256": false,
+        "max_files": 5000
+      },
+      "outputs": [
+        "parent_inventory",
+        "discovered_file_count",
+        "returned_file_count",
+        "truncated",
+        "warnings"
+      ],
+      "transitions": {
+        "success": "engine-free-sidecar-presence-decision",
+        "degraded": "engine-free-sidecar-presence-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "engine-free-sidecar-presence-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Use only the MCP-returned parent-directory inventory. The sidecar is the file named <zip filename>.sha256, compared case-insensitively because evidence folders are often on Windows; when more than one name matches, the sidecar is ambiguous. When the sidecar is listed, verify it. When the inventory is complete and does not list it, record that no external sidecar was supplied. Stop when the inventory is truncated, incomplete, or cannot establish whether a single sidecar exists; the operator can move the ZIP and its sidecar into a folder of their own and start a new investigation. Repeat discovery and verification for each supplied ZIP. The engine is unavailable; after every ZIP has a verified match or no sidecar, continue to input routing instead of engine analysis.",
+      "outputs": [
+        "sidecar_status",
+        "selected_sidecar_path",
+        "sidecar_discovery_limitations"
+      ],
+      "transitions": {
+        "sidecar_available": "engine-free-verify-sidecar",
+        "sidecar_not_observed": "input-layout-decision",
+        "sidecar_not_observed_next_zip": "engine-free-sidecar-discovery",
+        "inventory_incomplete": "stopped"
+      }
+    },
+    {
+      "id": "engine-free-verify-sidecar",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Verify the exact adjacent SHA-256 sidecar without modifying the ZIP or manifest.",
+      "tool": "artifact-forensic/verify_sha256_manifest",
+      "arguments": {},
+      "outputs": ["hash_verification", "integrity_limitations"],
+      "transitions": {
+        "success": "engine-free-sidecar-integrity-decision",
+        "degraded": "engine-free-sidecar-integrity-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "engine-free-sidecar-integrity-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Continue only when the ZIP being checked has exactly one MATCH result and the manifest reports no MISMATCH, MISSING, INVALID, or SKIPPED entry, no invalid lines, and no truncation. Stop when the ZIP mismatches its sidecar or cannot be verified completely; do not analyze bytes that failed verification. When another supplied ZIP has not been checked yet, return to sidecar discovery for it. The engine is unavailable; when every ZIP is checked, continue to input routing instead of engine analysis.",
+      "outputs": [
+        "sidecar_integrity_decision",
+        "verified_zip_sha256",
+        "integrity_stop_reason"
+      ],
+      "transitions": {
+        "verified_match": "input-layout-decision",
+        "verified_match_next_zip": "engine-free-sidecar-discovery",
+        "mismatch": "stopped",
+        "unverifiable": "stopped"
       }
     },
     {
       "id": "report-ingest",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Ingest each supplied IR_Collect JSON report without running the engine. Preserve the report's tool version, evidence digest, generation time, coverage reporting, warnings, Guided Hunt leads, shared entities, and graph relationships exactly as returned.",
+      "description": "Ingest each supplied IR_Collect JSON report without running the engine. Preserve the report's tool version, evidence digest, generation time, coverage reporting, warnings, Guided Hunt leads, shared entities, and graph relationships exactly as returned. Return to the input routing for the next input.",
       "tool": "ir-collect/ingest_analysis_report",
       "arguments": {},
       "outputs": [
@@ -83,9 +176,9 @@
         "load_warnings"
       ],
       "transitions": {
-        "success": "causal-analysis",
-        "degraded": "causal-analysis",
-        "failed": "stopped"
+        "success": "input-layout-decision",
+        "degraded": "input-layout-decision",
+        "failed": "input-layout-decision"
       }
     },
     {
@@ -211,7 +304,7 @@
       "id": "input-layout-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Take the supplied inputs one at a time and route each one; every route returns here, and once every input is routed continue to correlation. Route on the input_layout that analyze_artifact_folder and analyze_triage_zip return, also with an error result; it is classified from file names only. The engine builds facts only from IR_Collect output and UAC collections. When input_layout.kind is ir_collect and the engine returned facts, keep the engine result: a folder needs nothing more, and a ZIP goes to the engine ZIP enrichment check. When the kind is unrecognized or undetermined, or the engine returned no facts (fact_count 0), or the engine or ZIP extraction failed, the input is a package the engine cannot parse, such as a KAPE, Velociraptor, or CyLR collection or a manual copy: record that engine facts, Guided Hunt, and cross-host correlation do not cover it, as a coverage limitation and never as evidence that activity did not occur, and analyze its raw artifacts with artifact-forensic. When the kind is mixed, keep the engine result for the marked part and analyze the raw artifacts of its unmarked_subtrees. A ZIP goes to archive member inventory, because its artifact-forensic preflight and sidecar check already ran; a folder goes to the folder preflight. A UAC collection is a Unix collection and artifact-forensic has only Windows parsers: when it has no engine facts, record that as a coverage limitation instead of sending it to the raw route. An ingested IR_Collect JSON report has no input_layout and keeps the engine path. An input that failed for a path, configuration, or report error is recorded as a gap; stop only when no input can be analyzed.",
+      "description": "Take the supplied inputs one at a time and route each one; every route returns here, and once every input is routed, a verified-engine run continues with all_inputs_routed (correlation), and an engine-free run with all_inputs_routed_without_engine (straight to causal analysis). Route on the input_layout that analyze_artifact_folder and analyze_triage_zip return, also with an error result; it is classified from file names only. The engine builds facts only from IR_Collect output and UAC collections. When input_layout.kind is ir_collect and the engine returned facts, keep the engine result: a folder needs nothing more, and a ZIP goes to the engine ZIP enrichment check. When the kind is unrecognized or undetermined, or the engine returned no facts (fact_count 0), or the engine or ZIP extraction failed, the input is a package the engine cannot parse, such as a KAPE, Velociraptor, or CyLR collection or a manual copy: record that engine facts, Guided Hunt, cross-host correlation, and graph expansion do not cover it, as a coverage limitation and never as evidence that activity did not occur, and analyze its raw artifacts with artifact-forensic. When the kind is mixed, keep the engine result for the marked part and analyze the raw artifacts of its unmarked_subtrees. A ZIP goes to archive member inventory, because its artifact-forensic preflight and sidecar check already ran; a folder goes to the folder preflight. A UAC collection is a Unix collection and artifact-forensic has only Windows parsers: when it has no engine facts, record that as a coverage limitation instead of sending it to the raw route. An ingested IR_Collect JSON report has no input_layout and keeps the engine path. When the engine is unavailable, no input has an engine result: an engine-free run uses only ingest_report (only when the ir-collect server is loaded), raw_layout_zip, and raw_layout_folder, and finishes with all_inputs_routed_without_engine; it never uses engine_zip or all_inputs_routed. Send each existing IR_Collect JSON report to report ingestion when ir-collect is loaded; record JSON reports as unanalyzed when it is not. Route every folder and ZIP to the raw route (never to the engine ZIP enrichment check), recording that engine facts, Guided Hunt, cross-host correlation, and graph expansion are unavailable for those raw-analyzed inputs; ingested reports keep their own engine facts, Guided Hunt leads, and correlation. An IR_Collect CSV case has few raw artifacts, so say that its CSVs need the engine. An input that failed for a path, configuration, or report error is recorded as a gap; stop only when no input can be analyzed.",
       "outputs": [
         "input_layout_kind",
         "engine_coverage_limitation",
@@ -222,7 +315,9 @@
         "engine_zip": "archive-enrichment-decision",
         "raw_layout_zip": "archive-inventory",
         "raw_layout_folder": "raw-folder-preflight",
+        "ingest_report": "report-ingest",
         "all_inputs_routed": "optional-correlation",
+        "all_inputs_routed_without_engine": "causal-analysis",
         "nothing_analyzable": "stopped"
       }
     },
@@ -481,8 +576,8 @@
       "id": "optional-correlation",
       "kind": "mcp_call_set",
       "owner": "mcp_server",
-      "description": "Correlate two or more host folders and expand a bounded graph only when the input set or a concrete seed makes those operations applicable.",
-      "condition": "correlate_hosts requires at least two folders; expand_investigation_graph requires a concrete seed and max_depth from 1 through 4.",
+      "description": "Correlate two or more host folders and expand a bounded graph only when the input set or a concrete seed makes those operations applicable. Both need the verified engine; when it is unavailable they are not applicable. The ir-collect server refuses every engine operation (analysis, correlation, graph expansion) unless the engine SHA-256 pin matches, and when the server is not loaded those tools do not exist; this workflow state machine keeps no memory, so this state also routes by agent judgment.",
+      "condition": "Requires the verified engine; correlate_hosts requires at least two folders; expand_investigation_graph requires a concrete seed and max_depth from 1 through 4.",
       "tools": [
         "ir-collect/correlate_hosts",
         "ir-collect/expand_investigation_graph"
@@ -495,7 +590,8 @@
       "transitions": {
         "success": "causal-analysis",
         "not_applicable": "causal-analysis",
-        "degraded": "causal-analysis"
+        "degraded": "causal-analysis",
+        "failed": "causal-analysis"
       }
     },
     {
@@ -579,8 +675,8 @@
   ],
   "completion_criteria": [
     "IR_Collect engine identity and integrity status are recorded.",
-    "When the engine is unavailable, only existing IR_Collect JSON reports are ingested, and the engine status is reported as a limitation of the analysis.",
-    "Folder and ZIP analysis, cross-host correlation, and graph expansion run only when 9SEC_EvidW.exe exists, a trusted SHA-256 pin is configured, and the pin matches.",
+    "When the engine is unavailable, the engine never runs: folders and ZIPs are analyzed only from their raw artifacts with artifact-forensic; ingested IR_Collect JSON reports keep their engine facts, Guided Hunt leads, and correlation; when the ir-collect server is not loaded, JSON reports are recorded as unanalyzed; new engine analysis, cross-host correlation, and graph expansion are unavailable, and raw-analyzed inputs lack engine facts and Guided Hunt.",
+    "Engine analysis of folders and ZIPs, cross-host correlation, and graph expansion run only when 9SEC_EvidW.exe exists, a trusted SHA-256 pin is configured, and the pin matches.",
     "Before ZIP sidecar discovery or verification, the artifact-forensic server and analyzer versions, integrity, evidence roots, limits, and unavailable analyzers are recorded.",
     "ZIP sidecar presence is decided only from a complete, non-recursive artifact-forensic inventory of the ZIP's parent directory; an incomplete inventory stops the workflow.",
     "When an exact adjacent ZIP sidecar is supplied, the ZIP itself has one clean MATCH before analysis; a mismatch or an incomplete verification stops the workflow.",
@@ -590,7 +686,7 @@
     "When ZIP coverage is materially ambiguous, archive member inventory and any selected member parse retain archive/member digests and copy status.",
     "ZIP inventory reports per-artifact collection status, eligible and blocked candidate counts, while selected member tools report parse status.",
     "ZIP members are enriched only through ZIP-member analyzers; Registry companions are limited to explicitly selected same-directory hive.LOG1/hive.LOG2 files.",
-    "Every supplied input is routed: each analyzed folder or ZIP records its input_layout; for an unrecognized, undetermined, or mixed layout, an engine result without facts, or an engine or extraction failure, the report states that engine facts, Guided Hunt, and correlation do not cover that input or subtree, and its raw artifacts are analyzed with artifact-forensic.",
+    "Every supplied input is routed: each folder or ZIP the engine analyzed records its input_layout; for an unrecognized, undetermined, or mixed layout, an engine result without facts, or an engine or extraction failure, the report states that engine facts, Guided Hunt, cross-host correlation, and graph expansion do not cover that input or subtree, and its raw artifacts are analyzed with artifact-forensic.",
     "Raw-artifact analysis covers the PRESENT artifact types that matter to the question within the 12-item budget per input, and reports the candidates left unanalyzed.",
     "Guided Hunt matches remain labeled as investigative leads.",
     "Applicable cross-host and graph results are qualified by evidence provenance.",
@@ -607,6 +703,7 @@
     "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",
     "Do not interpret parser failure or missing privilege as evidence that activity did not occur.",
     "Do not read an empty or sparse engine result for an unrecognized layout as evidence that activity did not occur.",
+    "Do not run an unverified engine, and do not read the missing engine facts, Guided Hunt, cross-host correlation, or graph expansion of a raw-only analysis as evidence that activity did not occur; ingested IR_Collect JSON reports keep the engine content they were generated with.",
     "Return dialog reports in chat only; do not create report files unless the user explicitly requests a file.",
     "Do not create an HTML report without explicit user opt-in."
   ]

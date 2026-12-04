@@ -106,7 +106,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 | 形態 | 用途 | 入口 |
 |---|---|---|
 | **Live 主機 AI 調查** | 對「目前執行 MCP server 的 Windows 主機」即時 triage | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）；工作流 ID `infection-investigation`、`event-investigation`、`file-investigation` |
-| **離線深度分析** | 對「已採集的 artifact 資料夾／ZIP」做安全複本分析、facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖；ZIP 具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable。引擎 facts 涵蓋 IR_Collect 與 UAC 收集結果；其他收集工具（KAPE、Velociraptor）的封包會改由 `artifact-forensic` 分析原始證物 | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder>`） |
+| **離線深度分析** | 對「已採集的 artifact 資料夾／ZIP」做安全複本分析、facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖；ZIP 具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable。引擎 facts 涵蓋 IR_Collect 與 UAC 收集結果；其他收集工具（KAPE、Velociraptor）的封包會改由 `artifact-forensic` 分析原始證物，沒有安裝 IR_Collect 引擎時也能使用 | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder>`） |
 | **離線 artifact hunt** | 驗證 sidecar、盤點／雜湊證據與 ZIP members，回傳明確 artifact coverage，安全定向解析 ZIP 或 standalone 的 EVTX、Prefetch、Amcache、Registry（含受限 `.LOG1/.LOG2`）、MFT／USN，檢查 PE／entropy／strings，並產生來源型態正確的 Hayabusa、capa、YARA leads | `artifact-forensic` MCP（[`artifact-forensic-mcp/`](artifact-forensic-mcp/)）；工作流 ID `offline-artifact-investigation`、`offline-file-investigation` |
 | **Model A：隨身碟採集 → 實驗室分析** | 帶鑑識 USB 到受駭端點**只採集**,回實驗室才分析(受害機不跑 AI) | 採集 [`usb-collect/`](usb-collect/) → 分析 `ir-collect` |
 

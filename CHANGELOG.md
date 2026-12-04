@@ -13,6 +13,17 @@ Changes to the standalone ledger package are listed in
 
 ### Added
 
+- `deep-analysis` works without the IR_Collect engine. When `9SEC_EvidW.exe` is
+  missing, unpinned, or fails its SHA-256 check, or the `ir-collect` server is
+  not loaded, the engine is never run and folders and ZIPs use the
+  `engine-free-preflight` sidecar chain then raw-artifact analysis through
+  `artifact-forensic`. JSON reports ingest only when `ir-collect` is loaded
+  (otherwise they are recorded as unanalyzed); ingested reports keep their engine
+  facts, Guided Hunt leads, and correlation. Raw-analyzed folders and ZIPs get no
+  engine facts or Guided Hunt, and new cross-host correlation and graph expansion
+  are unavailable. Contract docs allow this workflow-defined fallback instead of
+  stopping when the engine or `ir-collect` server is missing.
+
 - `deep-analysis` now routes packages that the IR_Collect engine cannot parse
   to `artifact-forensic`. The engine builds facts only from IR_Collect output and
   UAC collections, so a KAPE, Velociraptor, or CyLR collection used to come back

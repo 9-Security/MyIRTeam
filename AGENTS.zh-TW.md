@@ -34,7 +34,7 @@
 - 不得讀取 agent runtime 的 brain、scratch、`.system_generated`、內部步驟輸出檔或舊報告。
 - 不得建立臨時解析腳本。
 - 不得在調查期間修改專案原始碼、adapter、workflow、MCP server、MCP 設定或工具檔案。
-- 工具缺失或失敗時，不得自行修復、替換工具或建立 repair／scratch script 後繼續同一次調查；應停止受影響流程、回報阻礙，另於維護工作完成後開始新的調查。
+- 工具缺失或失敗時，不得自行修復、替換工具或建立 repair／scratch script 後繼續同一次調查；應停止受影響流程、回報阻礙，另於維護工作完成後開始新的調查。例外：所選機器可讀工作流定義的 fallback 若只使用其他已載入的 MyIRTeam MCP server，則依該 fallback 繼續，並把缺失工具列為限制（例如 IR_Collect 引擎缺失、未驗證或 `ir-collect` server 未載入時，`deep-analysis` 仍可以 `artifact-forensic` 做原始證物分析）。
 - MCP 只負責蒐集、封裝及定向篩選工具輸出；風險分類、因果關聯與鑑識結論由目前呼叫端主 AI agent 完成。
 - 對話報告只在目前聊天回傳；除非使用者明確要求檔案，否則不得建立 Markdown、JSON、HTML 或其他報告檔。
 
@@ -45,7 +45,7 @@
 - `/infection-investigation`：Autoruns 與持久化快速調查。
 - `/event-investigation`：Windows Event Log 與帳號／程序／持久化事件調查。
 - `/file-investigation <path>`：明確可疑檔案定向調查。
-- `/deep-analysis <folder-or-zip>`：對「已採集的 artifact 資料夾或 triage ZIP」（解壓後的 IR_Collect case 或 UAC 收集結果）以 `ir-collect` 做離線深度分析；ZIP 有實質 raw-artifact 覆蓋缺口時，以 `artifact-forensic` 盤點並定向解析精確 member。KAPE、Velociraptor 等其他收集工具的封包不會產生引擎 facts，會依 `input_layout` 改由 `artifact-forensic` 分析原始證物（read-only，不碰 live 主機）。
+- `/deep-analysis <folder-or-zip>`：對「已採集的 artifact 資料夾或 triage ZIP」（解壓後的 IR_Collect case 或 UAC 收集結果）以 `ir-collect` 做離線深度分析。引擎不可用時，資料夾與 ZIP 改以 `artifact-forensic` 分析原始證物（ZIP 仍須先通過 sidecar 檢查）。ZIP 有實質 raw-artifact 覆蓋缺口時，以 `artifact-forensic` 盤點並定向解析精確 member。KAPE、Velociraptor 等其他收集工具的封包不會產生引擎 facts，會依 `input_layout` 改由 `artifact-forensic` 分析原始證物（read-only，不碰 live 主機）。
 - `/offline-artifact-investigation <path> <type>`：以 `artifact-forensic` 盤點並解析單一 allowlisted standalone artifact；若來源位於 ZIP，改提供 ZIP path、精確 member path 與 type，由 archive member 工具安全解析 EVTX、Prefetch、Amcache、Registry（可明確加帶同目錄 hive `.LOG1/.LOG2`）或 NTFS artifact，並使用 ZIP-member 專用 Hayabusa／capa／YARA 補證工具。
 - `/offline-file-investigation <path>`：對單一 allowlisted 離線檔案做雜湊、格式、entropy、PE／overlay／strings、capa 與選用 YARA 靜態調查，不執行樣本。
 

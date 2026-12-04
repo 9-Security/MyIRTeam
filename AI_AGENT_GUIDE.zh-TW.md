@@ -79,7 +79,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - Guided Hunt matches 是可解釋的調查線索，不是 verdict。
 - 不執行、刪除、隔離、上傳或修改可疑檔案與持久化設定。
 - 調查中不得修改專案原始碼、adapter、workflow、MCP 設定、server 或工具檔，也不得建立臨時分析、repair 或 scratch script。
-- 工具缺失或失敗時停止或降級受影響流程並回報；不得自行修復後接續同一證據鏈。維護完成後重新載入 MCP，開始新的調查。
+- 工具缺失或失敗時停止或降級受影響流程並回報；不得自行修復後接續同一證據鏈。維護完成後重新載入 MCP，開始新的調查。例外：所選機器可讀工作流定義的 fallback 若只使用其他已載入的 MyIRTeam MCP server，則依該 fallback 繼續，並把缺失工具列為限制。
 - 對話報告只在目前聊天回傳；未經使用者明確要求，不建立 Markdown、JSON、HTML 或其他報告檔。HTML 另需明確 opt-in。
 
 角色名稱只是同一主 AI agent 的推理階段，不要求 runtime 支援角色或 subagent：
@@ -139,12 +139,12 @@ resolver 在 `resolution.resolved_input_kind` 回報輸入類型，並以 `input
 
 適用：解壓後的 IR_Collect case、UAC 收集結果、triage ZIP，或 KAPE、Velociraptor 等其他收集工具的封包。引擎只從 IR_Collect 輸出與 UAC 收集結果建立 facts；其他封包由步驟 5 改送 `artifact-forensic`。
 
-1. `get_ircollect_info` 確認 exe、版本、SHA-256、schema 與 evidence roots。只有引擎存在、已設定可信 SHA-256 pin 且相符時才算通過驗證。引擎缺失或未通過驗證時，若輸入全部是既有的 IR_Collect JSON 報告（`summary_v3`、`correlation_v1`、`graph_v1`），仍可只用 `ingest_analysis_report` 分析（不執行引擎），並把引擎狀態列為限制；資料夾、ZIP、`correlate_hosts` 與 `expand_investigation_graph` 需要已驗證的引擎，否則停止並回報阻礙。
+1. `get_ircollect_info` 確認 exe、版本、SHA-256、schema 與 evidence roots。只有引擎存在、已設定可信 SHA-256 pin 且相符時才算通過驗證。在 `engine-unavailable-decision` 時絕不執行引擎。僅在 `ir-collect` server 已載入時以 `ingest_analysis_report` 納入既有 IR_Collect JSON 報告；否則記為未分析。已納入的報告保留其引擎 facts、Guided Hunt 線索與關聯。以原始證物分析的資料夾與 ZIP 沒有引擎 facts 或 Guided Hunt；新的跨主機關聯與圖擴展都無法使用。此路徑仍對每個 ZIP 執行步驟 2，略過步驟 3 的引擎分析，但在 `ir-collect` server 已載入時仍於步驟 3 使用 `ingest_analysis_report` 納入報告，略過步驟 6，並在步驟 5 把每個資料夾與 ZIP 直接分流到原始證物分析（沒有 `input_layout`）。說明上述四項限制。引擎通過驗證時，繼續執行下列步驟 2–6。
 2. ZIP 先以 `get_artifact_forensic_info` 記錄 artifact-forensic 的版本、完整性、roots 與 limits，再以 `inventory_evidence_path`（`recursive=false`）盤點 ZIP 的父目錄，找相鄰的 `<zip>.sha256`（檔名比對不分大小寫）；存在時以 `verify_sha256_manifest` 驗證。盤點不完整或 ZIP 沒有一筆乾淨的 `MATCH` 時立即停止，不得分析未通過驗證的 ZIP。有多個 ZIP 時，全部檢查完才開始分析。
-3. 資料夾用 `analyze_artifact_folder`；ZIP 用 `analyze_triage_zip`；既有 JSON 用 `ingest_analysis_report`。
-4. ZIP 的 bounded 回應無法確認 raw artifact 覆蓋或需要定向驗證時，用 `inventory_archive_members` 取得各類 `PRESENT`／`NOT_OBSERVED`、可解析與阻擋數量，再找精確 member。結構化 artifact 用 `parse_archive_member_with_eztools`；EVTX 規則補證用 `analyze_evtx_archive_member_with_hayabusa`；程式檔依需要用 `inspect_archive_member_binary`、`analyze_archive_member_with_capa` 與 `scan_archive_member_with_yara`。不得把 ZIP member 送入 standalone 工具，也不得用 Shell 解壓替代。
-5. 依每個資料夾或 ZIP 結果的 `input_layout`（錯誤結果也會附帶）逐一分流各輸入，全部輸入處理完才進行步驟 6。`kind` 為 `unrecognized` 或 `undetermined`、`fact_count` 為 0，或引擎、ZIP 解壓失敗時，代表引擎無法解析這份封包：說明引擎 facts、Guided Hunt 與關聯都不涵蓋它，不得把空結果解讀為沒有活動，改為分析原始證物。ZIP 依步驟 4；資料夾先 `get_artifact_forensic_info`，再以遞迴的 `inventory_evidence_path` 盤點，逐一用 `parse_windows_artifact_with_eztools`、`analyze_evtx_with_hayabusa`，或 `inspect_binary_file`、`analyze_file_with_capa` 與 `scan_file_with_yara` 分析精確檔案。每個輸入最多 12 項，其餘列為缺口。`mixed` 時保留引擎結果，並對其 `unmarked_subtrees` 這樣做；沒有 fact 的 `uac` 收集結果記錄為限制，因為這些解析工具是給 Windows 用的。
-6. 兩台以上主機時用 `correlate_hosts`；有明確種子實體時用 `expand_investigation_graph`。
+3. 資料夾用 `analyze_artifact_folder`；ZIP 用 `analyze_triage_zip`（僅驗證通過的引擎）。`ir-collect` server 已載入時，既有 IR_Collect JSON 報告用 `ingest_analysis_report`（納入不重跑引擎）。
+4. 當步驟 3 的 `analyze_triage_zip` bounded 回應無法確認 raw artifact 覆蓋或需要定向驗證時（僅驗證通過的引擎），用 `inventory_archive_members` 取得各類 `PRESENT`／`NOT_OBSERVED`、可解析與阻擋數量，再找精確 member。引擎不可用的 ZIP 與其他 ZIP 原始證物分析也以相同方式使用 `inventory_archive_members` 與 ZIP-member 工具。結構化 artifact 用 `parse_archive_member_with_eztools`；EVTX 規則補證用 `analyze_evtx_archive_member_with_hayabusa`；程式檔依需要用 `inspect_archive_member_binary`、`analyze_archive_member_with_capa` 與 `scan_archive_member_with_yara`。不得把 ZIP member 送入 standalone 工具，也不得用 Shell 解壓替代。
+5. 依每個資料夾或 ZIP 結果的 `input_layout`（錯誤結果也會附帶）逐一分流各輸入，全部輸入處理完才進行步驟 6。引擎不可用時，在此把每個資料夾與 ZIP 直接分流到原始證物分析（沒有 `input_layout`）。`kind` 為 `unrecognized` 或 `undetermined`、`fact_count` 為 0，或引擎、ZIP 解壓失敗時，代表引擎無法解析這份封包：說明引擎 facts、Guided Hunt、跨主機關聯與圖擴展都不涵蓋它，不得把空結果解讀為沒有活動，改為分析原始證物。有引擎 facts 的 ZIP 僅在步驟 4 的 gap 觸發時使用步驟 4 的 `inventory_archive_members` 與 ZIP-member 工具。引擎無法解析的封包 ZIP，或引擎不可用時的任何 ZIP，則依步驟 4 使用 `inventory_archive_members` 與 ZIP-member 工具。資料夾先 `get_artifact_forensic_info`，再以遞迴的 `inventory_evidence_path` 盤點，逐一用 `parse_windows_artifact_with_eztools`、`analyze_evtx_with_hayabusa`，或 `inspect_binary_file`、`analyze_file_with_capa` 與 `scan_file_with_yara` 分析精確檔案。每個輸入最多 12 項，其餘列為缺口。`mixed` 時保留引擎結果，並對其 `unmarked_subtrees` 這樣做；沒有 fact 的 `uac` 收集結果記錄為限制，因為這些解析工具是給 Windows 用的。
+6. （僅驗證通過的引擎。）兩台以上主機時用 `correlate_hosts`；有明確種子實體時用 `expand_investigation_graph`。
 7. 將 facts、Guided Hunt leads、共享實體及圖關係交給主 AI agent 做因果與反證覆核。
 8. 保留 `tool_version`、`evidence_digest`、ZIP／member digest、是否分析複本及所有降級資訊。
 
@@ -208,8 +208,8 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 
 | 狀況 | Agent 必須採取的解讀 |
 |---|---|
-| MCP tool 未出現 | 停止受影響流程並回報 client 尚未載入 server；在調查外重新載入，之後開始新調查 |
-| Bundled EXE 不存在 | 停止受影響流程並回報部署缺口；不得在調查中自行修復，部署完成後開始新調查 |
+| MCP tool 未出現 | 停止受影響流程並回報 client 尚未載入 server；在調查外重新載入，之後開始新調查。例外：依機器可讀工作流的 fallback 只使用其他已載入的 MyIRTeam MCP server，並把缺失 server 列為限制（例如 `ir-collect` 未載入時以 `artifact-forensic` 繼續 `deep-analysis`） |
+| Bundled EXE 不存在 | 停止受影響流程並回報部署缺口；不得在調查中自行修復，部署完成後開始新調查。同一工作流 fallback 例外亦適用於僅 bundled 執行檔不可用時（例如 IR_Collect 引擎缺失或未驗證時的 `deep-analysis` 原始證物分析） |
 | Access denied | 保留錯誤並降低證據完整性 |
 | 查無目前程序／連線 | 只標示 `NOT_OBSERVED`，不推論歷史上未發生 |
 | Event Channel 失敗 | 證據來源不可用，不等於零事件 |

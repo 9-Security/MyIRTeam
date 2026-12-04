@@ -42,14 +42,15 @@ HTML_REPORT_COMPLETE
 
 切換至證據蒐集員，執行 `deep-artifact-analysis`。
 
-- 先呼叫 `get_ircollect_info`。只有引擎存在、已設定可信 SHA-256 pin 且相符時才算通過驗證；pin 未設定、雜湊不符或引擎缺失則標為證據限制。此時若輸入全部是既有 IR_Collect JSON 報告，仍可只用 `ingest_analysis_report` 繼續；資料夾、ZIP、跨主機關聯與圖擴展則停止。
+- 先呼叫 `get_ircollect_info`。只有引擎存在、已設定可信 SHA-256 pin 且相符時才算通過驗證；pin 未設定、雜湊不符或引擎缺失則標為證據限制。在 `engine-unavailable-decision` 時不得執行引擎。僅在 `ir-collect` server 已載入時以 `ingest_analysis_report` 納入既有 IR_Collect JSON 報告；否則記為未分析。已納入的報告保留其引擎 facts、Guided Hunt 線索與關聯。以 `artifact-forensic` 分析原始證物的資料夾與 ZIP 沒有引擎 facts 或 Guided Hunt（ZIP 仍須先通過 sidecar 檢查）；新的跨主機關聯與圖擴展都無法使用。
 - ZIP 先以 `get_artifact_forensic_info` 記錄 artifact-forensic 的 server／analyzer 版本、完整性、evidence roots、limits 與不可用工具。
 - 再以 `inventory_evidence_path`（`recursive=false`、`include_sha256=false`）盤點 ZIP 的父目錄，只找相鄰的 `<zip>.sha256`，檔名比對不分大小寫。盤點被截斷、不完整或無法判定是否恰有一個 sidecar 時立即停止，不得用 Shell 補看。每個 ZIP 都要完成此步與下一步，才開始分析任何 ZIP。
 - sidecar 存在時，以 `verify_sha256_manifest` 驗證 ZIP。只有 ZIP 本身一筆乾淨的 `MATCH` 才繼續；出現 `MISMATCH`、`MISSING`、`INVALID`、`SKIPPED`、無效行或截斷時立即停止，不分析該 ZIP。
-- 對每個主機資料夾 `analyze_artifact_folder`（預設對複本分析，證據夾不被改動）。
-- ZIP 使用 `analyze_triage_zip`；若 bounded 回應留下實質 raw-artifact 覆蓋缺口，先 `inventory_archive_members` 記錄各類 coverage，再只解析或補證會改變判讀的精確 member。Registry companion 只限同目錄 hive `.LOG1/.LOG2`。
-- 依每個結果（包括錯誤結果）附帶的 `input_layout` 逐一分流各輸入，全部輸入處理完才做關聯。`kind` 為 `unrecognized` 或 `undetermined`、引擎沒有產出任何 fact（`fact_count` 0），或引擎、ZIP 解壓失敗時，代表引擎無法解析這份封包（例如 KAPE 或 Velociraptor 的收集結果）：說明引擎 facts、Guided Hunt 與關聯都不涵蓋它，不得把空結果解讀為沒有活動，改為分析原始證物。`mixed` 時保留引擎結果，並對其 `unmarked_subtrees` 這樣做。ZIP 使用 `inventory_archive_members` 與 ZIP-member 工具；資料夾先呼叫 `get_artifact_forensic_info`，以 `inventory_evidence_path`（`recursive=true`）盤點，再逐一用 `parse_windows_artifact_with_eztools`、`analyze_evtx_with_hayabusa` 或 binary 工具分析。涵蓋與問題相關的證物類型，每個輸入最多 12 項，其餘列為缺口。沒有 fact 的 `uac` 收集結果只記錄為限制，因為這些解析工具是給 Windows 用的。
-- 兩台以上主機時 `correlate_hosts`；有值得追的種子時 `expand_investigation_graph`；既有報告用 `ingest_analysis_report`。
+- （僅驗證通過的引擎。）對每個主機資料夾 `analyze_artifact_folder`（預設對複本分析，證據夾不被改動）。
+- （僅驗證通過的引擎。）ZIP 使用 `analyze_triage_zip`；若 bounded 回應留下實質 raw-artifact 覆蓋缺口，先 `inventory_archive_members` 記錄各類 coverage，再只解析或補證會改變判讀的精確 member。Registry companion 只限同目錄 hive `.LOG1/.LOG2`。
+- 依每個結果（包括錯誤結果）附帶的 `input_layout` 逐一分流各輸入，全部輸入處理完才做關聯。引擎不可用時，每個資料夾與 ZIP 直接分流到原始證物分析（沒有 `input_layout`）。`kind` 為 `unrecognized` 或 `undetermined`、引擎沒有產出任何 fact（`fact_count` 0），或引擎、ZIP 解壓失敗時，代表引擎無法解析這份封包（例如 KAPE 或 Velociraptor 的收集結果）：說明引擎 facts、Guided Hunt、跨主機關聯與圖擴展都不涵蓋它，不得把空結果解讀為沒有活動，改為分析原始證物。`mixed` 時保留引擎結果，並對其 `unmarked_subtrees` 這樣做。ZIP 使用 `inventory_archive_members` 與 ZIP-member 工具；資料夾先呼叫 `get_artifact_forensic_info`，以 `inventory_evidence_path`（`recursive=true`）盤點，再逐一用 `parse_windows_artifact_with_eztools`、`analyze_evtx_with_hayabusa` 或 binary 工具分析。涵蓋與問題相關的證物類型，每個輸入最多 12 項，其餘列為缺口。沒有 fact 的 `uac` 收集結果只記錄為限制，因為這些解析工具是給 Windows 用的。
+- （僅驗證通過的引擎。）兩台以上主機時 `correlate_hosts`；有值得追的種子時 `expand_investigation_graph`。
+- `ir-collect` server 已載入時，既有 IR_Collect JSON 報告用 `ingest_analysis_report`。
 - 產出 facts 摘要、Guided Hunt 線索、關聯／圖與 `analysis_provenance`。
 
 ### 2. @shar 因果分析
@@ -73,11 +74,11 @@ HTML_REPORT_COMPLETE
 
 | 狀況 | 處理方式 |
 |---|---|
-| ir-collect 未註冊 | 停止並回報 client/server 未載入；不得在調查中自行改設定，維護完成後開始新調查 |
-| 9SEC_EvidW.exe 缺失、pin 未設定或 SHA-256 不符 | 標為引擎不可用／完整性未通過，不宣稱重啟可修復 |
+| ir-collect 未註冊 | 回報 client/server 未載入，視為引擎不可用：資料夾與 ZIP 只以 `artifact-forensic` 分析原始證物；不得在調查中自行改設定 |
+| 9SEC_EvidW.exe 缺失、pin 未設定或 SHA-256 不符 | 標為引擎不可用／完整性未通過，絕不執行它；改做原始證物分析，並回報缺少引擎涵蓋；不宣稱重啟可修復 |
 | ZIP 父目錄盤點不完整 | 立即停止，不得用 Shell 補看 sidecar。操作者可把 ZIP 與 sidecar 移到獨立資料夾後開始新調查 |
 | ZIP sidecar 不符或無法完整驗證 | 立即停止，不分析該 ZIP；保留驗證結果與限制 |
-| 資料夾或 ZIP 在 evidence roots 之外 | 回報設定限制，請使用者調整 `IRCOLLECT_EVIDENCE_ROOTS`；ZIP 的父目錄也必須位於 `ARTIFACT_EVIDENCE_ROOTS` 之下 |
-| 其他收集工具的封包（不是 IR_Collect 或 UAC 格式，或引擎沒有產出 fact） | 以 `artifact-forensic` 分析原始證物；說明引擎 facts、Guided Hunt 與關聯不涵蓋它 |
+| 資料夾或 ZIP 在 evidence roots 之外 | 回報設定限制；引擎分析需要 `IRCOLLECT_EVIDENCE_ROOTS`，資料夾的原始證物分析需要 `ARTIFACT_EVIDENCE_ROOTS`，ZIP 的父目錄必須位於 `ARTIFACT_EVIDENCE_ROOTS` 之下 |
+| 其他收集工具的封包（不是 IR_Collect 或 UAC 格式，或引擎沒有產出 fact） | 以 `artifact-forensic` 分析原始證物；說明引擎 facts、Guided Hunt、跨主機關聯與圖擴展不涵蓋它 |
 | raw hive 需提權而降級 | 標示為證據缺口，不推論無該類證據 |
 | 引擎逾時 | 保留錯誤，標示分析不完整 |

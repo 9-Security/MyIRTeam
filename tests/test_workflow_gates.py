@@ -30,6 +30,26 @@ def reachable_from(states: dict[str, dict[str, Any]], start: str) -> set[str]:
     return seen
 
 
+def reachable_without(
+    states: dict[str, dict[str, Any]],
+    start: str,
+    removed: set[str],
+) -> set[str]:
+    filtered = {
+        sid: {
+            **state,
+            "transitions": {
+                name: target
+                for name, target in state.get("transitions", {}).items()
+                if target not in removed
+            },
+        }
+        for sid, state in states.items()
+        if sid not in removed
+    }
+    return reachable_from(filtered, start)
+
+
 def test_engine_preflight_is_gated_on_a_matching_pin() -> None:
     states = load_states("deep-analysis")
     preflight = states["engine-preflight"]["transitions"]
@@ -114,7 +134,9 @@ def test_unparsed_layouts_route_to_artifact_forensic() -> None:
         "engine_zip": "archive-enrichment-decision",
         "raw_layout_zip": "archive-inventory",
         "raw_layout_folder": "raw-folder-preflight",
+        "ingest_report": "report-ingest",
         "all_inputs_routed": "optional-correlation",
+        "all_inputs_routed_without_engine": "causal-analysis",
         "nothing_analyzable": "stopped",
     }
     for marker in (
@@ -152,12 +174,106 @@ def test_unparsed_layouts_route_to_artifact_forensic() -> None:
         assert router in reachable_from(states, state_id), state_id
     assert "causal-analysis" in reachable_from(states, router)
 
+def test_unverified_engine_falls_back_to_raw_artifacts() -> None:
+    states = load_states("deep-analysis")
+    router = "input-layout-decision"
+    decision = states["engine-unavailable-decision"]
+    assert decision["transitions"] == {
+        "with_zip": "engine-free-preflight",
+        "without_zip": router,
+        "nothing_analyzable": "stopped",
+    }
+    assert decision["outputs"] == ["engine_limitation", "engine_free_scope"]
+    for marker in ("must not run", "raw artifacts", "check its sidecar first", "ir-collect server"):
+        assert marker in decision["description"], marker
+
+    assert "offline-analysis" not in reachable_from(states, "engine-unavailable-decision")
+
+    assert states["engine-free-preflight"]["tool"] == "artifact-forensic/get_artifact_forensic_info"
+    assert states["engine-free-preflight"]["transitions"] == {
+        "success": "engine-free-sidecar-discovery",
+        "degraded": "engine-free-sidecar-discovery",
+        "failed": "stopped",
+    }
+
+    free_discovery = states["engine-free-sidecar-discovery"]
+    assert free_discovery["tool"] == "artifact-forensic/inventory_evidence_path"
+    assert free_discovery["arguments"]["recursive"] is False
+    assert free_discovery["arguments"]["include_sha256"] is False
+    assert free_discovery["arguments"]["max_files"] == 5000
+    assert free_discovery["transitions"] == {
+        "success": "engine-free-sidecar-presence-decision",
+        "degraded": "engine-free-sidecar-presence-decision",
+        "failed": "stopped",
+    }
+
+    assert states["engine-free-sidecar-presence-decision"]["transitions"] == {
+        "sidecar_available": "engine-free-verify-sidecar",
+        "sidecar_not_observed": router,
+        "sidecar_not_observed_next_zip": "engine-free-sidecar-discovery",
+        "inventory_incomplete": "stopped",
+    }
+
+    assert states["engine-free-verify-sidecar"]["tool"] == "artifact-forensic/verify_sha256_manifest"
+    assert states["engine-free-verify-sidecar"]["transitions"] == {
+        "success": "engine-free-sidecar-integrity-decision",
+        "degraded": "engine-free-sidecar-integrity-decision",
+        "failed": "stopped",
+    }
+
+    assert states["engine-free-sidecar-integrity-decision"]["transitions"] == {
+        "verified_match": router,
+        "verified_match_next_zip": "engine-free-sidecar-discovery",
+        "mismatch": "stopped",
+        "unverifiable": "stopped",
+    }
+
+    verify_removed = {"engine-free-verify-sidecar"}
+    assert router in reachable_without(states, "engine-free-preflight", verify_removed)
+    engine_free_router_sources = {
+        sid
+        for sid in states
+        if sid.startswith("engine-free-")
+        for target in states[sid].get("transitions", {}).values()
+        if target == router
+    }
+    assert engine_free_router_sources == {
+        "engine-free-sidecar-presence-decision",
+        "engine-free-sidecar-integrity-decision",
+    }
+
+    engine_free_states = [sid for sid in states if sid.startswith("engine-free-")]
+    forbidden_targets = {"offline-analysis", "archive-inventory", "raw-folder-preflight"}
+    for state_id in engine_free_states:
+        tools = states[state_id].get("tools") or [states[state_id].get("tool")]
+        assert all(t is None or t.startswith("artifact-forensic/") for t in tools), state_id
+        assert not set(states[state_id].get("transitions", {}).values()) & forbidden_targets, state_id
+
+    sidecar_removed = {
+        "engine-free-sidecar-presence-decision",
+        "engine-free-sidecar-integrity-decision",
+    }
+    assert router not in reachable_without(states, "engine-free-preflight", sidecar_removed)
+
+    correlation = states["optional-correlation"]
+    assert correlation["condition"].startswith("Requires the verified engine; ")
+    assert "refuses every engine operation" in correlation["description"]
+    assert correlation["transitions"]["failed"] == "causal-analysis"
+
+    layout = states[router]
+    assert layout["transitions"]["all_inputs_routed_without_engine"] == "causal-analysis"
+    assert set(states["report-ingest"]["transitions"].values()) == {router}
+    assert "never to the engine ZIP enrichment check" in layout["description"]
+    assert "all_inputs_routed_without_engine" in layout["description"]
+
+
 def main() -> None:
     test_engine_preflight_is_gated_on_a_matching_pin()
     test_zip_sidecar_path_fails_closed()
     test_analysis_is_reachable_only_through_the_gates()
     test_unparsed_layouts_route_to_artifact_forensic()
-    print("workflow gate tests passed (4 cases).")
+    test_unverified_engine_falls_back_to_raw_artifacts()
+    print("workflow gate tests passed (5 cases).")
 
 
 if __name__ == "__main__":

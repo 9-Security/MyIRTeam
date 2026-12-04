@@ -26,6 +26,10 @@ vendor, role system, or slash-command support.
   server config, or tool files. Never attempt to repair a missing or failing tool.
 - A tool or deployment failure ends or degrades the applicable workflow state. Report
   the blocker; do not change the environment and continue the same evidence chain.
+  Exception: when the selected machine-readable workflow defines a fallback that uses
+  only other loaded MyIRTeam MCP servers, follow that fallback and report the missing
+  tool as a limitation (for example `deep-analysis` with `artifact-forensic` when the
+  IR_Collect engine is missing, unverified, or the `ir-collect` server is not loaded).
 - Tool repair belongs in a separate development session. After repair, reload MCP and
   begin a new investigation with a new evidence context.
 - Do not create subagents during a forensic investigation.
@@ -50,4 +54,6 @@ vendor, role system, or slash-command support.
   <seq>:<prev_record_hash>` then detects a rewritten ledger.
 
 If the required MCP tool is not registered, ask the user to reload or configure the
-MCP client. Do not substitute another evidence-access path.
+MCP client, unless the selected workflow defines a fallback through another loaded
+MyIRTeam MCP server (see above). Never substitute Shell, a CLI, or any other
+evidence-access path outside MyIRTeam's MCP servers.
