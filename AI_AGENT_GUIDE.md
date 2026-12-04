@@ -168,7 +168,8 @@ preflight
 |---|---|---|
 | MCP tool annotations | 四個 server 的每支工具 | 唯讀工具標示 `readOnlyHint=true`；`collect_triage_package` 標示 `readOnlyHint=false`、`destructiveHint=true`（寫入受害端可能覆寫未配置空間）。分類必須與 manifest 的 `read_only_tools`／`gated_tools` 一致，由 `tests/static_validate.py` 檢查 |
 | Evidence ledger | `local-forensic`、`ir-collect`、`artifact-forensic` | 每次工具呼叫由 server 追加一筆 JSONL 紀錄（工具、參數、UTC、狀態、`evidence_id`、回應 SHA-256），並以 `prev_hash` 串成 hash chain。預設位置 `cases/ledger/<server>/<YYYYMMDD>/`；`MYIRTEAM_LEDGER_ROOT` 可改位置，`MYIRTEAM_LEDGER=off` 可停用 |
-| Ledger 參照 | Evidence Envelope `provenance.ledger_ref` | `session_id`＋`seq` 指向對應紀錄；紀錄的 `result_sha256` 是回應 `structuredContent`（含 `ledger_ref`）canonical JSON（排序鍵、緊湊格式、UTF-8）的 SHA-256 |
+| Ledger 參照 | Evidence Envelope `provenance.ledger_ref` | `session_id`＋`seq` 指向對應紀錄；紀錄的 `result_sha256` 是回應 `structuredContent`（含 `ledger_ref`）canonical JSON（排序鍵、緊湊格式、UTF-8）的 SHA-256。`prev_record_hash` 是此回應之前的 chain head，回應離開主機後即成為外部錨點 |
+| Ledger 檔案保護 | Claude Code `.claude/settings.json` `permissions.deny` | 不論是否在調查模式，Edit／Write 都不得修改 `cases/ledger/`、`.claude/hooks/`、`.claude/settings.json`、`.claude/settings.local.json` 與 `.claude/state/`。維護這些檔案須在 Claude Code 以外進行 |
 | Gated collection 第三道閘門 | `ir-collect/collect_triage_package` | 部署閘門與 `acknowledge_live_response` 之後，再以 MCP elicitation 要求人員確認並填寫 operator；client 不支援 elicitation 時拒絕執行（fail closed）。只有部署明確設定 `IRCOLLECT_REQUIRE_ELICITATION=0` 才略過 |
 | Client 端調查模式 | Claude Code `.claude/settings.json` hooks | resolver 導向 workflow 後進入調查模式，阻擋 Shell、寫檔（使用者 opt-in 後僅允許新建 `reports/*.html`）、subagent、以路徑或 pattern 直接讀取證據（不分大小寫）與 live collection；非 MyIRTeam 的 MCP 工具與 resources 需核准；使用者以 `#end-investigation` 結束。其他 runtime 應以各自的 permission／sandbox 機制實作同等控制 |
 
@@ -176,7 +177,12 @@ Ledger 驗證屬調查外的維護或覆核工作：
 
 ```text
 python -m myirteam_common.ledger verify cases/ledger/<server>/<YYYYMMDD>/<file>.jsonl
+python -m myirteam_common.ledger verify <file>.jsonl --anchor <seq>:<prev_record_hash> [--anchor ...]
 ```
+
+Hash chain 只能偵測「無法重算整條鏈」的修改；任何能寫入 ledger 檔的程序（例如維護模式下的 Shell）都能改寫紀錄並重算所有 hash。因此報告引用 `provenance.ledger_ref` 時須包含 `seq` 與 `prev_record_hash`，並把它保存在主機以外（工單、SIEM、案件系統）。覆核時以 `--anchor` 帶入這些值：檔案被整份改寫或截斷時，對應錨點會驗證失敗。最後一次呼叫的紀錄由下一次呼叫的 `prev_record_hash` 錨定。
+
+殘餘風險：Claude Code 的 deny 規則與 hooks 只約束 agent 的檔案工具，不是對抗惡意程序的安全邊界；Shell 仍可在調查模式外修改檔案。正式分析主機應以作業系統權限讓 `cases/ledger/` 只允許 MCP server 執行帳號寫入，並將 `.claude/` 設為唯讀。
 
 Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中。
 

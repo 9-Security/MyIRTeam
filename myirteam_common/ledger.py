@@ -282,10 +282,15 @@ class EvidenceLedger:
             seq = self._next_seq
             envelope = _is_evidence_envelope(response)
             if envelope:
+                # prev_record_hash is the chain head before this record. Once
+                # the response leaves the host (chat transcript, ticket, SIEM)
+                # it anchors every earlier record: rewriting the local file,
+                # even with recomputed hashes, cannot reproduce this value.
                 response["provenance"]["ledger_ref"] = {
                     "session_id": self.session_id,
                     "seq": seq,
                     "ledger_file": self._path.name if self._path else None,
+                    "prev_record_hash": self._prev_hash,
                 }
             response_bytes = canonical_json_bytes(response)
             record: dict[str, Any] = {
@@ -505,9 +510,40 @@ def audited(ledger: EvidenceLedger) -> Callable[[Callable[..., Any]], Callable[.
     return decorator
 
 
-def verify_ledger_file(path: Path) -> dict[str, Any]:
-    """Verify sequence, hash chain, and record digests of one ledger file."""
+def parse_anchor(text: str) -> tuple[int, str]:
+    """Parse an external anchor written as ``SEQ:PREV_RECORD_HASH``."""
+    seq_text, separator, digest = str(text).strip().partition(":")
+    digest = digest.strip().lower()
+    try:
+        seq = int(seq_text)
+    except ValueError:
+        seq = -1
+    if (
+        not separator
+        or seq < 1
+        or len(digest) != 64
+        or any(char not in "0123456789abcdef" for char in digest)
+    ):
+        raise ValueError(
+            f"anchor {text!r} must be SEQ:PREV_RECORD_HASH with SEQ >= 1 and a 64-hex SHA-256"
+        )
+    return seq, digest
+
+
+def verify_ledger_file(
+    path: Path,
+    anchors: list[tuple[int, str]] | None = None,
+) -> dict[str, Any]:
+    """Verify sequence, hash chain, and record digests of one ledger file.
+
+    ``anchors`` are ``(seq, prev_record_hash)`` pairs copied from
+    ``provenance.ledger_ref`` of responses kept outside this host. Each anchor
+    requires record ``seq - 1`` to exist with exactly that ``record_hash``.
+    The chain alone detects edits only when the attacker cannot recompute it;
+    an anchor also detects a file rewritten with recomputed hashes.
+    """
     errors: list[str] = []
+    record_hashes: dict[int, str] = {}
     records = 0
     session_id: str | None = None
     prev_hash = GENESIS_PREV_HASH
@@ -545,15 +581,29 @@ def verify_ledger_file(path: Path) -> dict[str, Any]:
             if record.get("record_hash") != actual:
                 errors.append(f"line {line_number}: record_hash mismatch")
             prev_hash = str(record.get("record_hash"))
+            record_hashes[records] = prev_hash
             records += 1
     if records == 0 and not errors:
         errors.append("ledger is empty")
+    anchor_list = list(anchors or [])
+    for anchor_seq, anchor_hash in anchor_list:
+        recorded = record_hashes.get(anchor_seq - 1)
+        if recorded is None:
+            errors.append(
+                f"anchor seq {anchor_seq}: record {anchor_seq - 1} is missing from the ledger"
+            )
+        elif recorded != anchor_hash:
+            errors.append(
+                f"anchor seq {anchor_seq}: record {anchor_seq - 1} hash does not match the "
+                "external anchor (the ledger was rewritten or belongs to another session)"
+            )
     return {
         "path": str(path),
         "status": "VALID" if not errors else "INVALID",
         "session_id": session_id,
         "records": records,
         "last_record_hash": prev_hash if records else None,
+        "anchors_checked": len(anchor_list),
         "errors": errors,
     }
 
@@ -571,13 +621,38 @@ def find_ledger_record(path: Path, evidence_id: str) -> dict[str, Any] | None:
     return None
 
 
+USAGE = (
+    "usage: python -m myirteam_common.ledger verify <ledger.jsonl> [...]\n"
+    "       python -m myirteam_common.ledger verify <ledger.jsonl> --anchor SEQ:PREV_RECORD_HASH [...]"
+)
+
+
 def _main(argv: list[str]) -> int:
     if len(argv) < 2 or argv[0] != "verify":
-        print("usage: python -m myirteam_common.ledger verify <ledger.jsonl> [...]", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
+        return 2
+    paths: list[str] = []
+    anchors: list[tuple[int, str]] = []
+    remaining = list(argv[1:])
+    while remaining:
+        item = remaining.pop(0)
+        if item == "--anchor":
+            if not remaining:
+                print("--anchor needs a SEQ:PREV_RECORD_HASH value\n" + USAGE, file=sys.stderr)
+                return 2
+            try:
+                anchors.append(parse_anchor(remaining.pop(0)))
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
+        else:
+            paths.append(item)
+    if not paths or (anchors and len(paths) != 1):
+        print("anchors apply to exactly one ledger file\n" + USAGE, file=sys.stderr)
         return 2
     exit_code = 0
-    for raw_path in argv[1:]:
-        result = verify_ledger_file(Path(raw_path))
+    for raw_path in paths:
+        result = verify_ledger_file(Path(raw_path), anchors)
         print(json.dumps(result, ensure_ascii=False))
         if result["status"] != "VALID":
             exit_code = 1

@@ -66,5 +66,10 @@ Deterministic enforcement in Claude Code (`.claude/settings.json`):
   that marker; a new investigation then starts from the resolver again.
 - Evidence servers write a hash-chained chain-of-custody ledger under
   `cases/ledger/` by themselves. Never edit, move, or delete ledger files; cite
-  `provenance.ledger_ref` in reports when evidence integrity matters.
+  `provenance.ledger_ref` (`session_id`, `seq`, `prev_record_hash`) in reports
+  when evidence integrity matters, so the report anchors the ledger outside the
+  host.
+- `permissions.deny` blocks Edit/Write on `cases/ledger/`, `.claude/hooks/`,
+  `.claude/settings.json`, `.claude/settings.local.json`, and `.claude/state/`
+  at all times. Change those files outside Claude Code.
 

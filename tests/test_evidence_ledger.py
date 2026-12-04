@@ -19,7 +19,10 @@ from myirteam_common.ledger import (  # noqa: E402
     EvidenceLedger,
     audited,
     canonical_json_bytes,
+    _main,
     find_ledger_record,
+    parse_anchor,
+    record_digest,
     verify_ledger_file,
 )
 
@@ -85,6 +88,9 @@ def test_chain_and_response_digest(root: Path) -> None:
 
     # The digest covers exactly the response the agent received, ledger_ref included.
     assert first["provenance"]["ledger_ref"]["seq"] == 1
+    # Each response carries the chain head before its own record.
+    assert first["provenance"]["ledger_ref"]["prev_record_hash"] == records[0]["record_hash"]
+    assert second["provenance"]["ledger_ref"]["prev_record_hash"] == records[1]["record_hash"]
     assert second["provenance"]["ledger_ref"]["session_id"] == ledger.session_id
     assert records[1]["result_sha256"] == hashlib.sha256(canonical_json_bytes(first)).hexdigest()
     assert records[1]["evidence_id"] == first["evidence_id"]
@@ -130,6 +136,61 @@ def test_tamper_detection(root: Path) -> None:
     reordered = [original[0], original[2], original[1], original[3]]
     path.write_text("\n".join(reordered) + "\n", encoding="utf-8")
     assert verify_ledger_file(path)["status"] == "INVALID"
+
+
+def test_external_anchor_detects_recomputed_rewrite(root: Path) -> None:
+    ledger = EvidenceLedger("anchor", root=root, enabled=True)
+    responses = [_seal(ledger, index) for index in range(3)]
+    path = ledger.path
+    assert path is not None
+    anchors = [
+        (ref["seq"], ref["prev_record_hash"])
+        for ref in (response["provenance"]["ledger_ref"] for response in responses)
+    ]
+    intact = verify_ledger_file(path, anchors)
+    assert intact["status"] == "VALID" and intact["anchors_checked"] == 3, intact
+
+    # Rewrite record 1 and recompute every later hash: the chain alone still
+    # verifies, but the anchors kept outside the host no longer match.
+    records = read_records(path)
+    records[1]["arguments"] = {"index": 999}
+    previous = records[0]["record_hash"]
+    for record in records[1:]:
+        record["prev_hash"] = previous
+        record["record_hash"] = record_digest(record)
+        previous = record["record_hash"]
+    path.write_text(
+        "".join(canonical_json_bytes(record).decode("utf-8") + "\n" for record in records),
+        encoding="utf-8",
+    )
+    assert verify_ledger_file(path)["status"] == "VALID", "a recomputed chain passes alone"
+    rewritten = verify_ledger_file(path, anchors)
+    assert rewritten["status"] == "INVALID"
+    assert any("external anchor" in error for error in rewritten["errors"]), rewritten
+    # The anchor of seq 1 (genesis hash) still holds; later ones fail.
+    assert verify_ledger_file(path, anchors[:1])["status"] == "VALID"
+
+    # Truncating the file below an anchor is detected too.
+    path.write_text(path.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
+    truncated = verify_ledger_file(path, [anchors[2]])
+    assert truncated["status"] == "INVALID"
+    assert any("missing" in error for error in truncated["errors"]), truncated
+
+    assert parse_anchor(f" 2:{'A' * 64} ") == (2, "a" * 64)
+    for bad in ("2", f"0:{'a' * 64}", "x:" + "a" * 64, "2:abc", f"2:{'g' * 64}"):
+        try:
+            parse_anchor(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"anchor {bad!r} must be rejected")
+
+    # CLI: anchors need exactly one ledger file and a well-formed value.
+    assert _main(["verify", str(path), "--anchor", "1:" + anchors[0][1]]) == 0
+    assert _main(["verify", str(path), "--anchor", f"3:{anchors[2][1]}"]) == 1
+    assert _main(["verify", str(path), "--anchor"]) == 2
+    assert _main(["verify", str(path), "--anchor", "bad"]) == 2
+    assert _main(["verify", str(path), str(path), "--anchor", "1:" + anchors[0][1]]) == 2
+    assert _main(["verify"]) == 2
 
 
 def test_write_failure_is_visible(root: Path) -> None:
@@ -385,6 +446,7 @@ def main() -> None:
         test_failed_genesis_leaves_no_files,
         test_chain_and_response_digest,
         test_tamper_detection,
+        test_external_anchor_detects_recomputed_rewrite,
         test_write_failure_is_visible,
         test_disabled_ledger_writes_nothing,
         test_audited_decorator,
