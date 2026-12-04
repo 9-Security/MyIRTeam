@@ -92,13 +92,14 @@ fails. Run Python with `-B` so no `__pycache__` is written into the tree.
 
 ## Translations
 
-Every document is written in English, and the English version is
-authoritative. A translation must say the same thing; it may word it
+Every document has an English version, and the English version is
+authoritative; a document contributed in another language gets an English
+version before it is merged. A translation must say the same thing; it may word it
 differently, but it must not add, drop, or change a rule.
 
 - **Where it goes.** A translation sits beside its source as `X.zh-TW.md`
-  (the README also has `README.ja.md`). The AGY adapter is the exception: AGY loads every Markdown
-  file under `.agents/skills/` and `.agents/workflows/`, so its Traditional
+  (the README also has `README.ja.md`). The AGY adapter is the exception:
+  AGY loads every Markdown file under `.agents/skills/` and `.agents/workflows/`, so its Traditional
   Chinese translation lives under `docs/zh-TW/agents/` at the same relative
   path (for example `.agents/skills/autoruns.md` and
   `docs/zh-TW/agents/skills/autoruns.md`).
@@ -159,8 +160,9 @@ after the core workflow, and keep the two in step.
    `AGENTS.md` and `CLAUDE.md`: no shell, ad-hoc scripts, or self-repair
    during an investigation, no report file without an explicit request, and
    no `collect_triage_package` in a default flow.
-   `tests/static_validate_adapters.py` checks that `.agents/agents.md` still
-   states the first three.
+   `tests/static_validate_adapters.py` only checks that `.agents/agents.md`
+   still mentions ad-hoc or scratch scripts, repair, and report files, so
+   review any change to these rules by hand.
 6. **Check.**
 
    ```bash
