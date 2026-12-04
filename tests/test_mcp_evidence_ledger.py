@@ -138,7 +138,8 @@ def test_import_boundary_guard() -> None:
         (package / "bad.py").write_text(
             "import os\nimport importlib\nimport mcp.types\nfrom myirteam_common.evidence import x\n"
             "importlib.import_module('myirteam_common.ledger')\n__import__('requests')\n"
-            "name = 'x'\nimportlib.import_module(name)\n",
+            "name = 'x'\nimportlib.import_module(name)\n"
+            "from importlib import import_module as load\nload('requests')\n",
             encoding="utf-8",
         )
         violations = module.standalone_import_violations(package)
@@ -148,6 +149,7 @@ def test_import_boundary_guard() -> None:
             "bad.py:5: myirteam_common.ledger",
             "bad.py:6: requests",
             "bad.py:8: <dynamic import>",
+            "bad.py:10: requests",
         ], violations
 
 

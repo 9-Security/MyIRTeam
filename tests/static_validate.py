@@ -83,13 +83,21 @@ def standalone_import_violations(package_dir: Path) -> list[str]:
     violations: list[str] = []
     for source_path in sorted(package_dir.rglob("*.py")):
         tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+        # Names bound to importlib.import_module, including aliases.
+        loaders = {"__import__", "import_module"} | {
+            alias.asname
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module == "importlib"
+            for alias in node.names
+            if alias.name == "import_module" and alias.asname
+        }
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 modules = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.level == 0:
                 modules = [node.module or ""]
             elif isinstance(node, ast.Call) and (
-                (isinstance(node.func, ast.Name) and node.func.id in {"__import__", "import_module"})
+                (isinstance(node.func, ast.Name) and node.func.id in loaders)
                 or (isinstance(node.func, ast.Attribute) and node.func.attr == "import_module")
             ):
                 target = node.args[0] if node.args else None

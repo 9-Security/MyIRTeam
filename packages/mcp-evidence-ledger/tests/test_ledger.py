@@ -1,9 +1,9 @@
 """Tests for mcp-evidence-ledger. Standard library only.
 
-Run as a script (``python -B tests/test_ledger.py``) or with pytest. The
-installed package is used when available; otherwise ``../src`` is added to
-``sys.path``. Set ``MCP_LEDGER_EXPECT_INSTALLED=1`` to require the installed
-package (used by the clean-install check).
+Run as a script (``python -B tests/test_ledger.py``) or with pytest. By default
+``../src`` is put first on ``sys.path``, so the source next to these tests is
+tested even when another copy is installed. Set ``MCP_LEDGER_EXPECT_INSTALLED=1``
+to test the installed package instead (used by the clean-install check).
 """
 
 from __future__ import annotations
@@ -20,14 +20,16 @@ from typing import Any
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
-try:
-    import mcp_evidence_ledger as mel
-except ImportError:
+EXPECT_INSTALLED = os.environ.get("MCP_LEDGER_EXPECT_INSTALLED") == "1"
+if not EXPECT_INSTALLED:
     sys.path.insert(0, str(PACKAGE_ROOT / "src"))
-    import mcp_evidence_ledger as mel
 
-if os.environ.get("MCP_LEDGER_EXPECT_INSTALLED") == "1":
+import mcp_evidence_ledger as mel  # noqa: E402
+
+if EXPECT_INSTALLED:
     assert not Path(mel.__file__).resolve().is_relative_to(PACKAGE_ROOT / "src"), mel.__file__
+else:
+    assert Path(mel.__file__).resolve().is_relative_to(PACKAGE_ROOT / "src"), mel.__file__
 
 
 class DictAdapter:

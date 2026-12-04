@@ -3,8 +3,9 @@
 The generic evidence ledger is maintained as its own package under
 ``packages/mcp-evidence-ledger/src`` (importable as ``mcp_evidence_ledger``).
 Its in-repository copy is put first on ``sys.path`` so a portable checkout runs
-without installing anything, and a separately installed version can never
-replace the one this repository was tested with.
+without installing anything and is preferred over a separately installed
+version. This cannot override a copy a host process imported before
+``myirteam_common``; tests/test_mcp_evidence_ledger.py checks which copy loads.
 """
 
 from __future__ import annotations

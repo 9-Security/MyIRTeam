@@ -44,8 +44,12 @@ jobs:
       - name: Run the package tests against the installed copy
         working-directory: packages/mcp-evidence-ledger
         run: python -m pytest -q -p no:cacheprovider tests
-      - name: Console script
-        run: mcp-ledger verify packages/mcp-evidence-ledger/README.md || test $? -eq 1
+      - name: Console script (VALID exits 0, INVALID exits 1)
+        run: |
+          mcp-ledger verify tests/fixtures/ledger-v1/*.jsonl
+          status=0
+          mcp-ledger verify packages/mcp-evidence-ledger/README.md || status=$?
+          test "$status" -eq 1
         shell: bash
 
   # Full suite with the MCP SDK, linters, and generated-config drift check.
