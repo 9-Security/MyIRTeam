@@ -12,7 +12,7 @@ No AI / MCP runs on the victim host, keeping the footprint minimal.
 
 ## Quick start
 
-- **Field (endpoint)**: run `COLLECT.bat` elevated → it writes `<HOST>-<UTC>.zip` (+ `.sha256`) to the USB drive → verify the hash → eject safely. For the quick reference card see [`FIELD_SOP.md`](FIELD_SOP.md).
+- **Field (endpoint)**: run `COLLECT.bat` elevated → type `YES`, then `FORENSIC-STRICT` when asked → it writes `<HOST>-<UTC>.zip` (+ `.sha256`) to the USB drive → verify the hash → eject safely. For the quick reference card see [`FIELD_SOP.md`](FIELD_SOP.md).
 - **Lab**: copy the ZIP off the drive → verify the SHA-256 → make `ir-collect`'s `IRCOLLECT_EVIDENCE_ROOTS` cover its folder → the AI calls `analyze_triage_zip("<...>.zip")` (extracts and analyzes in one step).
 
 Full instructions: [`MANUAL.md`](MANUAL.md).

@@ -122,7 +122,7 @@ SERVER_INSTRUCTIONS = (
 )
 mcp = FastMCP("ir-collect", instructions=SERVER_INSTRUCTIONS)
 
-BUNDLED_IRCOLLECT_SHA256 = "d8e846c82d39592a4cb53a78d021a9b194754025a35268d74fd0370b198fac0a"
+BUNDLED_IRCOLLECT_SHA256 = "28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00"
 
 
 def ir_response(
@@ -226,13 +226,18 @@ def run_ircollect(cfg: Config, args: list[str], cwd: Path | None = None,
     This is the only place the engine is launched, and it verifies the pin itself:
     the executable is hashed and held by ``verified_engine`` for the whole run, so
     no caller can run an unpinned or swapped binary. Raises ``EngineIntegrityError``
-    (carrying the structured integrity result) instead of running."""
+    (carrying the structured integrity result) instead of running.
+
+    stdin is closed: no command reads it, and since IR_Collect 0.25.0 ``-c`` under a
+    ForensicStrict profile prompts on the console. With an inherited stdin it would
+    read the MCP JSON-RPC pipe; with DEVNULL it cancels with exit code 3."""
     cmd = [str(cfg.exe_path), *args]
     eff_timeout = timeout if timeout is not None else cfg.analyze_timeout
     try:
         with verified_engine(cfg):
             result = subprocess.run(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=eff_timeout,
                 check=False,
@@ -562,7 +567,8 @@ def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
     zip_path = out_dir / (eid + ".zip")
     if not zip_path.is_file():
         return {"error": "collection produced no ZIP (it may have failed, lacked privileges, or been blocked "
-                         "by a ForensicStrict profile).", "exit_code": rc,
+                         "by a ForensicStrict profile, which needs console confirmation and exits with "
+                         "code 3 here; use COLLECT.bat for ForensicStrict).", "exit_code": rc,
                 "stdout": out_txt[-2000:], "stderr": err_txt[-2000:]}
 
     sidecar = out_dir / (eid + ".zip.sha256")

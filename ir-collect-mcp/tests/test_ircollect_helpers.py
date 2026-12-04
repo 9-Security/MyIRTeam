@@ -155,9 +155,11 @@ def check_exe_swap_after_integrity_check(m) -> None:
         # so the refusals above are caused by the swap and not by the harness.
         exe.write_bytes(original_bytes)
         seen: list[list[str]] = []
+        seen_kwargs: list[dict] = []
 
-        def recording_run(cmd, **_kwargs):
+        def recording_run(cmd, **kwargs):
             seen.append(list(cmd))
+            seen_kwargs.append(kwargs)
             return types.SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
 
         m.subprocess.run = recording_run
@@ -166,6 +168,9 @@ def check_exe_swap_after_integrity_check(m) -> None:
         finally:
             m.subprocess.run = original_subprocess_run
         assert len(seen) == 1 and seen[0][0] == str(exe), seen
+        # The engine never reads the MCP server's stdin (the JSON-RPC pipe), e.g. a
+        # ForensicStrict console prompt under -c.
+        assert seen_kwargs[0].get("stdin") is m.subprocess.DEVNULL, seen_kwargs
         assert "produced no summary JSON" in result["error"], result
 
 

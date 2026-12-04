@@ -48,7 +48,7 @@ usb-collect\
    ```powershell
    Get-FileHash .\IR_Collect.exe -Algorithm SHA256
    ```
-   對得上才帶出門。期望值:`d8e846c82d39592a4cb53a78d021a9b194754025a35268d74fd0370b198fac0a`。
+   對得上才帶出門。期望值:`28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00`。
 3. 確認 USB **可寫**且**空間充足**(採集 ZIP 常為數百 MB;含大型 $MFT 可能更大)。
 4. 確認 USB 乾淨、專用於本次任務(避免混入無關資料)。
 
@@ -62,9 +62,10 @@ usb-collect\
 2. 插入 USB。**以系統管理員身分**執行 `COLLECT.bat`(右鍵 →「以系統管理員身分執行」)。
    - 沒提權 → `$MFT`／登錄 hive／SRUM 抓不到,只會是**部分採集**;COLLECT.bat 會擋下並提示。
 3. 螢幕會顯示:主機名、操作者、UTC 時間、輸出檔名、**採集器 SHA-256**(記下來)。
-4. 採集進行中(數分鐘)——**不要拔 USB**。ForensicStrict 會提示「live-response 會擾動系統、非零足跡」。
-5. 完成後產生 `<HOST>-<UTC>.zip` + `.zip.sha256`,並在 `collection_log.txt` 追加一行。
-6. **離開前先驗雜湊**:
+4. **確認風險**(IR_Collect 0.25.0 起):ForensicStrict 會提示「live-response 會擾動系統、非零足跡」,然後要求確認兩次。先輸入 `YES` 按 Enter,再輸入 `FORENSIC-STRICT`(大寫)按 Enter。輸入其他內容會取消採集(exit code `3`),不會產生 ZIP。
+5. 採集進行中(數分鐘)——**不要拔 USB**。
+6. 完成後產生 `<HOST>-<UTC>.zip` + `.zip.sha256`,並在 `collection_log.txt` 追加一行。exit code `4` 代表採集完成但有涵蓋缺口:ZIP 可用,缺少的項目列在 ZIP 內的 `collection_coverage.json`。
+7. **離開前先驗雜湊**:
    ```powershell
    Get-FileHash .\<HOST>-<UTC>.zip -Algorithm SHA256
    ```
@@ -113,7 +114,8 @@ usb-collect\
 | 狀況 | 處理 |
 |---|---|
 | COLLECT.bat 說要 Administrator | 右鍵「以系統管理員身分執行」 |
-| 沒產生 `<HOST>-<UTC>.zip` | 看視窗 exit code;多半是權限或 USB 空間不足;釋放空間後重跑 |
+| 沒產生 `<HOST>-<UTC>.zip` | 看視窗 exit code。`3` = ForensicStrict 確認沒有照打(先 `YES`,再 `FORENSIC-STRICT`),重跑即可;其他多半是權限或 USB 空間不足,釋放空間後重跑 |
+| `collection_log.txt` 顯示 `exit=4` | 採集完成但有涵蓋缺口;保留 ZIP,並記下 `collection_coverage.json` 列出的缺口 |
 | ZIP 雜湊對不上 `.sha256` | 視為完整性存疑,重新採集;不要用存疑證據下結論 |
 | 分析時工具回「outside evidence roots」 | 把 `IRCOLLECT_EVIDENCE_ROOTS` 指到 ZIP 所在資料夾 |
 | 分析時回「no summary JSON」 | 確認 `IRCOLLECT_EXE` 指向有效的 IR_Collect.exe(實驗室端也要有一份) |

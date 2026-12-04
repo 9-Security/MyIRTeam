@@ -48,7 +48,7 @@ usb-collect\
    ```powershell
    Get-FileHash .\IR_Collect.exe -Algorithm SHA256
    ```
-   Take the drive out only if they match. Expected value: `d8e846c82d39592a4cb53a78d021a9b194754025a35268d74fd0370b198fac0a`.
+   Take the drive out only if they match. Expected value: `28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00`.
 3. Confirm the drive is **writable** and has **enough space** (a collection ZIP is often several hundred MB; a large $MFT can make it bigger).
 4. Confirm the drive is clean and dedicated to this task (so no unrelated data gets mixed in).
 
@@ -62,9 +62,10 @@ usb-collect\
 2. Insert the USB drive. Run `COLLECT.bat` **as administrator** (right-click → "Run as administrator").
    - Not elevated → `$MFT` / registry hives / SRUM cannot be collected, so it would only be a **partial collection**; COLLECT.bat stops and tells you.
 3. The screen shows: host name, operator, UTC time, output file name, and the **collector SHA-256** (write it down).
-4. Collection runs for a few minutes — **do not remove the USB drive**. ForensicStrict warns that "live response disturbs the system; it is not a zero footprint".
-5. When it finishes, `<HOST>-<UTC>.zip` + `.zip.sha256` exist, and a line is appended to `collection_log.txt`.
-6. **Verify the hash before leaving**:
+4. **Acknowledge the risk** (IR_Collect 0.25.0 and later): ForensicStrict warns that "live response disturbs the system; it is not a zero footprint", then asks twice. Type `YES` and press Enter, then type `FORENSIC-STRICT` (upper case) and press Enter. Any other answer cancels the collection (exit code `3`) and no ZIP is written.
+5. Collection runs for a few minutes — **do not remove the USB drive**.
+6. When it finishes, `<HOST>-<UTC>.zip` + `.zip.sha256` exist, and a line is appended to `collection_log.txt`. Exit code `4` means the collection finished with coverage gaps: the ZIP is usable, and `collection_coverage.json` inside it lists what is missing.
+7. **Verify the hash before leaving**:
    ```powershell
    Get-FileHash .\<HOST>-<UTC>.zip -Algorithm SHA256
    ```
@@ -113,7 +114,8 @@ usb-collect\
 | Situation | What to do |
 |---|---|
 | COLLECT.bat says it needs Administrator | Right-click → "Run as administrator" |
-| No `<HOST>-<UTC>.zip` was created | Check the exit code in the window; usually it is permissions or too little space on the USB drive; free space and run again |
+| No `<HOST>-<UTC>.zip` was created | Check the exit code in the window. `3` = a ForensicStrict confirmation was not typed exactly (`YES`, then `FORENSIC-STRICT`); run again. Otherwise it is usually permissions or too little space on the USB drive; free space and run again |
+| `exit=4` in `collection_log.txt` | The collection finished with coverage gaps; keep the ZIP and note the gaps listed in `collection_coverage.json` |
 | The ZIP hash does not match `.sha256` | Treat its integrity as doubtful and collect again; never draw conclusions from doubtful evidence |
 | Analysis returns "outside evidence roots" | Point `IRCOLLECT_EVIDENCE_ROOTS` at the folder holding the ZIP |
 | Analysis returns "no summary JSON" | Confirm that `IRCOLLECT_EXE` points to a valid IR_Collect.exe (the lab needs a copy too) |

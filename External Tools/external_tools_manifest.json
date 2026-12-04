@@ -151,9 +151,9 @@
       "id": "ir_collect",
       "stable_relative_path": "External Tools/IR_Collect/IR_Collect.exe",
       "risk": "LOW",
-      "sha256": "d8e846c82d39592a4cb53a78d021a9b194754025a35268d74fd0370b198fac0a",
+      "sha256": "28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00",
       "purpose": "Offline analysis of an already-collected artifact folder (facts + ATT&CK Guided Hunt leads + cross-host correlation + investigation graph). Read-only; never collects from a live host. Wrapped by the ir-collect MCP server.",
-      "version": "0.24.2",
+      "version": "0.26.0",
       "mcp_env_pin": {
         "server": "ir-collect",
         "env": "IRCOLLECT_EXPECTED_SHA256"

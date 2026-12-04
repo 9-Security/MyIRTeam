@@ -19,14 +19,16 @@ English | [繁體中文](FIELD_SOP.zh-TW.md)
 5. [ ] Right-click `COLLECT.bat` → **Run as administrator**.
        (Not elevated = no $MFT/hive/SRUM, only a partial collection.)
 6. [ ] Write down the **UTC time** and the **collector SHA-256** shown on screen.
-7. [ ] Wait for it to finish (a few minutes) — **do not remove the USB drive**.
+7. [ ] When asked, type `YES` and press Enter, then `FORENSIC-STRICT` and press Enter.
+       (Any other answer cancels the collection.)
+8. [ ] Wait for it to finish (a few minutes) — **do not remove the USB drive**.
 
 ## After collection
 
-8. [ ] Confirm that `<HOST>-<UTC>.zip` and `.zip.sha256` were created.
-9. [ ] Verify the hash: `Get-FileHash .\<HOST>-<UTC>.zip -Algorithm SHA256` must equal the content of `.sha256`.
-10. [ ] Record in the case notes: on-site time, authorization basis, USB serial number, host name.
-11. [ ] **Eject** the USB drive safely. Analysis happens back in the lab.
+9. [ ] Confirm that `<HOST>-<UTC>.zip` and `.zip.sha256` were created.
+10. [ ] Verify the hash: `Get-FileHash .\<HOST>-<UTC>.zip -Algorithm SHA256` must equal the content of `.sha256`.
+11. [ ] Record in the case notes: on-site time, authorization basis, USB serial number, host name.
+12. [ ] **Eject** the USB drive safely. Analysis happens back in the lab.
 
 ## Several hosts
 
