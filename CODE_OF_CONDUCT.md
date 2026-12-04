@@ -21,10 +21,18 @@ Covenant:
 
 ## Reporting
 
-Report a conduct concern privately to the repository maintainers through the
-contact options on the repository owner's GitHub profile. Do not use a public
-issue. Reports are handled confidentially, and maintainers who are involved in
-a report do not take part in handling it.
+Report a conduct concern privately; do not use a public issue:
+
+- Use GitHub's **Report content** option on the comment, issue, or pull
+  request (the `...` menu), or
+  [report the account to GitHub](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+  Repository maintainers can see reports about content in this repository.
+- To reach the maintainers directly, use a contact listed on the
+  [9-Security organization profile](https://github.com/9-Security), and say
+  that the message is a conduct report.
+
+Reports are handled confidentially, and maintainers who are involved in a
+report do not take part in handling it.
 
 Maintainers may remove, edit, or reject contributions that do not follow this
 code, and may restrict participation temporarily or permanently, following the

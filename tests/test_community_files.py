@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
-import sys
 import tomllib
 from urllib.parse import unquote
 
@@ -78,18 +77,31 @@ def test_issue_forms() -> None:
         assert re.match(r"[^\n]*\n\s+required: true", ack[1]), f"{path.name}: evidence checkbox must be required"
         ids = re.findall(r"^\s+id: (\S+)$", text, flags=re.MULTILINE)
         assert len(ids) == len(set(ids)), f"{path.name}: duplicate ids {ids}"
+    feedback = (ISSUE_TEMPLATE_DIR / "workflow_feedback.yml").read_text(encoding="utf-8")
+    for workflow in sorted((ROOT / "workflows").glob("*.json")):
+        assert f"        - {workflow.stem}\n" in feedback, f"workflow_feedback.yml must list {workflow.stem}"
+
+
+FENCED_BLOCK = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
+MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 
 def relative_links(text: str) -> list[str]:
-    links = re.findall(r"\]\(([^)\s]+)\)", text)
+    links = re.findall(r"\]\(([^)\s]+)\)", FENCED_BLOCK.sub("", text))
     return [link for link in links if not re.match(r"[a-z]+:", link) and not link.startswith("#")]
 
 
 def heading_anchors(path: Path) -> set[str]:
-    anchors = set()
-    for heading in re.findall(r"^#{1,6} (.+)$", path.read_text(encoding="utf-8"), flags=re.MULTILINE):
-        slug = re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
-        anchors.add(slug)
+    """Anchors as GitHub generates them, including -1, -2 for repeated headings."""
+    anchors: set[str] = set()
+    seen: dict[str, int] = {}
+    text = FENCED_BLOCK.sub("", path.read_text(encoding="utf-8"))
+    for heading in re.findall(r"^#{1,6} (.+)$", text, flags=re.MULTILINE):
+        plain = MARKDOWN_LINK.sub(r"\1", heading.strip())
+        slug = re.sub(r"[^\w\- ]", "", plain.lower()).replace(" ", "-")
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        anchors.add(slug if count == 0 else f"{slug}-{count}")
     return anchors
 
 
@@ -116,4 +128,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

@@ -14,10 +14,12 @@ and are not negotiable in a review:
 
 1. **Never commit real evidence.** No event logs, memory images, triage
    packages, registry hives, reports, hostnames, user names, IP addresses, or
-   hashes from a real system, even anonymized by hand, even in a private fork.
-   Use synthetic data with reserved values (`.invalid`/`.example` domains,
-   private or `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` addresses),
-   like [`examples/demo-case`](examples/demo-case/README.md).
+   hashes from a real system, even in a private fork. Prefer synthetic data;
+   an anonymized fixture is accepted only if every identifier was replaced and
+   the pull request says how (see [SECURITY.md](SECURITY.md)). Use reserved
+   values (`.invalid`/`.example` domains, private or `192.0.2.0/24`,
+   `198.51.100.0/24`, `203.0.113.0/24` addresses), like
+   [`examples/demo-case`](examples/demo-case/README.md).
 2. **No third-party binaries.** Executables, rule packs, and maps stay out of
    the repository; pin them in
    [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json).

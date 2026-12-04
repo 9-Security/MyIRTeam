@@ -65,9 +65,11 @@ development versions on the same branch and were never released.
 - artifact-forensic crashes and silent gaps on malformed input.
 - Process tree evidence loss and unhandled copy errors in local-forensic.
 - The Autoruns category filter; truncated snapshot rows are now reported.
-- Hash manifests: `..\` traversal is rejected on POSIX, a `NUL` target is
-  accepted as missing on Windows with Python 3.13, and large-file digests and
-  listing errors are kept in inventories.
+- Hash manifests written on Windows: `..\` traversal is now rejected on POSIX
+  too.
+- artifact-forensic inventories keep the provenance digest of a file over the
+  hash budget, and report folders that cannot be listed (the result is
+  `DEGRADED` or an error instead of a silent `SUCCESS`).
 
 ### Security
 
