@@ -292,7 +292,38 @@ def main() -> None:
         assert verified["status"] == "SUCCESS"
         assert verified["status_counts"]["MATCH"] == 1
 
-        utf16_sidecar = evidence / "fixture.exe.utf16.sha256"
+        # deep-analysis discovers a ZIP sidecar with a non-recursive inventory of
+        # the ZIP's parent directory, then verifies the ZIP against it.
+        sidecar_case = evidence / "sidecar_case"
+        sidecar_case.mkdir()
+        case_archive = sidecar_case / "triage.zip"
+        case_archive.write_bytes(archive.read_bytes())
+        case_sidecar = sidecar_case / "triage.zip.sha256"
+        case_sidecar.write_text(m.sha256_file(case_archive) + "\n", encoding="utf-8")
+        (sidecar_case / "nested").mkdir()
+        (sidecar_case / "nested" / "triage.zip.sha256").write_text("0" * 64 + "\n", encoding="utf-8")
+        parent_inventory = m.inventory_evidence_path_impl(cfg, str(sidecar_case), False, False, 1000)
+        parent_paths = {row["relative_path"] for row in parent_inventory["files"]}
+        assert parent_inventory["status"] == "SUCCESS"
+        assert parent_paths == {"triage.zip", "triage.zip.sha256"}
+        assert parent_inventory["truncated"] is False
+        assert all(row["sha256"] is None for row in parent_inventory["files"])
+        case_verified = m.verify_sha256_manifest_impl(cfg, str(case_sidecar), 10)
+        assert case_verified["status"] == "SUCCESS"
+        assert case_verified["status_counts"]["MATCH"] == 1
+        assert case_verified["truncated"] is False
+        assert case_verified["manifest"]["invalid_lines"] == []
+        assert all(
+            case_verified["status_counts"][status] == 0
+            for status in ("MISMATCH", "MISSING", "INVALID", "SKIPPED")
+        )
+        assert case_verified["results"][0]["resolved_path"] == str(case_archive.resolve())
+        case_archive.write_bytes(archive.read_bytes() + b"tampered")
+        tampered = m.verify_sha256_manifest_impl(cfg, str(case_sidecar), 10)
+        assert tampered["status"] == "DEGRADED"
+        assert tampered["status_counts"]["MISMATCH"] == 1
+
+        utf16_sidecar =evidence / "fixture.exe.utf16.sha256"
         utf16_sidecar.write_text(
             inspection["input"]["hashes"]["sha256"] + " *fixture.exe\n",
             encoding="utf-16",

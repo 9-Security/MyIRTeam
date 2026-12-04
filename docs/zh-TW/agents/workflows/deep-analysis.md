@@ -13,7 +13,7 @@ description: 對「已採集的 artifact 資料夾」以 ir-collect 做離線深
 ## 不可變限制
 
 - 同一個 AGY 主代理依序切換角色，不建立 Subagent。
-- 分析階段只直接調用 `ir-collect` MCP，以及對 ZIP 使用 `artifact-forensic/verify_sha256_manifest`、`inventory_archive_members`、`parse_archive_member_with_eztools` 與必要的 ZIP-member Hayabusa／binary inspection／capa／YARA 工具；不得用 Shell、臨時腳本、`local-forensic` 或 IR_Collect CLI 繞過。
+- 分析階段只直接調用 `ir-collect` MCP，以及對 ZIP 使用 `artifact-forensic/get_artifact_forensic_info`、`inventory_evidence_path`、`verify_sha256_manifest`、`inventory_archive_members`、`parse_archive_member_with_eztools` 與必要的 ZIP-member Hayabusa／binary inspection／capa／YARA 工具；不得用 Shell、臨時腳本、`local-forensic` 或 IR_Collect CLI 繞過。
 - 不得在調查中修改代理、Skill、Workflow、MCP Server 或設定。
 - 不得等待 `@shar` 或使用者核准核心流程。
 - Guided Hunt 命中是線索，不是判決；風險分類與最終判定不由 MCP 完成。
@@ -42,7 +42,10 @@ HTML_REPORT_COMPLETE
 
 切換至證據蒐集員，執行 `deep-artifact-analysis`。
 
-- 先 `get_ircollect_info` 確認引擎與 SHA-256 完整性；不符或缺失則標為證據限制。此時若輸入全部是既有 IR_Collect JSON 報告，仍可只用 `ingest_analysis_report` 繼續；資料夾、ZIP、跨主機關聯與圖擴展則停止。
+- 先呼叫 `get_ircollect_info`。只有引擎存在、已設定可信 SHA-256 pin 且相符時才算通過驗證；pin 未設定、雜湊不符或引擎缺失則標為證據限制。此時若輸入全部是既有 IR_Collect JSON 報告，仍可只用 `ingest_analysis_report` 繼續；資料夾、ZIP、跨主機關聯與圖擴展則停止。
+- ZIP 先以 `get_artifact_forensic_info` 記錄 artifact-forensic 的 server／analyzer 版本、完整性、evidence roots、limits 與不可用工具。
+- 再以 `inventory_evidence_path`（`recursive=false`、`include_sha256=false`）盤點 ZIP 的父目錄，只找精確相鄰的 `<zip>.sha256`。盤點被截斷、不完整或無法判定 sidecar 是否存在時立即停止，不得用 Shell 補看。
+- sidecar 存在時，以 `verify_sha256_manifest` 驗證 ZIP。只有 ZIP 本身一筆乾淨的 `MATCH` 才繼續；出現 `MISMATCH`、`MISSING`、`INVALID`、`SKIPPED`、無效行或截斷時立即停止，不分析該 ZIP。
 - 對每個主機資料夾 `analyze_artifact_folder`（預設對複本分析，證據夾不被改動）。
 - ZIP 使用 `analyze_triage_zip`；若 bounded 回應留下實質 raw-artifact 覆蓋缺口，先 `inventory_archive_members` 記錄各類 coverage，再只解析或補證會改變判讀的精確 member。Registry companion 只限同目錄 hive `.LOG1/.LOG2`。
 - 兩台以上主機時 `correlate_hosts`；有值得追的種子時 `expand_investigation_graph`；既有報告用 `ingest_analysis_report`。
@@ -70,7 +73,9 @@ HTML_REPORT_COMPLETE
 | 狀況 | 處理方式 |
 |---|---|
 | ir-collect 未註冊 | 停止並回報 client/server 未載入；不得在調查中自行改設定，維護完成後開始新調查 |
-| IR_Collect.exe 缺失或 SHA-256 不符 | 標為引擎不可用／完整性未通過，不宣稱重啟可修復 |
-| 資料夾在 evidence roots 之外 | 回報設定限制，請使用者調整 `IRCOLLECT_EVIDENCE_ROOTS` |
+| IR_Collect.exe 缺失、pin 未設定或 SHA-256 不符 | 標為引擎不可用／完整性未通過，不宣稱重啟可修復 |
+| ZIP 父目錄盤點不完整 | 立即停止，不得用 Shell 補看 sidecar |
+| ZIP sidecar 不符或無法完整驗證 | 立即停止，不分析該 ZIP；保留驗證結果與限制 |
+| 資料夾或 ZIP 在 evidence roots 之外 | 回報設定限制，請使用者調整 `IRCOLLECT_EVIDENCE_ROOTS`；ZIP 的父目錄也必須位於 `ARTIFACT_EVIDENCE_ROOTS` 之下 |
 | raw hive 需提權而降級 | 標示為證據缺口，不推論無該類證據 |
 | 引擎逾時 | 保留錯誤，標示分析不完整 |

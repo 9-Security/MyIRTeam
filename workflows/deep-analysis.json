@@ -31,9 +31,24 @@
         "tool_limitations"
       ],
       "transitions": {
-        "success": "integrity-decision",
-        "degraded": "integrity-decision",
+        "success": "engine-gate-decision",
+        "degraded": "engine-gate-decision",
         "failed": "engine-unavailable-decision"
+      }
+    },
+    {
+      "id": "engine-gate-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Treat the engine as verified only when get_ircollect_info reports that IR_Collect.exe exists, a trusted SHA-256 pin is configured, and integrity.match is true. A missing pin, a mismatch, or an unreadable engine is not verified: engine operations refuse to run, so route to the engine-unavailable decision. With a verified engine, check a supplied triage ZIP's sidecar before analysis; otherwise analyze directly.",
+      "outputs": [
+        "engine_verified",
+        "engine_limitation"
+      ],
+      "transitions": {
+        "verified_with_zip": "artifact-preflight",
+        "verified_without_zip": "offline-analysis",
+        "not_verified": "engine-unavailable-decision"
       }
     },
     {
@@ -74,28 +89,93 @@
       }
     },
     {
-      "id": "integrity-decision",
+      "id": "artifact-preflight",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Before using artifact-forensic on a triage ZIP, record its server version, analyzer versions and SHA-256 integrity, evidence roots, and bounded limits. A missing optional analyzer is retained as a limitation and does not block the built-in inventory and sidecar tools.",
+      "tool": "artifact-forensic/get_artifact_forensic_info",
+      "arguments": {},
+      "outputs": [
+        "artifact_forensic_version",
+        "analyzers",
+        "evidence_roots",
+        "limits",
+        "tool_limitations"
+      ],
+      "transitions": {
+        "success": "sidecar-discovery",
+        "degraded": "sidecar-discovery",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "sidecar-discovery",
+      "kind": "mcp_call",
+      "owner": "mcp_server",
+      "description": "Inventory the supplied ZIP's parent directory through artifact-forensic without recursion or hashing, to find only the exact adjacent <zip filename>.sha256 sidecar. Do not use Shell or direct filesystem access to look for it.",
+      "tool": "artifact-forensic/inventory_evidence_path",
+      "arguments": {
+        "recursive": false,
+        "include_sha256": false,
+        "max_files": 1000
+      },
+      "outputs": [
+        "parent_inventory",
+        "discovered_file_count",
+        "returned_file_count",
+        "truncated",
+        "warnings"
+      ],
+      "transitions": {
+        "success": "sidecar-presence-decision",
+        "degraded": "sidecar-presence-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "sidecar-presence-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "If the supplied ZIP has a .sha256 sidecar inside the configured evidence roots, verify it before analysis; otherwise record that no external sidecar was supplied.",
-      "outputs": ["sidecar_status"],
+      "description": "Use only the MCP-returned parent-directory inventory. When the exact adjacent <zip filename>.sha256 is listed, verify it. When the inventory is complete and does not list it, record that no external sidecar was supplied. Stop when the inventory is truncated, incomplete, or cannot establish whether the sidecar exists.",
+      "outputs": [
+        "sidecar_status",
+        "selected_sidecar_path",
+        "sidecar_discovery_limitations"
+      ],
       "transitions": {
         "sidecar_available": "verify-sidecar",
-        "not_available": "offline-analysis"
+        "sidecar_not_observed": "offline-analysis",
+        "inventory_incomplete": "stopped"
       }
     },
     {
       "id": "verify-sidecar",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Verify the supplied SHA-256 sidecar without modifying the ZIP or manifest.",
+      "description": "Verify the exact adjacent SHA-256 sidecar without modifying the ZIP or manifest.",
       "tool": "artifact-forensic/verify_sha256_manifest",
       "arguments": {},
       "outputs": ["hash_verification", "integrity_limitations"],
       "transitions": {
-        "success": "offline-analysis",
-        "degraded": "offline-analysis",
-        "failed": "offline-analysis"
+        "success": "sidecar-integrity-decision",
+        "degraded": "sidecar-integrity-decision",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "sidecar-integrity-decision",
+      "kind": "agent_reasoning",
+      "owner": "calling_ai_agent",
+      "description": "Continue only when the supplied ZIP itself has exactly one MATCH result and the manifest reports no MISMATCH, MISSING, INVALID, or SKIPPED entry, no invalid lines, and no truncation. Stop when the ZIP mismatches its sidecar or cannot be verified completely; do not analyze bytes that failed verification.",
+      "outputs": [
+        "sidecar_integrity_decision",
+        "verified_zip_sha256",
+        "integrity_stop_reason"
+      ],
+      "transitions": {
+        "verified_match": "offline-analysis",
+        "mismatch": "stopped",
+        "unverifiable": "stopped"
       }
     },
     {
@@ -344,7 +424,10 @@
   "completion_criteria": [
     "IR_Collect engine identity and integrity status are recorded.",
     "When the engine is unavailable, only existing IR_Collect JSON reports are ingested, and the engine status is reported as a limitation of the analysis.",
-    "When a ZIP sidecar is supplied, its SHA-256 verification status is recorded before analysis.",
+    "Folder and ZIP analysis, cross-host correlation, and graph expansion run only when IR_Collect.exe exists, a trusted SHA-256 pin is configured, and the pin matches.",
+    "Before ZIP sidecar discovery or verification, the artifact-forensic server and analyzer versions, integrity, evidence roots, limits, and unavailable analyzers are recorded.",
+    "ZIP sidecar presence is decided only from a complete, non-recursive artifact-forensic inventory of the ZIP's parent directory; an incomplete inventory stops the workflow.",
+    "When an exact adjacent ZIP sidecar is supplied, the ZIP itself has one clean MATCH before analysis; a mismatch or an incomplete verification stops the workflow.",
     "Each analyzed input retains tool version, evidence digest, copy status, and warnings.",
     "Triage ZIP analysis records safe-extraction limits plus source ZIP SHA-256 before and after.",
     "Missing source/entity count maps are labeled UNAVAILABLE and are not interpreted as artifact absence.",
@@ -359,7 +442,8 @@
     "Do not use Shell or IR_Collect CLI to bypass the ir-collect MCP server.",
     "Do not call collect_triage_package from this offline workflow.",
     "Do not replace a missing artifact path with live-host collection.",
-    "Do not use Shell or ad-hoc scripts to list or extract ZIP members; use artifact-forensic archive tools.",
+    "Do not use Shell or ad-hoc scripts to discover sidecars or to list or extract ZIP members; use artifact-forensic inventory and archive tools.",
+    "Do not analyze a triage ZIP whose adjacent sidecar mismatches or could not be verified completely.",
     "Do not modify project source, adapters, workflows, MCP configuration, server configuration, or tool files during an investigation.",
     "Do not create or run temporary analysis, repair, or scratch scripts during an investigation.",
     "Do not repair or replace a missing or failing tool and continue the same investigation; report the blocker and start a new investigation after separate maintenance.",

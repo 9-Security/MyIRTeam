@@ -92,6 +92,23 @@ Changes to the standalone ledger package are listed in
   work. On non-Windows hosts a small race window remains.
 - `get_ircollect_info` reports an unreadable executable in `error` instead of
   raising.
+- The `deep-analysis` workflow now fails closed on integrity. Before, a sidecar
+  that did not match its triage ZIP, or could not be verified, still led to
+  analysis of the ZIP, and the workflow continued after `get_ircollect_info`
+  without checking that the engine pin was set and matched. Now:
+  - a new `engine-gate-decision` state continues to engine-backed analysis only
+    when `IR_Collect.exe` exists, a pin is set, and `integrity.match` is true;
+    otherwise only existing JSON reports may still be ingested;
+  - before a ZIP is analyzed, `artifact-forensic/get_artifact_forensic_info`
+    records the analyzer versions, integrity, roots, and limits, and
+    `inventory_evidence_path` (non-recursive, no hashing) looks for the exact
+    adjacent `<zip>.sha256` instead of leaving the agent to find it;
+  - a truncated or incomplete parent inventory, a sidecar mismatch, or an
+    incomplete verification stops the workflow.
+
+  The AGY adapter, `AI_AGENT_GUIDE.md`, and their translations describe the same
+  steps, and `tests/test_workflow_gates.py` pins the routing. A ZIP's parent
+  directory must now also be under `ARTIFACT_EVIDENCE_ROOTS`.
 
 ## 1.5.0 — 2026-12-04
 

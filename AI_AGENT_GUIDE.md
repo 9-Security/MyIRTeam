@@ -259,14 +259,19 @@ Use for: existing KAPE/triage output, an extracted IR_Collect case, a collector
 CSV folder, or a triage ZIP.
 
 1. `get_ircollect_info` confirms the exe, version, SHA-256, schema, and evidence
-   roots. If the engine is missing or fails the integrity check and every input
+   roots. The engine is verified only when it exists, a trusted SHA-256 pin is
+   set, and the pin matches. If the engine is missing or unverified and every input
    is an existing IR_Collect JSON report (`summary_v3`, `correlation_v1`,
    `graph_v1`), analysis can continue with `ingest_analysis_report` alone (the
    engine is not run), recording the engine status as a limitation. Folders,
    ZIPs, `correlate_hosts`, and `expand_investigation_graph` need a verified
    engine; otherwise stop and report the blocker.
-2. If a ZIP has a `.sha256` sidecar, verify it first with
-   `artifact-forensic/verify_sha256_manifest` and keep the MATCH/MISMATCH status.
+2. For a ZIP, first record the artifact-forensic versions, integrity, roots,
+   and limits with `get_artifact_forensic_info`, then inventory the ZIP's parent
+   directory with `inventory_evidence_path` (`recursive=false`) to find the exact
+   adjacent `<zip>.sha256`. When it exists, verify it with
+   `verify_sha256_manifest`. Stop when the inventory is incomplete or the ZIP
+   does not have one clean `MATCH`; never analyze a ZIP that failed verification.
 3. Use `analyze_artifact_folder` for folders, `analyze_triage_zip` for ZIPs, and
    `ingest_analysis_report` for existing JSON.
 4. When the bounded ZIP response cannot confirm raw artifact coverage or targeted

@@ -48,6 +48,7 @@ SOURCE_SCRIPTS = (
     "tests/test_community_files.py",
     "tests/test_ioc_export.py",
     "tests/test_translations.py",
+    "tests/test_workflow_gates.py",
     "tests/test_claude_guard.py",
     "tests/test_autoruns_summary.py",
 )

@@ -11,7 +11,7 @@ This skill is for an "already collected artifact folder" (KAPE / triage output, 
 
 ## Preconditions
 
-- There must be an explicit folder path, and it must be under the evidence roots configured for ir-collect.
+- There must be an explicit folder path, and it must be under the evidence roots configured for ir-collect. For a ZIP, its parent directory must also be under the artifact-forensic evidence roots so that the sidecar can be found and verified.
 - Without a path, do not substitute live host collection; return to a live flow or ask the user for the folder.
 
 ## Tool limits
@@ -27,6 +27,8 @@ Call the `ir-collect` MCP primarily:
 
 For the ZIP sidecar, member inventory, and necessary targeted raw-artifact enrichment, you may call the `artifact-forensic` MCP:
 
+- `get_artifact_forensic_info`
+- `inventory_evidence_path`
 - `verify_sha256_manifest`
 - `inventory_archive_members`
 - `parse_archive_member_with_eztools`
@@ -39,13 +41,16 @@ Do not use a shell or ad-hoc scripts, and do not work around `ir-collect` with `
 
 ## Calling strategy
 
-1. First call `get_ircollect_info` to confirm the engine exists, its SHA-256 integrity passes, and record `tool_version`. When integrity does not match or the engine is missing, mark it as an evidence limitation; only when every input is an existing IR_Collect JSON report (`summary_v3` / `correlation_v1` / `graph_v1`) may you continue with `ingest_analysis_report` alone (without running the engine); do not continue analysis for other inputs.
-2. Call `analyze_artifact_folder` for each host folder (default `work_on_copy=true`); call `analyze_triage_zip` for a ZIP. Keep `guided_hunt.rule_matches`, `fact_source_counts`, and `provenance` (`tool_version` / `evidence_digest`).
-3. Only when the bounded ZIP response leaves a material raw-artifact coverage gap, use `inventory_archive_members` to get explicit coverage and find the exact member; parse structured artifacts with `parse_archive_member_with_eztools`, a registry companion is limited to the same-directory hive `.LOG1/.LOG2`, and EVTX / program-file enrichment uses the matching ZIP-member Hayabusa / binary inspection / capa / YARA tools. Never send a member to a standalone tool or extract it with a shell.
-4. With two or more hosts, call `correlate_hosts` to find entities shared across hosts (Hash / User / Path / IP / AppId).
-5. When a seed entity worth following appears (for example a suspicious file hash), expand the multi-hop relationships with `expand_investigation_graph`.
-6. When an existing IR_Collect JSON report is available, take it in with `ingest_analysis_report` instead of rerunning the engine.
-7. Do not repeat an analysis already obtained in the current chat.
+1. First call `get_ircollect_info` to confirm the engine exists, a trusted SHA-256 pin is set and matches, and record `tool_version`. When the pin is not set, integrity does not match, or the engine is missing, mark it as an evidence limitation; only when every input is an existing IR_Collect JSON report (`summary_v3` / `correlation_v1` / `graph_v1`) may you continue with `ingest_analysis_report` alone (without running the engine); do not continue analysis for other inputs.
+2. For a ZIP, call `get_artifact_forensic_info` before any other artifact-forensic tool, and record the server and analyzer versions, integrity, evidence roots, limits, and unavailable analyzers. A missing optional analyzer does not block the inventory and sidecar tools.
+3. Inventory the ZIP's parent directory with `inventory_evidence_path` (`recursive=false`, `include_sha256=false`) and select only the exact adjacent `<zip>.sha256`. When the inventory is truncated, incomplete, or cannot settle whether the sidecar exists, stop; do not look with a shell.
+4. When the sidecar exists, verify the ZIP with `verify_sha256_manifest`. Continue only on one clean `MATCH` for the ZIP itself; on `MISMATCH`, `MISSING`, `INVALID`, `SKIPPED`, invalid lines, truncation, or an unconfirmed ZIP target, stop.
+5. Call `analyze_artifact_folder` for each host folder (default `work_on_copy=true`); call `analyze_triage_zip` for a ZIP. Keep `guided_hunt.rule_matches`, `fact_source_counts`, and `provenance` (`tool_version` / `evidence_digest`).
+6. Only when the bounded ZIP response leaves a material raw-artifact coverage gap, use `inventory_archive_members` to get explicit coverage and find the exact member; parse structured artifacts with `parse_archive_member_with_eztools`, a registry companion is limited to the same-directory hive `.LOG1/.LOG2`, and EVTX / program-file enrichment uses the matching ZIP-member Hayabusa / binary inspection / capa / YARA tools. Never send a member to a standalone tool or extract it with a shell.
+7. With two or more hosts, call `correlate_hosts` to find entities shared across hosts (Hash / User / Path / IP / AppId).
+8. When a seed entity worth following appears (for example a suspicious file hash), expand the multi-hop relationships with `expand_investigation_graph`.
+9. When an existing IR_Collect JSON report is available, take it in with `ingest_analysis_report` instead of rerunning the engine.
+10. Do not repeat an analysis already obtained in the current chat.
 
 ## Correlation notes
 

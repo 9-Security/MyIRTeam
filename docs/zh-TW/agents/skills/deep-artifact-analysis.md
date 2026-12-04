@@ -11,7 +11,7 @@ description: 對已採集的 artifact 資料夾以 ir-collect MCP 做離線深�
 
 ## 前置條件
 
-- 必須有明確的資料夾路徑，且該路徑位於 ir-collect 設定的 evidence roots 之下。
+- 必須有明確的資料夾路徑，且該路徑位於 ir-collect 設定的 evidence roots 之下。ZIP 的父目錄也必須位於 artifact-forensic 的 evidence roots 之下，才能找到並驗證 sidecar。
 - 沒有路徑時不得自行對 live 主機蒐證來替代；改回 live 流程或請使用者提供資料夾。
 
 ## 工具限制
@@ -27,6 +27,8 @@ description: 對已採集的 artifact 資料夾以 ir-collect MCP 做離線深�
 
 ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `artifact-forensic` MCP：
 
+- `get_artifact_forensic_info`
+- `inventory_evidence_path`
 - `verify_sha256_manifest`
 - `inventory_archive_members`
 - `parse_archive_member_with_eztools`
@@ -39,13 +41,16 @@ ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `arti
 
 ## 調用策略
 
-1. 先呼叫 `get_ircollect_info` 確認引擎存在、SHA-256 完整性通過、並記錄 `tool_version`。完整性不符或引擎缺失時，標為證據限制；只有在輸入全部是既有 IR_Collect JSON 報告（`summary_v3`／`correlation_v1`／`graph_v1`）時，才可只用 `ingest_analysis_report` 繼續（不執行引擎），其他輸入不繼續分析。
-2. 對每個主機資料夾呼叫 `analyze_artifact_folder`（預設 `work_on_copy=true`）；ZIP 呼叫 `analyze_triage_zip`。保留 `guided_hunt.rule_matches`、`fact_source_counts`、`provenance`（`tool_version`／`evidence_digest`）。
-3. ZIP 的 bounded 回應留下實質 raw-artifact 覆蓋缺口時，才用 `inventory_archive_members` 取得明確 coverage 並找精確 member；結構化 artifact 用 `parse_archive_member_with_eztools`，Registry companion 只限同目錄 hive `.LOG1/.LOG2`，EVTX／程式檔補證則使用對應 ZIP-member Hayabusa／binary inspection／capa／YARA 工具。不得把 member 送進 standalone 工具或用 Shell 解壓。
-4. 有兩台以上主機時，呼叫 `correlate_hosts` 找跨主機共享實體（Hash／User／Path／IP／AppId）。
-5. 出現值得追的種子實體（例如可疑檔案 Hash）時，用 `expand_investigation_graph` 展開多跳關係。
-6. 若已有既存的 IR_Collect JSON 報告，用 `ingest_analysis_report` 納入，不重跑引擎。
-7. 同一份分析已在目前對話取得時不得重複執行。
+1. 先呼叫 `get_ircollect_info` 確認引擎存在、已設定可信 SHA-256 pin 且相符，並記錄 `tool_version`。pin 未設定、完整性不符或引擎缺失時，標為證據限制；只有在輸入全部是既有 IR_Collect JSON 報告（`summary_v3`／`correlation_v1`／`graph_v1`）時，才可只用 `ingest_analysis_report` 繼續（不執行引擎），其他輸入不繼續分析。
+2. ZIP 在使用其他 artifact-forensic 工具前，先呼叫 `get_artifact_forensic_info`，記錄 server／analyzer 版本、完整性、evidence roots、limits 與不可用工具。可選 analyzer 缺失不阻擋盤點與 sidecar 工具。
+3. 以 `inventory_evidence_path`（`recursive=false`、`include_sha256=false`）盤點 ZIP 的父目錄，只選精確相鄰的 `<zip>.sha256`。盤點被截斷、不完整或無法判定 sidecar 是否存在時立即停止，不得用 Shell 補看。
+4. sidecar 存在時，以 `verify_sha256_manifest` 驗證 ZIP。只有 ZIP 本身一筆乾淨的 `MATCH` 才繼續；出現 `MISMATCH`、`MISSING`、`INVALID`、`SKIPPED`、無效行、截斷或無法確認 ZIP 目標時立即停止。
+5. 對每個主機資料夾呼叫 `analyze_artifact_folder`（預設 `work_on_copy=true`）；ZIP 呼叫 `analyze_triage_zip`。保留 `guided_hunt.rule_matches`、`fact_source_counts`、`provenance`（`tool_version`／`evidence_digest`）。
+6. ZIP 的 bounded 回應留下實質 raw-artifact 覆蓋缺口時，才用 `inventory_archive_members` 取得明確 coverage 並找精確 member；結構化 artifact 用 `parse_archive_member_with_eztools`，Registry companion 只限同目錄 hive `.LOG1/.LOG2`，EVTX／程式檔補證則使用對應 ZIP-member Hayabusa／binary inspection／capa／YARA 工具。不得把 member 送進 standalone 工具或用 Shell 解壓。
+7. 有兩台以上主機時，呼叫 `correlate_hosts` 找跨主機共享實體（Hash／User／Path／IP／AppId）。
+8. 出現值得追的種子實體（例如可疑檔案 Hash）時，用 `expand_investigation_graph` 展開多跳關係。
+9. 若已有既存的 IR_Collect JSON 報告，用 `ingest_analysis_report` 納入，不重跑引擎。
+10. 同一份分析已在目前對話取得時不得重複執行。
 
 ## 關聯注意事項
 
