@@ -1,33 +1,38 @@
-# 現場採集速查卡（FIELD SOP）
+# Field Collection Quick Reference (FIELD SOP)
 
-> 受駭端點 —— **只採集,不分析**。完整說明見 `MANUAL.md`。
+English | [繁體中文](FIELD_SOP.zh-TW.md)
 
-## 採集前
+> This English version is authoritative. Update both versions together
+> (`tests/test_translations.py` checks that they agree).
 
-1. [ ] 確認**授權**範圍。
-2. [ ] USB 可寫、空間足夠、專用於本任務。
-3. [ ] （建議）已驗過 `IR_Collect.exe` SHA-256 對上 `CHECKSUMS.txt`。
+> Compromised endpoint — **collect only, do not analyze**. For full instructions see `MANUAL.md`.
 
-## 採集（在端點上）
+## Before collection
 
-4. [ ] 插入 USB。
-5. [ ] 右鍵 `COLLECT.bat` → **以系統管理員身分執行**。
-       （沒提權 = 缺 $MFT/hive/SRUM，只是部分採集。）
-6. [ ] 記下畫面上的 **UTC 時間** 與 **採集器 SHA-256**。
-7. [ ] 等它跑完（數分鐘）——**不要拔 USB**。
+1. [ ] Confirm the **authorization** scope.
+2. [ ] The USB drive is writable, has enough space, and is dedicated to this task.
+3. [ ] (Recommended) The `IR_Collect.exe` SHA-256 has been checked against `CHECKSUMS.txt`.
 
-## 採集後
+## Collection (on the endpoint)
 
-8. [ ] 確認產生 `<HOST>-<UTC>.zip` 與 `.zip.sha256`。
-9. [ ] 驗雜湊:`Get-FileHash .\<HOST>-<UTC>.zip -Algorithm SHA256` 要等於 `.sha256` 內容。
-10. [ ] 案件筆記記下:現場時間、授權依據、USB 序號、主機名。
-11. [ ] **安全退出** USB。分析回實驗室做。
+4. [ ] Insert the USB drive.
+5. [ ] Right-click `COLLECT.bat` → **Run as administrator**.
+       (Not elevated = no $MFT/hive/SRUM, only a partial collection.)
+6. [ ] Write down the **UTC time** and the **collector SHA-256** shown on screen.
+7. [ ] Wait for it to finish (a few minutes) — **do not remove the USB drive**.
 
-## 多台主機
+## After collection
 
-- 每台各跑一次 `COLLECT.bat`;檔名自動帶主機名,回實驗室可做跨主機關聯。
+8. [ ] Confirm that `<HOST>-<UTC>.zip` and `.zip.sha256` were created.
+9. [ ] Verify the hash: `Get-FileHash .\<HOST>-<UTC>.zip -Algorithm SHA256` must equal the content of `.sha256`.
+10. [ ] Record in the case notes: on-site time, authorization basis, USB serial number, host name.
+11. [ ] **Eject** the USB drive safely. Analysis happens back in the lab.
 
-## 紅線
+## Several hosts
 
-- 不在受害機上分析、不上傳、不用雜湊存疑的證據下結論。
-- 「缺證據」不等於「沒發生」。
+- Run `COLLECT.bat` once on each host; the file name carries the host name automatically, so the lab can correlate across hosts.
+
+## Red lines
+
+- Never analyze on the victim host, never upload, and never draw conclusions from evidence whose hash is in doubt.
+- "Missing evidence" does not mean "did not happen".

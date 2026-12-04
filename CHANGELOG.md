@@ -19,6 +19,12 @@ Changes to the standalone ledger package are listed in
   `tests/test_translations.py`.
 - The `mcp-server/` and `artifact-forensic-mcp/` READMEs are now in English and
   authoritative, with Traditional Chinese translations in `README.zh-TW.md`.
+- The `usb-collect/` README, `FIELD_SOP.md`, and `MANUAL.md` are now in English
+  and authoritative, with Traditional Chinese translations in `*.zh-TW.md`.
+- `ir-collect-mcp/DESIGN.md` is now in English and authoritative (Traditional
+  Chinese in `DESIGN.zh-TW.md`), with a note on what changed since the v1 design.
+  Every project document except the optional AGY adapter (`.agents/`) is now
+  available in English.
 - Changes not yet released go under `## Unreleased` in this file.
 
 ### Fixed

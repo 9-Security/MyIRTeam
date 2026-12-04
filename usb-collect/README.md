@@ -1,28 +1,33 @@
-# 鑑識 USB 採集套件
+# Forensic USB Collection Kit
 
-> 公開 source repository 不包含 `IR_Collect.exe`。建立現場 USB 前，請從你有權使用與散布的 build／release 取得採集器，放入本目錄，並依 `CHECKSUMS.txt` 驗證 SHA-256。
+English | [繁體中文](README.zh-TW.md)
 
-帶到**受駭端點只做純採集**、回**鑑識實驗室**用 `ir-collect` MCP + AI 分析(Model A)。
-受害機上不跑 AI／MCP,足跡最小化。
+> This English version is authoritative. Update both versions together
+> (`tests/test_translations.py` checks that they agree).
 
-## 快速開始
+> The public source repository does not include `IR_Collect.exe`. Before building a field USB drive, get the collector from a build / release you are entitled to use and distribute, put it in this directory, and verify its SHA-256 against `CHECKSUMS.txt`.
 
-- **現場(端點)**:提權執行 `COLLECT.bat` → 產生 `<HOST>-<UTC>.zip`(+ `.sha256`)於 USB → 驗雜湊 → 安全退出。速查卡見 [`FIELD_SOP.md`](FIELD_SOP.md)。
-- **實驗室**:複製 ZIP 出來 → 驗 SHA-256 → 讓 `ir-collect` 的 `IRCOLLECT_EVIDENCE_ROOTS` 涵蓋該資料夾 → AI 呼叫 `analyze_triage_zip("<...>.zip")`(一步解壓+分析)。
+Take it to the **compromised endpoint for collection only**, then analyze back in the **forensic lab** with the `ir-collect` MCP server and AI (Model A).
+No AI / MCP runs on the victim host, keeping the footprint minimal.
 
-完整說明:[`MANUAL.md`](MANUAL.md)。
+## Quick start
 
-## 內容
+- **Field (endpoint)**: run `COLLECT.bat` elevated → it writes `<HOST>-<UTC>.zip` (+ `.sha256`) to the USB drive → verify the hash → eject safely. For the quick reference card see [`FIELD_SOP.md`](FIELD_SOP.md).
+- **Lab**: copy the ZIP off the drive → verify the SHA-256 → make `ir-collect`'s `IRCOLLECT_EVIDENCE_ROOTS` cover its folder → the AI calls `analyze_triage_zip("<...>.zip")` (extracts and analyzes in one step).
 
-| 檔案 | 用途 |
+Full instructions: [`MANUAL.md`](MANUAL.md).
+
+## Contents
+
+| File | Purpose |
 |---|---|
-| `IR_Collect.exe` | 採集器(單一 exe,免安裝) |
-| `config.ini` | 鑑識設定(ForensicStrict + Fastest 打包) |
-| `COLLECT.bat` | 一鍵採集(提權、輸出寫 USB、記保管鏈) |
-| `CHECKSUMS.txt` | 採集器 SHA-256(部署前驗) |
-| `MANUAL.md` / `FIELD_SOP.md` | 使用手冊 / 現場速查卡 |
+| `IR_Collect.exe` | The collector (a single exe, no installation) |
+| `config.ini` | Forensic settings (ForensicStrict + Fastest packaging) |
+| `COLLECT.bat` | One-step collection (elevation, output to the USB drive, custody log) |
+| `CHECKSUMS.txt` | The collector's SHA-256 (verify before deployment) |
+| `MANUAL.md` / `FIELD_SOP.md` | User manual / field quick reference card |
 
-## 原則
+## Principles
 
-純採集、寫 USB 不寫嫌疑碟、記保管鏈(`.sha256` + `collection_log.txt`)、分析回實驗室。
-Guided Hunt 命中是**線索,不是判決**。
+Collect only, write to the USB drive and never to the suspect disk, keep the custody record (`.sha256` + `collection_log.txt`), and analyze back in the lab.
+A Guided Hunt hit is **a lead, not a verdict**.
