@@ -9,7 +9,7 @@
 **目標讀者**:任何要消費此 server 的人／AI，以及實作者。
 **日期基準**:2026-07-20。
 
-> **設計紀錄。** 本文件記錄 v1 設計。此後的變更：所有工具預設回傳共用 Evidence Envelope（`response_format="evidence_v1"`）；新增 `analyze_triage_zip` 與受 gate 管制的 `collect_triage_package`；IR_Collect 已登錄於 `External Tools/external_tools_manifest.json`；設定 `IRCOLLECT_EXPECTED_SHA256` 時，SHA-256 不符會拒絕執行。目前的工具介面與設定以 [`README.md`](README.md) 為準。
+> **設計紀錄。** 本文件記錄 v1 設計。此後的變更：所有工具預設回傳共用 Evidence Envelope（`response_format="evidence_v1"`）；新增 `analyze_triage_zip` 與受 gate 管制的 `collect_triage_package`；IR_Collect 已登錄於 `External Tools/external_tools_manifest.json`；引擎只在 SHA-256 與 pin 相符時執行：不符會拒絕，缺少 pin（自訂 `IRCOLLECT_EXE` 但未設定 `IRCOLLECT_EXPECTED_SHA256`）也會拒絕，取代 §6 的拒跑或僅警告選項。目前的工具介面與設定以 [`README.md`](README.md) 為準。
 
 ---
 

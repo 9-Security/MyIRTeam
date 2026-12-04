@@ -64,6 +64,23 @@ Changes to the standalone ledger package are listed in
   default to `response_format="evidence_v1"`, and legacy output is off unless
   `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`.
 
+### Security
+
+- `ir-collect` now refuses to run `IR_Collect.exe` when no SHA-256 pin is
+  configured. Before, a custom `IRCOLLECT_EXE` without
+  `IRCOLLECT_EXPECTED_SHA256` passed the integrity check unverified and ran.
+  Every engine-backed tool (`analyze_artifact_folder`, `analyze_triage_zip`,
+  `correlate_hosts`, `expand_investigation_graph`, and the gated
+  `collect_triage_package`) now fails closed with `integrity.code:
+  IRCOLLECT_PIN_MISSING` and an error naming `IRCOLLECT_EXPECTED_SHA256`; the
+  observed hash is not echoed, so the pin comes from the manifest or vendor
+  release rather than from the file. The default executable path keeps its
+  built-in pin, so deployments using it are unaffected. The other integrity
+  failures also carry a code (`IRCOLLECT_EXE_MISSING`, `IRCOLLECT_HASH_FAILED`,
+  `IRCOLLECT_PIN_MISMATCH`). `get_ircollect_info` stays informational: it still
+  reports the executable's SHA-256 and notes that engine operations refuse until
+  a pin is set.
+
 ## 1.5.0 — 2026-12-04
 
 Everything since the initial import (1.2.0). Versions 1.3.0 and 1.4.0 were

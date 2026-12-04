@@ -266,6 +266,7 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
             m.Config(
                 exe_path=exe.resolve(), evidence_roots=cfg.evidence_roots, work_dir=work_dir, expected_sha256="0" * 64
             ),
+            m.Config(exe_path=exe.resolve(), evidence_roots=cfg.evidence_roots, work_dir=work_dir),
         ):
             m.CONFIG = broken
             for envelope in (
@@ -276,6 +277,19 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
             ):
                 assert envelope["status"] == "FAILED", envelope["data"]
         assert len(engine.calls) == runs, "an unverified engine must never run"
+
+        # --- a missing pin refuses with a structured code; get_ircollect_info stays informational
+        unpinned = m.Config(exe_path=exe.resolve(), evidence_roots=cfg.evidence_roots, work_dir=work_dir)
+        m.CONFIG = unpinned
+        refused = m.analyze_artifact_folder(str(host_a))
+        assert refused["status"] == "FAILED", refused
+        assert refused["data"]["integrity"]["code"] == "IRCOLLECT_PIN_MISSING", refused["data"]
+        assert "IRCOLLECT_EXPECTED_SHA256" in refused["data"]["error"]
+        unpinned_info = assert_envelope(m.get_ircollect_info(), "get_ircollect_info", "project_contract", "SUCCESS")
+        assert unpinned_info["data"]["integrity"] == {"expected_sha256": None, "match": None}
+        assert unpinned_info["data"]["exe"]["sha256"] == hashlib.sha256(b"engine").hexdigest()
+        assert any("IRCOLLECT_PIN_MISSING" in note for note in unpinned_info["data"]["notes"])
+        assert len(engine.calls) == runs, "an unpinned engine must never run"
         m.CONFIG = cfg
 
         # --- get_ircollect_info and ingest_analysis_report through the tool layer
@@ -378,7 +392,11 @@ def check_load_config(m: types.ModuleType, temp: Path) -> None:
         assert custom.allow_collection is True and custom.require_elicitation is False
 
         os.environ["IRCOLLECT_EXPECTED_SHA256"] = ""
-        assert m.load_config().expected_sha256 is None, "a custom exe has no implicit pin"
+        unpinned = m.load_config()
+        assert unpinned.expected_sha256 is None, "a custom exe has no implicit pin"
+        (temp / "custom.exe").write_bytes(b"replacement")
+        refused = m.ircollect_integrity_status(unpinned)
+        assert refused["status"] == "FAILED" and refused["code"] == "IRCOLLECT_PIN_MISSING", refused
     finally:
         for key, value in saved.items():
             if value is None:

@@ -9,7 +9,7 @@ English | [繁體中文](DESIGN.zh-TW.md)
 **Audience**: anyone, person or AI, who will consume this server, and its implementers.
 **Date baseline**: 2026-07-20.
 
-> **Design record.** This document records the v1 design. Changes since then: every tool returns the shared Evidence Envelope (`response_format="evidence_v1"`) by default; `analyze_triage_zip` and the gated `collect_triage_package` were added; IR_Collect is registered in `External Tools/external_tools_manifest.json`; and with `IRCOLLECT_EXPECTED_SHA256` set, a SHA-256 mismatch is refused. For the current tool surface and configuration, [`README.md`](README.md) is authoritative.
+> **Design record.** This document records the v1 design. Changes since then: every tool returns the shared Evidence Envelope (`response_format="evidence_v1"`) by default; `analyze_triage_zip` and the gated `collect_triage_package` were added; IR_Collect is registered in `External Tools/external_tools_manifest.json`; and the engine runs only with a matching SHA-256 pin: a mismatch is refused, and so is a missing pin (a custom `IRCOLLECT_EXE` without `IRCOLLECT_EXPECTED_SHA256`), replacing the refuse-or-warn option in §6. For the current tool surface and configuration, [`README.md`](README.md) is authoritative.
 
 ---
 

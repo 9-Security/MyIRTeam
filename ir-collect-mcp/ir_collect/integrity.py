@@ -9,30 +9,68 @@ from ir_collect.config import Config
 from ir_collect.limits import MAX_ZIP_COMPRESSION_RATIO, MAX_ZIP_MEMBERS, SERVER_SCHEMA_VERSION, SUPPORTED_SCHEMAS
 
 
+PIN_MISSING_CODE = "IRCOLLECT_PIN_MISSING"
+EXE_MISSING_CODE = "IRCOLLECT_EXE_MISSING"
+HASH_FAILED_CODE = "IRCOLLECT_HASH_FAILED"
+PIN_MISMATCH_CODE = "IRCOLLECT_PIN_MISMATCH"
+
+
 def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
-    """Verify the analysis executable immediately before an engine operation."""
+    """Verify the analysis executable immediately before an engine operation.
+
+    Fails closed: the executable runs only when its SHA-256 matches a configured
+    pin. A missing pin refuses, because an unpinned replacement executable could be
+    anything. ``load_config`` supplies the built-in pin for the default path, so a
+    pin is missing only for a custom ``IRCOLLECT_EXE`` without
+    ``IRCOLLECT_EXPECTED_SHA256``.
+    """
     if not cfg.exe_path.is_file():
         return {
             "status": "FAILED",
+            "code": EXE_MISSING_CODE,
             "error": f"IR_Collect.exe not found at {cfg.exe_path}. Set IRCOLLECT_EXE.",
+            "verified": False,
+        }
+    expected = (cfg.expected_sha256 or "").strip().lower()
+    if not expected:
+        # The observed digest is deliberately not returned here: the pin must come
+        # from a verified source (the external tool manifest), not from the file.
+        return {
+            "status": "FAILED",
+            "code": PIN_MISSING_CODE,
+            "error": (
+                f"No SHA-256 pin is configured for IR_Collect.exe at {cfg.exe_path}. "
+                "Set IRCOLLECT_EXPECTED_SHA256 to the verified SHA-256 of this build "
+                "(from External Tools/external_tools_manifest.json or the vendor release); "
+                "an unpinned executable is never run."
+            ),
+            "expected_sha256": None,
+            "verified": False,
         }
     try:
         digest = sha256_file(cfg.exe_path)
     except OSError as exc:
-        return {"status": "FAILED", "error": f"could not hash IR_Collect.exe: {exc}"}
-    if cfg.expected_sha256 and digest.lower() != cfg.expected_sha256.lower():
         return {
             "status": "FAILED",
+            "code": HASH_FAILED_CODE,
+            "error": f"could not hash IR_Collect.exe: {exc}",
+            "expected_sha256": expected,
+            "verified": False,
+        }
+    if digest.lower() != expected:
+        return {
+            "status": "FAILED",
+            "code": PIN_MISMATCH_CODE,
             "error": "IR_Collect.exe SHA-256 does not match IRCOLLECT_EXPECTED_SHA256.",
             "sha256": digest,
-            "expected_sha256": cfg.expected_sha256,
+            "expected_sha256": expected,
             "verified": False,
         }
     return {
         "status": "SUCCESS",
         "sha256": digest,
-        "expected_sha256": cfg.expected_sha256,
-        "verified": True if cfg.expected_sha256 else None,
+        "expected_sha256": expected,
+        "verified": True,
     }
 
 
@@ -74,7 +112,10 @@ def ircollect_info_impl(cfg: Config) -> dict[str, Any]:
         }
     else:
         info["integrity"] = {"expected_sha256": None, "match": None}
-        info["notes"].append("No IRCOLLECT_EXPECTED_SHA256 set; integrity is unverified (existence only).")
+        info["notes"].append(
+            f"No IRCOLLECT_EXPECTED_SHA256 set; engine operations refuse to run ({PIN_MISSING_CODE}) "
+            "until the verified SHA-256 of this executable is configured."
+        )
     if not cfg.evidence_roots:
         info["notes"].append("No IRCOLLECT_EVIDENCE_ROOTS set; analysis tools will refuse all paths until configured.")
     return info

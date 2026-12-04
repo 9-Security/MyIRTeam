@@ -19,7 +19,10 @@ Every tool returns the shared MyIRTeam Evidence Envelope
 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` until its removal. The envelope carries a snapshot ID, transport status, errors, limitations, and the
 original IR_Collect provenance without turning Guided Hunt leads into verdicts.
 Every engine-backed operation re-hashes `IR_Collect.exe` immediately before use and
-rejects a mismatch when `IRCOLLECT_EXPECTED_SHA256` is configured.
+runs it only when the hash matches a pin. The default path uses the built-in pin; a
+replacement `IRCOLLECT_EXE` needs `IRCOLLECT_EXPECTED_SHA256`, and without it the
+operation is refused with `IRCOLLECT_PIN_MISSING`. A mismatch is refused with
+`IRCOLLECT_PIN_MISMATCH`. `get_ircollect_info` only reports and never refuses.
 
 ## Requirements
 
@@ -33,7 +36,7 @@ rejects a mismatch when `IRCOLLECT_EXPECTED_SHA256` is configured.
 | `IRCOLLECT_EXE` | Optional replacement path; relative paths use project root | `External Tools/IR_Collect/IR_Collect.exe` |
 | `IRCOLLECT_EVIDENCE_ROOTS` | Allowlisted roots; relative paths use project root (`os.pathsep`-separated) | `evidence;cases` |
 | `IRCOLLECT_WORK_DIR` | Scratch dir for copies + out.json | `%TEMP%\ir-collect-mcp` |
-| `IRCOLLECT_EXPECTED_SHA256` | Optional integrity pin for the exe | `5c00...` |
+| `IRCOLLECT_EXPECTED_SHA256` | SHA-256 pin for the exe; required with a custom `IRCOLLECT_EXE` (the default path has a built-in pin) | `5c00...` |
 | `IRCOLLECT_ANALYZE_TIMEOUT` | Subprocess timeout for analysis (seconds) | `300` |
 | `IRCOLLECT_ALLOW_COLLECTION` | Opt-in gate for the live-collection tool (off unless truthy) | `1` |
 | `IRCOLLECT_COLLECT_DIR` | Output dir for collected ZIPs; relative paths use project root | `collections` |

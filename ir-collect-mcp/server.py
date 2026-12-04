@@ -95,6 +95,7 @@ from ir_collect.workspace import (  # noqa: F401
     validate_evidence_file,
 )
 from ir_collect.integrity import (  # noqa: F401
+    PIN_MISSING_CODE,
     ircollect_info_impl,
     ircollect_integrity_status,
 )
