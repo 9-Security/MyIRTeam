@@ -22,6 +22,40 @@ an optional AGY adapter, not a core dependency.
 > `ir-collect-mcp/DESIGN.md`, and the `mcp-server/` and `artifact-forensic-mcp/`
 > READMEs are currently in Traditional Chinese.
 
+## Why MyIRTeam
+
+AI agents can read logs and artifacts faster than any analyst, but in an
+investigation speed is not the hard part. An agent that guesses a verdict,
+touches the compromised host, or cannot show where a claim came from creates more
+work for the analyst who has to sign the report. MyIRTeam is built around the
+opposite habits: the agent does the tedious collection, parsing, and correlation;
+every claim stays traceable to evidence; and the analyst keeps the judgment.
+
+### Core principles
+
+| Principle | What it means in practice |
+|---|---|
+| **Evidence first, leads are not verdicts** | MCP tools return facts, provenance, and leads. The calling AI does the causal analysis and must state each conclusion as `CONFIRMED`, `LIKELY`, `UNCONFIRMED`, `CONTRADICTED`, or `NOT_OBSERVED`, with counter-evidence and limitations. A YARA or Hayabusa hit is a lead to check, never a verdict. |
+| **Do no harm to the evidence** | Live tools are read-only. Suspicious files are never executed, modified, quarantined, or uploaded. Host-changing collection is off by default and passes three gates: a deployment flag, an explicit acknowledgement, and a human confirmation. |
+| **Verifiable chain of custody** | Every response is an Evidence Envelope with an ID, snapshot, status, limitations, and provenance. Each tool call is written to a hash-chained ledger, and responses carry anchors that detect a rewritten ledger when they are kept outside the host. |
+| **Enforced, not just requested** | Safety rules live in code and configuration as well as in prompts: refusal codes, path allowlists, size and compression limits, and Claude Code hooks that block shells, writes, and direct evidence reads during an investigation. |
+| **Agent-neutral and open** | Any MCP-capable agent (Claude, Codex, Cursor, AGY, or your own) gets the same tools, machine-readable workflows, and evidence contract. No vendor lock-in for your process. |
+| **Built for the field** | Collect on the endpoint with a USB kit that installs nothing there, then analyze in the lab with no AI on the victim host. The analysis workspace is portable: copy the folder, and it runs offline with Python and the MCP SDK (see [`PORTABLE.md`](PORTABLE.md)). |
+
+### Who it is for
+
+SOC L1/L2 analysts triaging endpoint alerts, incident responders and DFIR
+practitioners working on Windows hosts, MSSP teams that need repeatable,
+auditable workflows across customers, and educators who want to show how an AI
+agent can assist an investigation without taking it over.
+
+### What it is not
+
+Not an EDR, not an antivirus, and not an automated verdict engine. It does not
+replace a trained analyst: it gives one a faster, safer, and better-documented
+way to work. Findings still need human review before they drive containment or
+reporting.
+
 ## Agent-neutral core
 
 ```text

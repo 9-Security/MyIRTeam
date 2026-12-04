@@ -6,6 +6,29 @@
 
 跨 runtime 最小入口見 [`BOOTSTRAP.md`](BOOTSTRAP.md)，通用操作契約見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md),機器可讀能力見 [`agent-manifest.json`](agent-manifest.json),MCP 設定起點見 [`mcp-config.example.json`](mcp-config.example.json)。[`AGENTS.md`](AGENTS.md) 是支援該格式之 agent 的入口；[`.agents/`](.agents/) 則只是選用的 AGY adapter,不是核心依賴。
 
+## 為什麼是 MyIRTeam
+
+AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調查的難處從來不是速度。一個會猜結論、會碰到受駭主機、或講不出依據來源的 agent，只會增加最後要簽報告的分析師的工作量。MyIRTeam 以相反的習慣為核心：繁瑣的蒐證、解析與關聯交給 agent；每一個論點都能追溯到證據；判斷權留在分析師手上。
+
+### 核心理念
+
+| 原則 | 實際做法 |
+|---|---|
+| **證據優先，線索不等於結論** | MCP 工具只回傳事實、來源與線索。因果分析由呼叫端 AI 負責，每個結論都必須標示 `CONFIRMED`、`LIKELY`、`UNCONFIRMED`、`CONTRADICTED` 或 `NOT_OBSERVED`，並附上反證與限制。YARA 或 Hayabusa 命中是待查證的線索，不是定論。 |
+| **不破壞證據** | Live 工具一律唯讀；可疑檔案絕不執行、修改、隔離或上傳。會改變主機狀態的蒐證預設關閉，並須通過三道閘門：部署旗標、明確確認、人員確認。 |
+| **可驗證的保管鏈** | 每個回應都是 Evidence Envelope，包含 ID、快照、狀態、限制與來源。每次工具呼叫都寫入 hash-chained ledger；回應附帶的錨點保存在主機以外時，可偵測整份 ledger 被改寫。 |
+| **由機制強制，而非只靠提示** | 安全規則同時寫在程式與設定中，不只寫在 prompt：拒絕代碼、路徑白名單、大小與壓縮比限制，以及在調查期間阻擋 Shell、寫檔與直接讀取證據的 Claude Code hooks。 |
+| **不綁定 agent、開放** | 任何支援 MCP 的 agent（Claude、Codex、Cursor、AGY 或自製）都能使用相同的工具、機器可讀 workflow 與證據契約，流程不被單一廠商綁定。 |
+| **為現場設計** | 用 USB 在端點上只做蒐證，端點上不安裝任何東西；回實驗室再分析，受駭主機上不跑 AI。分析工作區可整個複製攜帶，備妥 Python 與 MCP SDK 即可離線執行（見 [`PORTABLE.md`](PORTABLE.md)）。 |
+
+### 適合誰
+
+處理端點告警的 SOC L1／L2 分析師、處理 Windows 主機的事件應變與數位鑑識人員、需要跨客戶可重複且可稽核流程的 MSSP 團隊，以及想示範「AI 如何協助調查而不取代調查」的教育者。
+
+### 不是什麼
+
+它不是 EDR、不是防毒軟體，也不是自動下結論的引擎。它不取代受過訓練的分析師，而是讓分析師以更快、更安全、紀錄更完整的方式工作。調查結果在用於圍堵或報告之前，仍需人員覆核。
+
 ## Agent-neutral 核心
 
 ```text
