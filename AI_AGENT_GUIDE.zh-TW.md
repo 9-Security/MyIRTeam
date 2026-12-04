@@ -14,7 +14,7 @@ MyIRTeam 的核心不是 AGY、Claude、Codex、Cursor 或任何特定代理框�
 建議先執行 `python portable_setup.py`，使用依目前專案路徑產生的 client-specific
 JSON／TOML 設定。所有 server 經 `portable_mcp.py` 啟動；內建工具與相對
 allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號改變後重新產生設定即可，
-詳見 [`PORTABLE.md`](PORTABLE.md)。
+詳見 [`PORTABLE.zh-TW.md`](PORTABLE.zh-TW.md)。
 
 ## 1. 相容條件
 

@@ -19,7 +19,7 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 | **可驗證的保管鏈** | 每個回應都是 Evidence Envelope，包含 ID、快照、狀態、限制與來源。每次工具呼叫都寫入 hash-chained ledger；回應附帶的錨點保存在主機以外時，可偵測整份 ledger 被改寫。 |
 | **由機制強制，而非只靠提示** | 安全規則同時寫在程式與設定中，不只寫在 prompt：拒絕代碼、路徑白名單、大小與壓縮比限制，以及在調查期間阻擋 Shell、寫檔與直接讀取證據的 Claude Code hooks。 |
 | **不綁定 agent、開放** | 任何支援 MCP 的 agent（Claude、Codex、Cursor、AGY 或自製）都能使用相同的工具、機器可讀 workflow 與證據契約，流程不被單一廠商綁定。 |
-| **為現場設計** | 用 USB 在端點上只做蒐證，端點上不安裝任何東西；回實驗室再分析，受駭主機上不跑 AI。分析工作區可整個複製攜帶，備妥 Python 與 MCP SDK 即可離線執行（見 [`PORTABLE.md`](PORTABLE.md)）。 |
+| **為現場設計** | 用 USB 在端點上只做蒐證，端點上不安裝任何東西；回實驗室再分析，受駭主機上不跑 AI。分析工作區可整個複製攜帶，備妥 Python 與 MCP SDK 即可離線執行（見 [`PORTABLE.zh-TW.md`](PORTABLE.zh-TW.md)）。 |
 
 ### 適合誰
 
@@ -92,7 +92,7 @@ pip install -r artifact-forensic-mcp\requirements.txt
 python portable_setup.py
 ```
 
-這會產生 generic、Claude、Cursor、AGY JSON 與 Codex TOML；選擇對應檔案匯入或合併後重新載入。專案搬移或 USB 磁碟代號改變時，再執行一次即可；完整說明見 [`PORTABLE.md`](PORTABLE.md)。若 runtime 不自動讀取 workspace 指令，將 [`BOOTSTRAP.md`](BOOTSTRAP.md) 匯入 project/system instructions。每個新調查的固定入口為：
+這會產生 generic、Claude、Cursor、AGY JSON 與 Codex TOML；選擇對應檔案匯入或合併後重新載入。專案搬移或 USB 磁碟代號改變時，再執行一次即可；完整說明見 [`PORTABLE.zh-TW.md`](PORTABLE.zh-TW.md)。若 runtime 不自動讀取 workspace 指令，將 [`BOOTSTRAP.md`](BOOTSTRAP.md) 匯入 project/system instructions。每個新調查的固定入口為：
 
 ```text
 myirteam-core/resolve_investigation_intent("<完整使用者請求>")
@@ -123,7 +123,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 ```
 
 - 現場速查:[`usb-collect/FIELD_SOP.md`](usb-collect/FIELD_SOP.md)
-- 實驗室分析主機部署:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- 實驗室分析主機部署:[`DEPLOYMENT_CHECKLIST.zh-TW.md`](DEPLOYMENT_CHECKLIST.zh-TW.md)
 - 完整使用手冊:[`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)
 - 分析引擎(MCP)設計與工具清單:[`ir-collect-mcp/DESIGN.md`](ir-collect-mcp/DESIGN.md)、[`ir-collect-mcp/README.md`](ir-collect-mcp/README.md)
 
@@ -185,8 +185,8 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 - Claude Code 啟動 adapter:[`CLAUDE.md`](CLAUDE.md)
 - 機器可讀能力與工具清單:[`agent-manifest.json`](agent-manifest.json)
 - 通用 MCP 設定範本:[`mcp-config.example.json`](mcp-config.example.json)
-- 可攜部署與 USB 搬移:[`PORTABLE.md`](PORTABLE.md)
-- 實驗室分析主機部署檢查清單:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- 可攜部署與 USB 搬移:[`PORTABLE.md`](PORTABLE.md)（英文，為準）／[`PORTABLE.zh-TW.md`](PORTABLE.zh-TW.md)（中文翻譯）
+- 實驗室分析主機部署檢查清單:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)（英文，為準）／[`DEPLOYMENT_CHECKLIST.zh-TW.md`](DEPLOYMENT_CHECKLIST.zh-TW.md)（中文翻譯）
 - 調查報告範本:[`templates/report-template.md`](templates/report-template.md)
 - 合成示範案例與上手指南:[`examples/demo-case/`](examples/demo-case/README.zh-TW.md)
 - Evidence／Workflow schemas:[`schemas/`](schemas/)

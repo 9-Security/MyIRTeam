@@ -1,42 +1,51 @@
-# MyIRTeam 可攜部署
+# MyIRTeam Portable Deployment
 
-本專案可整個複製到其他資料夾或 USB。內建工具與相對設定一律以
-`portable_mcp.py` 所在的專案根目錄解析，不依賴 MCP client 的目前工作目錄。
+English | [繁體中文](PORTABLE.zh-TW.md)
 
-## 第一次設定
+> This English version is authoritative. Update both versions together
+> (`tests/test_translations.py` checks that they agree).
 
-在專案根目錄執行：
+The whole project can be copied to another folder or a USB drive. Bundled tools
+and relative settings always resolve from the project root that contains
+`portable_mcp.py`, never from the MCP client's current working directory.
+
+## First-time setup
+
+Run in the project root:
 
 ```powershell
 python portable_setup.py
 ```
 
-這會：
+This:
 
-1. 建立 `evidence/` 與 `yara-rules/`（若尚不存在）。
-2. 依目前磁碟代號、完整路徑與目前 Python 絕對路徑產生各 client 設定。
-3. 將四個 server 都指向同一個 `portable_mcp.py`，並保留工具 SHA-256 pin。
+1. Creates `evidence/` and `yara-rules/` (if they do not exist yet).
+2. Generates the configuration for each client from the current drive letter,
+   full path, and the absolute path of the current Python.
+3. Points all four servers at the same `portable_mcp.py`, keeping the tool
+   SHA-256 pins.
 
-預設產生：
+It generates by default:
 
-- `mcp-config.generated.json`：generic `mcpServers` 格式。
-- `mcp-config.claude.generated.json`：Claude JSON。
-- `mcp-config.cursor.generated.json`：Cursor JSON。
-- `mcp-config.agy.generated.json`：AGY JSON。
-- `mcp-config.codex.generated.toml`：可合併進 Codex `config.toml` 的表格。
+- `mcp-config.generated.json`: generic `mcpServers` format.
+- `mcp-config.claude.generated.json`: Claude JSON.
+- `mcp-config.cursor.generated.json`: Cursor JSON.
+- `mcp-config.agy.generated.json`: AGY JSON.
+- `mcp-config.codex.generated.toml`: tables to merge into the Codex `config.toml`.
 
-這些檔案不會自動覆寫 client 的全域設定。把對應檔案匯入或合併後重新載入
-MCP；若 client schema 另有差異，保留每個 server 的 `command`、`args`、`env`
-語意進行映射。
+These files never overwrite a client's global configuration automatically.
+Import or merge the matching file and reload MCP; if a client's schema differs,
+map each server keeping the meaning of its `command`, `args`, and `env`.
 
-重新載入 MCP 後，每個新調查的第一個工具呼叫固定為
-`myirteam-core/resolve_investigation_intent`，再以 resolver 回傳的 workflow ID
-呼叫 `get_workflow`。Codex、AGY、Claude Code 分別由 `AGENTS.md`、`.agents/`、
-`CLAUDE.md` 載入相同入口。其他 runtime 請把 `BOOTSTRAP.md` 放入 Project／System
-Instructions；若它只能透過 MCP 發現規則，先呼叫
-`myirteam-core/get_bootstrap_instructions`。
+After MCP reloads, the first tool call of every new investigation is always
+`myirteam-core/resolve_investigation_intent`, followed by `get_workflow` with the
+workflow ID the resolver returns. Codex, AGY, and Claude Code load the same entry
+point from `AGENTS.md`, `.agents/`, and `CLAUDE.md` respectively. For other
+runtimes, put `BOOTSTRAP.md` into the Project / System Instructions; if a runtime
+can only discover rules through MCP, call
+`myirteam-core/get_bootstrap_instructions` first.
 
-如需指定外部證據或規則資料夾：
+To specify external evidence or rule folders:
 
 ```powershell
 python portable_setup.py `
@@ -44,44 +53,52 @@ python portable_setup.py `
   --yara-rule-root rules
 ```
 
-同一選項可重複多次。相對路徑會以專案根目錄解析；絕對路徑保持不變。
-先預覽、不寫檔可用：
+Each option can be repeated. Relative paths resolve from the project root;
+absolute paths stay as they are. To preview without writing files:
 
 ```powershell
 python portable_setup.py --stdout
 ```
 
-只產生一種 client 格式可用 `--client codex`、`--client claude`、
-`--client cursor`、`--client agy` 或 `--client generic`；此時也可用
-`--output <path>` 指定輸出檔。
+To generate only one client format, use `--client codex`, `--client claude`,
+`--client cursor`, `--client agy`, or `--client generic`; then `--output <path>`
+can also set the output file.
 
-## 搬移或 USB 換磁碟代號
+## Moving the project or changing the USB drive letter
 
-專案內部不需修改。只需在新位置再執行一次：
+Nothing inside the project needs to change. Just run this once more in the new
+location:
 
 ```powershell
 python portable_setup.py
 ```
 
-然後讓 MCP client 重新載入新產生的對應設定。MCP client 必須先知道
-啟動器在哪裡，因此 client 端仍需要一個絕對入口；自動產生器就是用來更新這個
-唯一不可避免的外部錨點。
+Then have the MCP client reload the newly generated matching configuration. The
+MCP client has to know where the launcher is before it starts, so the client side
+still needs one absolute entry point; the generator exists to update this one
+unavoidable external anchor.
 
-也可手動測試可攜入口：
+You can also test the portable entry point by hand:
 
 ```powershell
 portable-mcp.cmd myirteam-core
 ```
 
-此命令會啟動 stdio server 並等待 MCP 訊息，屬正常行為；一般由 MCP client 啟動。
+This starts a stdio server that waits for MCP messages, which is normal; MCP
+clients usually start it.
 
-## 安全邊界
+## Security boundary
 
-- 預設只允許 `evidence/` 作為離線證據根目錄。
-- 預設只允許 `yara-rules/` 作為 YARA 規則根目錄。
-- 不會自動允許整個專案、USB 根目錄或整顆磁碟。
-- 若證據放在其他位置，必須用 `--evidence-root` 明確加入 allowlist。
-- 現場純採集的 `usb-collect/` 不需要在受害端啟動 Python、AI 或 MCP。
+- By default only `evidence/` is allowed as an offline evidence root.
+- By default only `yara-rules/` is allowed as a YARA rule root.
+- The whole project, a USB drive's root, or a whole disk is never allowed
+  automatically.
+- If evidence is kept elsewhere, it must be added to the allowlist explicitly
+  with `--evidence-root`.
+- The field-collection-only `usb-collect/` does not need Python, AI, or MCP
+  started on the victim side.
 
-`mcp-config.example.json` 是人工設定範例；`mcp-config*.generated.*` 是目前機器／
-磁碟位置的產物，搬移後應重新產生，不宜當作固定專案設定保存。
+`mcp-config.example.json` is a manual configuration example;
+`mcp-config*.generated.*` are products of the current machine / drive location,
+should be regenerated after moving, and should not be kept as fixed project
+configuration.
