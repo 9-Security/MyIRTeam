@@ -323,7 +323,7 @@ def main() -> None:
         assert tampered["status"] == "DEGRADED"
         assert tampered["status_counts"]["MISMATCH"] == 1
 
-        utf16_sidecar =evidence / "fixture.exe.utf16.sha256"
+        utf16_sidecar = evidence / "fixture.exe.utf16.sha256"
         utf16_sidecar.write_text(
             inspection["input"]["hashes"]["sha256"] + " *fixture.exe\n",
             encoding="utf-16",
