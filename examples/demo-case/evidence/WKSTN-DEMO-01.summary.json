@@ -6,7 +6,7 @@
   "evidence_digest": "12e1b5fa9b5c5db3e7a17b63550a3c22163f758475a998fc21117aaf07c19213",
   "host": "WKSTN-DEMO-01",
   "analysis_mode": "facts_only",
-  "fact_count": 15,
+  "fact_count": 16,
   "fact_source_counts": {
     "EventLog:Security": 4,
     "EventLog:PowerShell": 1,

@@ -68,7 +68,17 @@ def test_reports_ingest_without_engine() -> None:
     server = results["SRV-DEMO-02.summary.json"]
     assert {rule["id"] for rule in server["guided_hunt"]["rule_matches"]} == {"GH-LOGON-NET-001", "GH-SVC-001"}
 
+    # Counts must be internally consistent: each fact has exactly one source.
+    for name in ("WKSTN-DEMO-01.summary.json", "SRV-DEMO-02.summary.json"):
+        summary = results[name]
+        assert summary["fact_count"] == sum(summary["fact_source_counts"].values()), name
+
     correlation = results["correlation.json"]
+    host_facts = {host["host"]: host["fact_count"] for host in correlation["hosts"]}
+    assert host_facts == {
+        "WKSTN-DEMO-01": workstation["fact_count"],
+        "SRV-DEMO-02": server["fact_count"],
+    }, host_facts
     shared = {(item["entity_type"], item["value"]): item for item in correlation["shared_entities"]}
     assert shared[("Hash", DEMO_SHA1)]["host_count"] == 2
     graph = results["graph-updsvc-hash.json"]

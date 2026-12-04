@@ -6,7 +6,7 @@
   "evidence_digest": "4c49e70a4d9062073b91dcf12ce50f8d97615d99a18b2c6baff4b16557691a4a",
   "host": "SRV-DEMO-02",
   "analysis_mode": "facts_only",
-  "fact_count": 9,
+  "fact_count": 8,
   "fact_source_counts": {
     "EventLog:Security": 2,
     "EventLog:System": 1,
