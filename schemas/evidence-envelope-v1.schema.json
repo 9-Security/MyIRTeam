@@ -139,6 +139,32 @@
             "boolean",
             "null"
           ]
+        },
+        "ledger_ref": {
+          "type": "object",
+          "description": "Chain-of-custody pointer to the server-side evidence ledger record for this response. result_sha256 in that record covers this exact response, ledger_ref included.",
+          "additionalProperties": false,
+          "required": [
+            "session_id",
+            "seq"
+          ],
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "ledger_file": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
         }
       }
     }

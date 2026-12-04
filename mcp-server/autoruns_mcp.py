@@ -27,6 +27,10 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
+from myirteam_common.annotations import LIVE_READ_ONLY_ANNOTATIONS
+from myirteam_common.ledger import EvidenceLedger, audited
+
+LEDGER = EvidenceLedger("local-forensic")
 
 
 TOOLS_DIR = BASE_DIR / "Sysinternals Suite"
@@ -430,7 +434,8 @@ def normalize_tool_version_rows(value: Any) -> list[dict[str, Any]]:
     return rows
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def get_forensic_context(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Return host, privilege, timezone, and bundled-tool inventory metadata.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
@@ -511,7 +516,8 @@ foreach ($path in $paths) {
     return local_response(response_format, "get_forensic_context", result)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def collect_autoruns(category: str = "*", response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Return raw tab-delimited Autorunsc output for all or selected categories.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
@@ -543,7 +549,8 @@ def run_sigcheck(file_path: str) -> str:
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def check_file_signatures(file_path: str, response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Return raw Sigcheck signature, publisher, version, and hash output.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
@@ -551,7 +558,8 @@ def check_file_signatures(file_path: str, response_format: str = EVIDENCE_RESPON
     return local_response(response_format, "check_file_signatures", result, "live_file", file_path)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def check_file_signatures_batch(
     file_paths: list[str],
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -579,7 +587,8 @@ def check_file_signatures_batch(
     return local_response(response_format, "check_file_signatures_batch", result)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def list_running_processes(
     process_identifiers: list[str] | None = None,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -636,7 +645,8 @@ if ($filters.Count -gt 0) {
     return local_response(response_format, "list_running_processes", result, "live_process", target)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def list_network_connections(
     process_identifier: str = "",
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -657,7 +667,8 @@ def list_network_connections(
     return local_response(response_format, "list_network_connections", result, target_type, target)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def list_loaded_dlls(
     process_identifier: str,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -745,7 +756,8 @@ try {
     }
     return local_response(response_format, "list_loaded_dlls", response, "live_process", identifier)
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def collect_event_log_events(
     channel: str,
     event_ids: list[int] | None = None,
@@ -766,7 +778,8 @@ def collect_event_log_events(
     return local_response(response_format, "collect_event_log_events", result, "live_event_log", channel)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def collect_ir_event_bundle(
     start_time_utc: str = "",
     end_time_utc: str = "",
@@ -825,7 +838,8 @@ def collect_ir_event_bundle(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def build_process_tree_snapshot(
     process_identifiers: list[str] | None = None,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -888,7 +902,8 @@ def build_process_tree_snapshot(
     return local_response(response_format, "build_process_tree_snapshot", response, "live_process", target)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def list_services(
     service_names: list[str] | None = None,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -934,7 +949,8 @@ if ($filters.Count -gt 0) {
     return local_response(response_format, "list_services", response)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def list_scheduled_tasks(
     task_names: list[str] | None = None,
     max_tasks: int = 300,
@@ -1014,7 +1030,8 @@ try {
     return local_response(response_format, "list_scheduled_tasks", response)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def list_wmi_subscriptions(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Return permanent WMI event filters, consumers, and bindings.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
@@ -1045,7 +1062,8 @@ try {
     return local_response(response_format, "list_wmi_subscriptions", response)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def collect_defender_context(
     max_detections: int = 100,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -1114,7 +1132,8 @@ try { $detections = @(Get-MpThreatDetection -ErrorAction Stop | Sort-Object Init
     return local_response(response_format, "collect_defender_context", response)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def list_local_users_and_admins(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Return local users and local Administrators group membership when available.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
@@ -1136,7 +1155,8 @@ try {
     return local_response(response_format, "list_local_users_and_admins", response)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def collect_network_context(
     max_entries: int = 200,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -1174,7 +1194,8 @@ try {
     return local_response(response_format, "collect_network_context", response)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def get_file_metadata(
     file_path: str,
     include_hashes: bool = True,
@@ -1254,7 +1275,8 @@ try {
     return local_response(response_format, "get_file_metadata", response, "live_file", str(path))
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def list_open_handles(
     target: str,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -1273,7 +1295,8 @@ def list_open_handles(
     return local_response(response_format, "list_open_handles", result, target_type, value)
 
 
-@mcp.tool()
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def get_external_tool_inventory(
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:

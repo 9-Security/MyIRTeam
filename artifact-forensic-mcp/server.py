@@ -35,6 +35,10 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
+from myirteam_common.annotations import OFFLINE_READ_ONLY_ANNOTATIONS
+from myirteam_common.ledger import EvidenceLedger, audited
+
+LEDGER = EvidenceLedger("artifact-forensic")
 
 
 SERVER_INSTRUCTIONS = (
@@ -2896,7 +2900,8 @@ def artifact_response(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def get_artifact_forensic_info(
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
@@ -2911,7 +2916,8 @@ def get_artifact_forensic_info(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def inventory_evidence_path(
     input_path: str,
     recursive: bool = True,
@@ -2937,7 +2943,8 @@ def inventory_evidence_path(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def inventory_archive_members(
     archive_path: str,
     max_members: int = 1000,
@@ -2965,7 +2972,8 @@ def inventory_archive_members(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def inspect_binary_file(
     input_path: str,
     include_strings: bool = True,
@@ -2988,7 +2996,8 @@ def inspect_binary_file(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def inspect_archive_member_binary(
     archive_path: str,
     member_path: str,
@@ -3013,7 +3022,8 @@ def inspect_archive_member_binary(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def verify_sha256_manifest(
     manifest_path: str,
     max_entries: int = 500,
@@ -3035,7 +3045,8 @@ def verify_sha256_manifest(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def parse_windows_artifact_with_eztools(
     input_path: str,
     artifact_type: str,
@@ -3066,7 +3077,8 @@ def parse_windows_artifact_with_eztools(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def parse_archive_member_with_eztools(
     archive_path: str,
     member_path: str,
@@ -3104,7 +3116,8 @@ def parse_archive_member_with_eztools(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def analyze_evtx_with_hayabusa(
     input_path: str,
     min_level: str = "medium",
@@ -3123,7 +3136,8 @@ def analyze_evtx_with_hayabusa(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def analyze_evtx_archive_member_with_hayabusa(
     archive_path: str,
     member_path: str,
@@ -3148,7 +3162,8 @@ def analyze_evtx_archive_member_with_hayabusa(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def analyze_file_with_capa(
     input_path: str,
     max_capabilities: int = 200,
@@ -3165,7 +3180,8 @@ def analyze_file_with_capa(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def analyze_archive_member_with_capa(
     archive_path: str,
     member_path: str,
@@ -3188,7 +3204,8 @@ def analyze_archive_member_with_capa(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def scan_file_with_yara(
     input_path: str,
     rules_path: str,
@@ -3213,7 +3230,8 @@ def scan_file_with_yara(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def scan_archive_member_with_yara(
     archive_path: str,
     member_path: str,

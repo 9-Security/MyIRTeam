@@ -20,7 +20,7 @@
 ### 明確非目標 (v1)
 
 - **live 採集預設關閉、僅 opt-in**（`collect_triage_package` 包 `IR_Collect.exe -c`）。採集是高影響、
-  需 admin、會改動主機（非零足跡），採**雙重 gate**且不進任何自動流程；預設路徑仍是分析
+  需 admin、會改動主機（非零足跡），採**三道 gate**（部署開關、呼叫確認、MCP elicitation 人員核准）且不進任何自動流程；預設路徑仍是分析
   already-collected 資料夾（見「採集（gated）」里程碑）。
 - **不下判決**。Guided Hunt 命中是「leads, not verdicts」，原樣傳遞，分類與結論交給呼叫端的 AI。
 - **不自動下載/更新** IR_Collect.exe 或任何工具。
@@ -322,7 +322,7 @@ evidence boundary（「只能用 MCP 工具」）自動涵蓋新 server，不需
 | **M1 骨架 + 旗艦** | `server.py`（FastMCP）、`get_ircollect_info`、`analyze_artifact_folder`、路徑白名單、`work_on_copy`、讀 out 檔、sample-case 整合測試 | ✅ 完成 |
 | **M2 其餘工具** | `ingest_analysis_report`、`correlate_hosts`、`expand_investigation_graph` + 各自上限/驗證 | ✅ 完成 |
 | **M3 生態整合** | External Tools manifest 註冊 + SHA-256、IR_Collect.exe 置於固定路徑、MyIRTeam `mcp_config.json` 併列 `ir-collect`、`deep-artifact-analysis` skill + `/deep-analysis` workflow/入口、AGENTS.md 邊界調和、Claude/Codex/Cursor 使用說明 | ✅ 完成 |
-| **採集（gated）** | `collect_triage_package`（`-c`）—— 雙重 gate（`IRCOLLECT_ALLOW_COLLECTION=1` 部署開關 + `acknowledge_live_response=true` 呼叫確認）、預設停用、不進任何自動流程、輸出 ZIP + SHA-256；真實採集用 `tests/e2e_collect_manual.py` 手動觸發 | ✅ 完成 |
+| **採集（gated）** | `collect_triage_package`（`-c`）—— 三道 gate（`IRCOLLECT_ALLOW_COLLECTION=1` 部署開關 + `acknowledge_live_response=true` 呼叫確認 + MCP elicitation 人員核准，fail closed）、預設停用、不進任何自動流程、輸出 ZIP + SHA-256；真實採集用 `tests/e2e_collect_manual.py` 手動觸發 | ✅ 完成 |
 
 ---
 

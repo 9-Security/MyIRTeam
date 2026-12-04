@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import os
 import sys
 import tempfile
 import types
@@ -18,7 +19,7 @@ class FakeFastMCP:
     def __init__(self, _name: str, **kwargs) -> None:
         self.instructions = kwargs.get("instructions")
 
-    def tool(self):
+    def tool(self, **_kwargs):
         def decorator(function):
             return function
         return decorator
@@ -31,7 +32,9 @@ def _load_module():
     mcp_pkg = types.ModuleType("mcp")
     mcp_server = types.ModuleType("mcp.server")
     mcp_fastmcp = types.ModuleType("mcp.server.fastmcp")
+    os.environ.setdefault("MYIRTEAM_LEDGER", "off")
     mcp_fastmcp.FastMCP = FakeFastMCP
+    mcp_fastmcp.Context = type("Context", (), {})
     sys.modules.setdefault("mcp", mcp_pkg)
     sys.modules.setdefault("mcp.server", mcp_server)
     sys.modules.setdefault("mcp.server.fastmcp", mcp_fastmcp)
@@ -261,6 +264,36 @@ def main() -> None:
         assert r["evidence_id"] == "MyCase-01"
         assert r["zip_path"].endswith("MyCase-01.zip")
         assert r["sha256"] == hashlib.sha256(b"PKfake").hexdigest()
+        assert r["operator_approval"]["method"] == "not_requested"
+
+        # gate 3: operator approval through MCP elicitation fails closed
+        approval = types.SimpleNamespace
+        decline = m.evaluate_collection_approval("decline", None)
+        assert "error" in decline and decline["operator_approval"]["approved"] is False
+        cancel = m.evaluate_collection_approval("cancel", None)
+        assert "error" in cancel
+        unticked = m.evaluate_collection_approval(
+            "accept", approval(approve_live_collection=False, operator="a1", reason="")
+        )
+        assert "error" in unticked
+        anonymous = m.evaluate_collection_approval(
+            "accept", approval(approve_live_collection=True, operator="  ", reason="")
+        )
+        assert "error" in anonymous and "operator" in anonymous["error"]
+        truthy_string = m.evaluate_collection_approval(
+            "accept", approval(approve_live_collection="true", operator="a1", reason="")
+        )
+        assert "error" in truthy_string, "only a real boolean True may approve"
+        approved = m.evaluate_collection_approval(
+            "accept", approval(approve_live_collection=True, operator="analyst-01", reason="JSM-123")
+        )
+        assert approved["approved"] is True
+        assert approved["operator_approval"]["operator"] == "analyst-01"
+        assert approved["operator_approval"]["method"] == "mcp_elicitation"
+
+        # gate evaluation must return one stable auto-generated evidence ID
+        gates = m.collect_triage_package_gates(on, "", acknowledge_live_response=True)
+        assert gates["ready"] is True and gates["evidence_id"].startswith("triage_")
 
     # analyze_triage_zip: safe extraction accepts benign, rejects Zip-Slip traversal
     with tempfile.TemporaryDirectory() as td:

@@ -34,7 +34,7 @@ import uuid
 import zipfile
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -42,6 +42,13 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
+from myirteam_common.annotations import (
+    GATED_HOST_CHANGING_ANNOTATIONS,
+    OFFLINE_READ_ONLY_ANNOTATIONS,
+)
+from myirteam_common.ledger import EvidenceLedger, audited
+
+LEDGER = EvidenceLedger("ir-collect")
 
 
 SERVER_INSTRUCTIONS = (
@@ -106,6 +113,7 @@ class Config:
     max_zip_bytes: int = DEFAULT_MAX_ZIP_BYTES
     max_zip_member_bytes: int = DEFAULT_MAX_ZIP_MEMBER_BYTES
     max_zip_total_bytes: int = DEFAULT_MAX_ZIP_TOTAL_BYTES
+    require_elicitation: bool = True
 
 
 def _resolve(p: str | Path, base_dir: Path = PROJECT_ROOT) -> Path:
@@ -181,6 +189,10 @@ def load_config() -> Config:
         expected_sha256=expected_sha256,
         analyze_timeout=timeout,
         allow_collection=_truthy(os.environ.get("IRCOLLECT_ALLOW_COLLECTION", "")),
+        # Safe default: operator confirmation via MCP elicitation is required.
+        # Only an explicit falsy value disables it (headless lab automation).
+        require_elicitation=os.environ.get("IRCOLLECT_REQUIRE_ELICITATION", "1").strip().lower()
+        not in ("0", "false", "no", "off"),
         collect_dir=collect_dir,
         collect_timeout=collect_timeout,
         max_zip_bytes=max_zip_bytes,
@@ -945,8 +957,9 @@ def expand_investigation_graph_impl(cfg: Config, seed_type: str, seed_value: str
     return _run_multi_folder(cfg, folder_paths, work_on_copy, build_args, "graph.json", shape_graph)
 
 
-def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
-                                acknowledge_live_response: bool = False) -> dict[str, Any]:
+def collect_triage_package_gates(cfg: Config, evidence_id: str = "",
+                                 acknowledge_live_response: bool = False) -> dict[str, Any]:
+    """Evaluate the non-interactive gates. Returns {"error": ...} or a ready context."""
     # Gate 1 (deployment): off unless the operator explicitly enabled collection.
     if not cfg.allow_collection:
         return {"error": "Live collection is disabled by deployment. Set IRCOLLECT_ALLOW_COLLECTION=1 to "
@@ -963,6 +976,83 @@ def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
         eid = safe_evidence_id(evidence_id)
     except ValueError as exc:
         return {"error": str(exc)}
+    return {"ready": True, "evidence_id": eid, "integrity": integrity}
+
+
+_COLLECTION_APPROVAL_MODEL: Any = None
+
+
+def collection_approval_model() -> Any:
+    """Elicitation schema for operator approval (gate 3).
+
+    Built lazily so source-only tests can import this module without pydantic;
+    pydantic is always present at runtime as an MCP SDK dependency.
+    """
+    global _COLLECTION_APPROVAL_MODEL
+    if _COLLECTION_APPROVAL_MODEL is None:
+        from pydantic import BaseModel, Field
+
+        class CollectionApproval(BaseModel):
+            approve_live_collection: bool = Field(
+                default=False,
+                description="Approve a host-changing live-response collection on this host.",
+            )
+            operator: str = Field(
+                default="",
+                description="Analyst name or ID recorded for chain of custody.",
+            )
+            reason: str = Field(
+                default="",
+                description="Case or ticket reference and the reason live collection is required.",
+            )
+
+        _COLLECTION_APPROVAL_MODEL = CollectionApproval
+    return _COLLECTION_APPROVAL_MODEL
+
+
+def collection_elicitation_message(evidence_id: str, cfg: Config) -> str:
+    return (
+        "MyIRTeam ir-collect: approve LIVE-RESPONSE collection on this host?\n"
+        f"- Evidence ID: {evidence_id}\n"
+        f"- Output directory: {cfg.collect_dir or (cfg.work_dir / 'collections')}\n"
+        f"- Elevated: {is_admin()}\n"
+        "This is NOT zero-footprint: it writes output on this host and can overwrite "
+        "unallocated space. Prefer analysing an already-collected package."
+    )
+
+
+def evaluate_collection_approval(action: str, data: Any) -> dict[str, Any]:
+    """Pure decision on an elicitation result. Fails closed on anything but explicit approval."""
+    if action != "accept" or data is None:
+        return {"error": f"Operator did not approve live collection (elicitation action={action!r}).",
+                "operator_approval": {"approved": False, "action": action}}
+    if getattr(data, "approve_live_collection", False) is not True:
+        return {"error": "Operator declined live collection (approve_live_collection=false).",
+                "operator_approval": {"approved": False, "action": action}}
+    operator = str(getattr(data, "operator", "") or "").strip()
+    if not operator:
+        return {"error": "Approval rejected: operator name or ID is required for chain of custody.",
+                "operator_approval": {"approved": False, "action": action}}
+    return {
+        "approved": True,
+        "operator_approval": {
+            "approved": True,
+            "method": "mcp_elicitation",
+            "operator": operator[:128],
+            "reason": str(getattr(data, "reason", "") or "").strip()[:512],
+            "approved_at_utc": utc_now(),
+        },
+    }
+
+
+def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
+                                acknowledge_live_response: bool = False,
+                                operator_approval: dict[str, Any] | None = None) -> dict[str, Any]:
+    gates = collect_triage_package_gates(cfg, evidence_id, acknowledge_live_response)
+    if "error" in gates:
+        return gates
+    integrity = gates["integrity"]
+    eid = gates["evidence_id"]
 
     out_dir = cfg.collect_dir or (cfg.work_dir / "collections")
     try:
@@ -990,6 +1080,11 @@ def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
         "is_administrator": is_admin(),
         "exit_code": rc,
         "analyzer_sha256": integrity["sha256"],
+        "operator_approval": operator_approval or {
+            "approved": None,
+            "method": "not_requested",
+            "note": "Called without MCP elicitation (direct helper or elicitation disabled by deployment).",
+        },
         "warning": ("LIVE-RESPONSE collection: this read live artifacts and wrote output ON this host "
                     "(not zero-footprint). Full coverage ($MFT, registry hives, SRUM) requires elevation; "
                     "without admin the collection still completes but is partial."),
@@ -1004,7 +1099,8 @@ def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
 # --------------------------------------------------------------------------- #
 # MCP tools (thin wrappers; the docstring IS the contract for any client)
 # --------------------------------------------------------------------------- #
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def get_ircollect_info(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Report the wrapped IR_Collect.exe: path, existence, size, SHA-256, PE file
     version, integrity vs the configured expected hash, the output schemas this
@@ -1021,7 +1117,8 @@ def get_ircollect_info(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def analyze_artifact_folder(
     folder_path: str,
     work_on_copy: bool = True,
@@ -1047,7 +1144,8 @@ def analyze_artifact_folder(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def analyze_triage_zip(
     zip_path: str,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -1065,7 +1163,8 @@ def analyze_triage_zip(
     return ir_response(response_format, "analyze_triage_zip", result, "triage_zip", zip_path)
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def ingest_analysis_report(
     report_path: str,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -1086,7 +1185,8 @@ def ingest_analysis_report(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def correlate_hosts(
     folder_paths: list[str],
     work_on_copy: bool = True,
@@ -1104,7 +1204,8 @@ def correlate_hosts(
     return ir_response(response_format, "correlate_hosts", result, "multi_host_artifacts", target)
 
 
-@mcp.tool()
+@mcp.tool(annotations=OFFLINE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
 def expand_investigation_graph(seed_type: str, seed_value: str, max_depth: int,
                                folder_paths: list[str], work_on_copy: bool = True,
                                response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
@@ -1133,8 +1234,10 @@ def expand_investigation_graph(seed_type: str, seed_value: str, max_depth: int,
     )
 
 
-@mcp.tool()
-def collect_triage_package(
+@mcp.tool(annotations=GATED_HOST_CHANGING_ANNOTATIONS)
+@audited(LEDGER)
+async def collect_triage_package(
+    ctx: Context,
     evidence_id: str = "",
     acknowledge_live_response: bool = False,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
@@ -1143,19 +1246,53 @@ def collect_triage_package(
     producing a triage ZIP plus its SHA-256. This is a live-response action: it reads
     live artifacts and writes output on the host (NOT zero-footprint), and needs
     elevation for full coverage. It is DISABLED unless the deployment sets
-    IRCOLLECT_ALLOW_COLLECTION=1 AND the caller passes acknowledge_live_response=true.
-    Never part of default automated flows — prefer analyzing an already-collected
-    folder with analyze_artifact_folder. evidence_id becomes the ZIP basename
-    (letters/digits/dot/dash/underscore; blank auto-generates one). Set
-    response_format='evidence_v1' for the common Evidence Envelope."""
-    result = collect_triage_package_impl(CONFIG, evidence_id, acknowledge_live_response)
-    return ir_response(
-        response_format,
-        "collect_triage_package",
-        result,
-        "live_host",
-        evidence_id or "CURRENT_HOST",
+    IRCOLLECT_ALLOW_COLLECTION=1 AND the caller passes acknowledge_live_response=true
+    AND a human operator approves through MCP elicitation (clients without
+    elicitation support are refused unless the deployment sets
+    IRCOLLECT_REQUIRE_ELICITATION=0). Never part of default automated flows — prefer
+    analyzing an already-collected folder with analyze_artifact_folder. evidence_id
+    becomes the ZIP basename (letters/digits/dot/dash/underscore; blank auto-generates
+    one). Set response_format='evidence_v1' for the common Evidence Envelope."""
+    target = evidence_id or "CURRENT_HOST"
+    gates = collect_triage_package_gates(CONFIG, evidence_id, acknowledge_live_response)
+    if "error" in gates:
+        return ir_response(response_format, "collect_triage_package", gates, "live_host", target)
+
+    approval: dict[str, Any] | None = None
+    if CONFIG.require_elicitation:
+        try:
+            elicited = await ctx.elicit(
+                collection_elicitation_message(gates["evidence_id"], CONFIG),
+                schema=collection_approval_model(),
+            )
+        except Exception as exc:  # client lacks elicitation support or transport failed
+            refused = {
+                "error": "Operator approval through MCP elicitation is required but unavailable "
+                         f"({type(exc).__name__}: {exc}). Collection was not started.",
+                "requires_elicitation": True,
+            }
+            return ir_response(response_format, "collect_triage_package", refused, "live_host", target)
+        decision = evaluate_collection_approval(
+            str(getattr(elicited, "action", "")),
+            getattr(elicited, "data", None),
+        )
+        if not decision.get("approved"):
+            return ir_response(response_format, "collect_triage_package", decision, "live_host", target)
+        approval = decision["operator_approval"]
+
+    import anyio  # MCP SDK dependency; imported lazily for source-only tests.
+
+    result = await anyio.to_thread.run_sync(
+        lambda: collect_triage_package_impl(
+            CONFIG,
+            # Reuse the ID the operator approved; a blank input would otherwise
+            # auto-generate a different ID on the second gate evaluation.
+            gates["evidence_id"],
+            acknowledge_live_response,
+            operator_approval=approval,
+        )
     )
+    return ir_response(response_format, "collect_triage_package", result, "live_host", target)
 
 
 if __name__ == "__main__":

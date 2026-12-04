@@ -100,6 +100,83 @@ def mcp_tool_parameter_defaults(server_path: Path, parameter_name: str) -> dict[
     return defaults
 
 
+READ_ONLY_ANNOTATION_PROFILE_BY_SERVER = {
+    "myirteam-core": "CORE_CONTRACT_ANNOTATIONS",
+    "local-forensic": "LIVE_READ_ONLY_ANNOTATIONS",
+    "ir-collect": "OFFLINE_READ_ONLY_ANNOTATIONS",
+    "artifact-forensic": "OFFLINE_READ_ONLY_ANNOTATIONS",
+}
+GATED_ANNOTATION_PROFILE = "GATED_HOST_CHANGING_ANNOTATIONS"
+
+
+def _tool_decorators(server_path: Path) -> dict[str, list[ast.expr]]:
+    tree = ast.parse(server_path.read_text(encoding="utf-8"))
+    decorators: dict[str, list[ast.expr]] = {}
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if any(
+            isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Attribute)
+            and isinstance(decorator.func.value, ast.Name)
+            and decorator.func.value.id == "mcp"
+            and decorator.func.attr == "tool"
+            for decorator in node.decorator_list
+        ):
+            decorators[node.name] = list(node.decorator_list)
+    return decorators
+
+
+def mcp_tool_annotation_profiles(server_path: Path) -> dict[str, str | None]:
+    """Return the annotations=<NAME> profile used by each @mcp.tool(...)."""
+    profiles: dict[str, str | None] = {}
+    for tool_name, decorators in _tool_decorators(server_path).items():
+        profile = None
+        for decorator in decorators:
+            if not (
+                isinstance(decorator, ast.Call)
+                and isinstance(decorator.func, ast.Attribute)
+                and decorator.func.attr == "tool"
+            ):
+                continue
+            for keyword in decorator.keywords:
+                if keyword.arg == "annotations" and isinstance(keyword.value, ast.Name):
+                    profile = keyword.value.id
+        profiles[tool_name] = profile
+    return profiles
+
+
+def mcp_audited_tools(server_path: Path) -> set[str]:
+    """Return tools decorated with @audited(LEDGER) directly below @mcp.tool(...)."""
+    audited: set[str] = set()
+    for tool_name, decorators in _tool_decorators(server_path).items():
+        names = [
+            decorator.func.id
+            for decorator in decorators
+            if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Name)
+        ]
+        if "audited" not in names:
+            continue
+        tool_index = next(
+            index
+            for index, decorator in enumerate(decorators)
+            if isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Attribute)
+            and decorator.func.attr == "tool"
+        )
+        audited_index = next(
+            index
+            for index, decorator in enumerate(decorators)
+            if isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Name)
+            and decorator.func.id == "audited"
+        )
+        # Decorators apply bottom-up: FastMCP must register the audited wrapper.
+        if audited_index > tool_index:
+            audited.add(tool_name)
+    return audited
+
+
 def string_constants(source_path: Path) -> dict[str, str]:
     tree = ast.parse(source_path.read_text(encoding="utf-8"))
     constants: dict[str, str] = {}
@@ -187,6 +264,9 @@ def main() -> int:
         ("report_file_requires_explicit_user_request", True),
         ("legacy_response_default", False),
         ("legacy_response_available", True),
+        ("tool_annotations_required", True),
+        ("evidence_ledger", "server_append_only_hash_chain"),
+        ("gated_tool_operator_approval", "mcp_elicitation"),
     ):
         if policy.get(policy_name) != expected:
             fail(f"Unexpected policy value for {policy_name}.")
@@ -326,8 +406,28 @@ def main() -> int:
             fail(f"Tools cannot be both read-only and gated for {server_id}: {sorted(read_only & gated)}")
         if read_only | gated != declared_tools:
             fail(f"Every {server_id} tool must be classified as read-only or gated in agent-manifest.json.")
+        annotation_profiles = mcp_tool_annotation_profiles(source_path)
+        read_only_profile = READ_ONLY_ANNOTATION_PROFILE_BY_SERVER[server_id]
+        wrong_annotations = sorted(
+            tool_name
+            for tool_name in declared_tools
+            if annotation_profiles.get(tool_name)
+            != (GATED_ANNOTATION_PROFILE if tool_name in gated else read_only_profile)
+        )
+        if wrong_annotations:
+            fail(
+                f"{server_id} tool annotations disagree with the manifest classification "
+                f"(read-only={read_only_profile}, gated={GATED_ANNOTATION_PROFILE}): "
+                f"{wrong_annotations}"
+            )
         declared_formats = set(server_manifest.get("supported_response_formats", []))
         if server_id in evidence_servers:
+            unaudited = sorted(declared_tools - mcp_audited_tools(source_path))
+            if unaudited:
+                fail(
+                    f"Evidence server {server_id} tools must record calls in the evidence "
+                    f"ledger with @audited(LEDGER) below @mcp.tool(...): {unaudited}"
+                )
             if declared_formats != {"legacy", "evidence_v1"}:
                 fail(f"Evidence server {server_id} must declare legacy and evidence_v1 response formats.")
             parameters = mcp_tool_parameters(source_path)

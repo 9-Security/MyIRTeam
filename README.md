@@ -103,6 +103,15 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 
 > 部署提醒:分析工具在 `IRCOLLECT_EVIDENCE_ROOTS` 設定前會安全地拒絕所有路徑。請在使用中的 MCP client 設定把它指到證據資料夾；通用範例見 [`mcp-config.example.json`](mcp-config.example.json),AGY adapter 設定則位於 [`.agents/mcp_config.json`](.agents/mcp_config.json)。
 
+## 強制控制與保管鏈
+
+- **Tool annotations**：每支 MCP 工具宣告 `readOnlyHint`／`destructiveHint`，client 在呼叫前即可分辨唯讀工具與會改變主機的工具。
+- **Evidence ledger**：三個 evidence server 會自動把每次呼叫寫入 `cases/ledger/` 的 append-only、hash-chained JSONL；回應中的 `provenance.ledger_ref` 指向對應紀錄。驗證指令：`python -m myirteam_common.ledger verify <file>`。
+- **Live collection 三道閘門**：部署旗標 → `acknowledge_live_response` → MCP elicitation 人員確認（含 operator，記入回應與 ledger）。
+- **Claude Code 調查模式**：[`.claude/settings.json`](.claude/settings.json) 的 hooks 在 resolver 被呼叫後阻擋 Shell、寫檔、subagent、直接讀證據與 live collection；以 `#end-investigation` 結束。
+
+細節見 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5。
+
 ## 驗證
 
 ```powershell
@@ -116,6 +125,9 @@ python ir-collect-mcp\tests\test_ircollect_helpers.py    # ir-collect helper
 python ir-collect-mcp\tests\test_real_triage_fixture.py  # 匿名化真實 triage stable assertions
 python artifact-forensic-mcp\tests\test_artifact_helpers.py # artifact-forensic helper（mocked）
 python tests\test_portable_config.py                    # project-root / launcher / config generator
+python tests\test_evidence_ledger.py                    # hash-chained evidence ledger
+python tests\test_claude_guard.py                       # Claude Code investigation-mode hook
+python ir-collect-mcp\tests\test_elicitation_sdk.py     # real MCP SDK: annotations + elicitation + ledger (SKIP without SDK)
 python artifact-forensic-mcp\tests\e2e_static_tools.py   # installed pinned tools; missing tools are SKIP
 python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_Collect.exe; missing tool is SKIP
 ```

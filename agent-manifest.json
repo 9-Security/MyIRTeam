@@ -7,7 +7,7 @@
     "tool_protocol": "MCP stdio",
     "operating_guide": "AI_AGENT_GUIDE.md",
     "bootstrap_instructions": "BOOTSTRAP.md",
-    "core_version": "1.2.0",
+    "core_version": "1.3.0",
     "license": "MIT"
   },
   "policy": {
@@ -35,7 +35,14 @@
     "legacy_response_default": false,
     "legacy_response_available": true,
     "html_report_requires_user_opt_in": true,
-    "role_phases_require_subagents": false
+    "role_phases_require_subagents": false,
+    "tool_annotations_required": true,
+    "evidence_ledger": "server_append_only_hash_chain",
+    "evidence_ledger_default_root": "cases/ledger",
+    "gated_tool_operator_approval": "mcp_elicitation",
+    "client_enforcement": {
+      "claude": ".claude/settings.json"
+    }
   },
   "intent_routing": {
     "schema_version": "1.0",

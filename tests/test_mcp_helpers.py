@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import os
 import sys
 import types
 
@@ -13,7 +14,7 @@ class FakeFastMCP:
     def __init__(self, _name: str, **kwargs) -> None:
         self.instructions = kwargs.get("instructions")
 
-    def tool(self):
+    def tool(self, **_kwargs):
         def decorator(function):
             return function
         return decorator
@@ -25,7 +26,9 @@ class FakeFastMCP:
 mcp_package = types.ModuleType("mcp")
 mcp_server_package = types.ModuleType("mcp.server")
 mcp_fastmcp_package = types.ModuleType("mcp.server.fastmcp")
+os.environ.setdefault("MYIRTEAM_LEDGER", "off")
 mcp_fastmcp_package.FastMCP = FakeFastMCP
+mcp_fastmcp_package.Context = type("Context", (), {})
 sys.modules.setdefault("mcp", mcp_package)
 sys.modules.setdefault("mcp.server", mcp_server_package)
 sys.modules.setdefault("mcp.server.fastmcp", mcp_fastmcp_package)

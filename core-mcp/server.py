@@ -12,9 +12,16 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+import sys
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from myirteam_common.annotations import CORE_CONTRACT_ANNOTATIONS  # noqa: E402
 
 
 CORE_SERVER_INSTRUCTIONS = (
@@ -26,9 +33,8 @@ CORE_SERVER_INSTRUCTIONS = (
 )
 mcp = FastMCP("myirteam-core", instructions=CORE_SERVER_INSTRUCTIONS)
 
-CORE_VERSION = "1.2.0"
+CORE_VERSION = "1.3.0"
 SERVER_SCHEMA_VERSION = "1.0"
-ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = ROOT / "agent-manifest.json"
 BOOTSTRAP_PATH = ROOT / "BOOTSTRAP.md"
 EVIDENCE_SCHEMA_PATH = ROOT / "schemas" / "evidence-envelope-v1.schema.json"
@@ -310,7 +316,7 @@ def evidence_schema_impl() -> dict[str, Any]:
     }
 
 
-@mcp.tool()
+@mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
 def get_project_capabilities() -> dict[str, Any]:
     """Return MyIRTeam's agent-neutral capability manifest: MCP servers, tool
     classifications, workflows, policies, schemas, and optional runtime adapters.
@@ -318,7 +324,7 @@ def get_project_capabilities() -> dict[str, Any]:
     return project_capabilities_impl()
 
 
-@mcp.tool()
+@mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
 def get_bootstrap_instructions() -> dict[str, Any]:
     """Return the runtime-neutral startup and safety contract.
 
@@ -329,7 +335,7 @@ def get_bootstrap_instructions() -> dict[str, Any]:
     return bootstrap_instructions_impl()
 
 
-@mcp.tool()
+@mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
 def resolve_investigation_intent(
     user_request: str,
     input_kind: str = "auto",
@@ -356,7 +362,7 @@ def resolve_investigation_intent(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
 def get_workflow(workflow_id: str) -> dict[str, Any]:
     """Return one versioned, machine-readable investigation workflow by ID.
     Available IDs are declared by get_project_capabilities. The workflow defines
@@ -365,7 +371,7 @@ def get_workflow(workflow_id: str) -> dict[str, Any]:
     return workflow_impl(workflow_id)
 
 
-@mcp.tool()
+@mcp.tool(annotations=CORE_CONTRACT_ANNOTATIONS)
 def get_evidence_schema() -> dict[str, Any]:
     """Return the versioned JSON Schema for MyIRTeam's common Evidence Envelope.
     Capability servers can adopt this envelope without changing the rule that MCP

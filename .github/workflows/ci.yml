@@ -32,3 +32,14 @@ jobs:
           python -B ir-collect-mcp\tests\test_real_triage_fixture.py
           python -B artifact-forensic-mcp\tests\test_artifact_helpers.py
           python -B tests\test_portable_config.py
+          python -B tests\test_evidence_ledger.py
+          python -B tests\test_claude_guard.py
+
+      - name: Install MCP SDK for integration tests
+        shell: pwsh
+        run: python -m pip install -r ir-collect-mcp\requirements.txt
+
+      - name: Run MCP SDK integration tests
+        shell: pwsh
+        run: |
+          python -B ir-collect-mcp\tests\test_elicitation_sdk.py

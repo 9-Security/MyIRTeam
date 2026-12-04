@@ -49,7 +49,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - 性質：離線分析；輸入路徑必須位於 `IRCOLLECT_EVIDENCE_ROOTS`，每次 engine-backed 操作前重驗已設定的 IR_Collect SHA-256 pin。
 - 能力：facts、ATT&CK Guided Hunt 線索、跨主機關聯及多跳調查圖；ZIP 會先做 bounded 安全串流解壓並記錄來源前後 SHA-256，缺少 source/entity count map 時明確標為 `coverage_reporting=UNAVAILABLE`，不代表 artifact 不存在。
 - 回應：預設 `evidence_v1` 共用 Evidence Envelope並保留 IR_Collect provenance；舊 client 可明確傳入 `response_format="legacy"`。
-- `collect_triage_package` 是唯一非唯讀工具，具有部署與呼叫雙重閘門，且不得進入任何預設自動工作流。
+- `collect_triage_package` 是唯一非唯讀工具，具有部署、呼叫與 MCP elicitation 人員核准三道閘門（見 §5），且不得進入任何預設自動工作流。
 
 ### `artifact-forensic`
 
@@ -159,7 +159,27 @@ preflight
 2. 支援格式才使用 capa；只有 reviewed YARA rules 已 allowlist 且會影響判讀時才掃描。
 3. Hash、timestamp、entropy、string、overlay、capa 與 YARA 命中均為觀察／線索，不得單獨視為惡意。
 
-## 5. 工具錯誤語意
+## 5. 強制控制與保管鏈
+
+文字規則之外，以下機制在 server 或 client 端以程式強制，不依賴模型自律：
+
+| 機制 | 位置 | 行為 |
+|---|---|---|
+| MCP tool annotations | 四個 server 的每支工具 | 唯讀工具標示 `readOnlyHint=true`；`collect_triage_package` 標示 `readOnlyHint=false`、`destructiveHint=true`（寫入受害端可能覆寫未配置空間）。分類必須與 manifest 的 `read_only_tools`／`gated_tools` 一致，由 `tests/static_validate.py` 檢查 |
+| Evidence ledger | `local-forensic`、`ir-collect`、`artifact-forensic` | 每次工具呼叫由 server 追加一筆 JSONL 紀錄（工具、參數、UTC、狀態、`evidence_id`、回應 SHA-256），並以 `prev_hash` 串成 hash chain。預設位置 `cases/ledger/<server>/<YYYYMMDD>/`；`MYIRTEAM_LEDGER_ROOT` 可改位置，`MYIRTEAM_LEDGER=off` 可停用 |
+| Ledger 參照 | Evidence Envelope `provenance.ledger_ref` | `session_id`＋`seq` 指向對應紀錄；紀錄的 `result_sha256` 涵蓋 agent 實際收到的完整回應（含 `ledger_ref`） |
+| Gated collection 第三道閘門 | `ir-collect/collect_triage_package` | 部署閘門與 `acknowledge_live_response` 之後，再以 MCP elicitation 要求人員確認並填寫 operator；client 不支援 elicitation 時拒絕執行（fail closed）。只有部署明確設定 `IRCOLLECT_REQUIRE_ELICITATION=0` 才略過 |
+| Client 端調查模式 | Claude Code `.claude/settings.json` hooks | 呼叫 resolver 後進入調查模式，阻擋 Shell、寫檔、subagent、直接讀取證據與 live collection；使用者以 `#end-investigation` 結束。其他 runtime 應以各自的 permission／sandbox 機制實作同等控制 |
+
+Ledger 驗證屬調查外的維護或覆核工作：
+
+```text
+python -m myirteam_common.ledger verify cases/ledger/<server>/<YYYYMMDD>/<file>.jsonl
+```
+
+Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中。
+
+## 6. 工具錯誤語意
 
 | 狀況 | Agent 必須採取的解讀 |
 |---|---|
@@ -170,8 +190,11 @@ preflight
 | Event Channel 失敗 | 證據來源不可用，不等於零事件 |
 | Evidence roots 拒絕 | 修正 allowlist 設定，不使用 Shell 繞過 |
 | Guided Hunt 命中 | 形成待驗證假設，不直接提升為惡意判決 |
+| `LEDGER_WRITE_FAILED` limitation | 證據本身仍可用，但該次回應沒有保管鏈紀錄；在報告限制中列出 |
+| Client hook 拒絕 | 屬政策決定而非工具故障；不得改用其他工具繞過，回報被阻擋的動作 |
+| Elicitation 被拒或不可用 | Live collection 未執行；不得重試繞過，改分析已採集的證據 |
 
-## 6. Runtime adapter
+## 7. Runtime adapter
 
 - AGY：使用 `.agents/` 的 skills、workflows 與 slash aliases。
 - Codex／支援 `AGENTS.md` 的 agent：讀取根目錄 `AGENTS.md`，並以本指南及 manifest 為核心契約。

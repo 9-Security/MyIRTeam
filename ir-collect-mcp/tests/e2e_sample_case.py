@@ -33,7 +33,7 @@ class FakeFastMCP:
     def __init__(self, _name: str, **kwargs) -> None:
         self.instructions = kwargs.get("instructions")
 
-    def tool(self):
+    def tool(self, **_kwargs):
         def decorator(function):
             return function
         return decorator
@@ -46,7 +46,9 @@ def _load_module():
     mcp_pkg = types.ModuleType("mcp")
     mcp_server = types.ModuleType("mcp.server")
     mcp_fastmcp = types.ModuleType("mcp.server.fastmcp")
+    os.environ.setdefault("MYIRTEAM_LEDGER", "off")
     mcp_fastmcp.FastMCP = FakeFastMCP
+    mcp_fastmcp.Context = type("Context", (), {})
     sys.modules.setdefault("mcp", mcp_pkg)
     sys.modules.setdefault("mcp.server", mcp_server)
     sys.modules.setdefault("mcp.server.fastmcp", mcp_fastmcp)

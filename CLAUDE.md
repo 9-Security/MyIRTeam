@@ -40,3 +40,21 @@ Evidence and safety boundaries:
   Create HTML only after explicit user opt-in.
 - If a declared MCP tool is missing, report that the client/server must be
   reloaded; never substitute Shell or a forensic CLI.
+
+Deterministic enforcement in Claude Code (`.claude/settings.json`):
+
+- A `PostToolUse` hook switches this chat into investigation mode as soon as
+  `resolve_investigation_intent` is called. While the mode is active, the
+  `PreToolUse` hook denies Bash, PowerShell, Write, Edit, NotebookEdit, subagents,
+  `collect_triage_package`, and Read/Grep/Glob outside the project or under
+  `evidence/`, `cases/`, `collections/`, `reports/`, work dirs, and `External Tools/`.
+  WebFetch, WebSearch, and non-MyIRTeam MCP tools require user approval.
+- A hook denial is a policy decision, not a tool failure: do not retry the same
+  action through another tool. Report what was blocked and why.
+- The user ends the mode by sending a message containing `#end-investigation`.
+  Maintenance (code edits, tests, tool repair) belongs in a separate chat or after
+  that marker; a new investigation then starts from the resolver again.
+- Evidence servers write a hash-chained chain-of-custody ledger under
+  `cases/ledger/` by themselves. Never edit, move, or delete ledger files; cite
+  `provenance.ledger_ref` in reports when evidence integrity matters.
+

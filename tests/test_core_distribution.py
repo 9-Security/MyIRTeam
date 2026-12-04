@@ -32,6 +32,8 @@ CORE_FILES = (
     "artifact-forensic-mcp/requirements.txt",
     "myirteam_common/__init__.py",
     "myirteam_common/evidence.py",
+    "myirteam_common/annotations.py",
+    "myirteam_common/ledger.py",
     "schemas/evidence-envelope-v1.schema.json",
     "schemas/workflow-v1.schema.json",
     "tests/static_validate.py",
