@@ -63,7 +63,11 @@ Resolve conflicts in this order; do not mix mutually exclusive rules.
 - When a tool is missing or fails, do not repair or replace it yourself, and do
   not create a repair or scratch script to continue the same investigation. Stop
   the affected flow, report the blocker, and start a new investigation after the
-  maintenance work is done.
+  maintenance work is done. Exception: when the selected machine-readable workflow
+  defines a fallback that uses only other loaded MyIRTeam MCP servers, follow that
+  fallback and report the missing tool as a limitation (for example `deep-analysis`
+  continues with `artifact-forensic` raw-artifact analysis when the IR_Collect
+  engine is missing, unverified, or the `ir-collect` server is not loaded).
 - MCP only collects, packages, and filters tool output in a targeted way; risk
   classification, causal correlation, and forensic conclusions are made by the
   current calling main AI agent.
@@ -82,7 +86,9 @@ Available workflow IDs (the AGY adapter also provides slash aliases):
   file.
 - `/deep-analysis <folder-or-zip>`: offline deep analysis with `ir-collect` of an
   already-collected artifact folder or triage ZIP (an extracted IR_Collect case
-  or a UAC collection). When a ZIP has a substantive raw-artifact coverage gap,
+  or a UAC collection). When the engine is unavailable, folders and ZIPs are
+  analyzed from raw artifacts with `artifact-forensic` (a ZIP still passes its
+  sidecar check first). When a ZIP has a substantive raw-artifact coverage gap,
   `artifact-forensic` inventories it and parses the exact member. A package from
   another collector, such as KAPE or Velociraptor, gets no engine facts: its
   `input_layout` routes its raw artifacts to `artifact-forensic` instead

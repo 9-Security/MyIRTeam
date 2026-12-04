@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 CASE_DIR = ROOT / "examples" / "demo-case"
@@ -127,15 +128,37 @@ def test_example_report_matches_template_and_evidence() -> None:
         assert f"`{state}`" in report, state
 
 
+def reachable_from(states: dict[str, dict[str, Any]], start: str) -> set[str]:
+    seen: set[str] = set()
+    pending = [start]
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        pending.extend(states[current].get("transitions", {}).values())
+    return seen
+
+
 def test_workflow_report_only_path() -> None:
     workflow = json.loads((ROOT / "workflows" / "deep-analysis.json").read_text(encoding="utf-8"))
     states = {state["id"]: state for state in workflow["states"]}
     assert states["engine-preflight"]["transitions"]["failed"] == "engine-unavailable-decision"
-    decision = states["engine-unavailable-decision"]
-    assert decision["transitions"] == {"reports_only": "report-ingest", "engine_required": "stopped"}
+
+    router = "input-layout-decision"
+    assert states["engine-unavailable-decision"]["transitions"]["without_zip"] == router
+    assert states[router]["transitions"]["ingest_report"] == "report-ingest"
     ingest = states["report-ingest"]
     assert ingest["tool"] == "ir-collect/ingest_analysis_report"
-    assert ingest["transitions"]["success"] == "causal-analysis"
+    assert ingest["transitions"]["success"] == router
+    assert states[router]["transitions"]["all_inputs_routed_without_engine"] == "causal-analysis"
+
+    current = "engine-unavailable-decision"
+    path = ("without_zip", "ingest_report", "success", "all_inputs_routed_without_engine")
+    for transition in path:
+        current = states[current]["transitions"][transition]
+    assert current == "causal-analysis"
+    assert "dialog-report" in reachable_from(states, "causal-analysis")
 
 
 def main() -> None:

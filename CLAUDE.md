@@ -29,9 +29,11 @@ Evidence and safety boundaries:
   scripts to obtain or analyze evidence.
 - Never modify project source, adapters, workflows, MCP configuration, server
   configuration, or tool files during an investigation.
-- If a tool is missing or fails, do not repair or replace it and continue the
-  same investigation. Report the blocker; maintenance is a separate task and a
-  new investigation must start afterward.
+- If a tool is missing or fails, do not repair or replace it yourself. When the
+  selected workflow defines a fallback through another loaded MyIRTeam MCP server
+  (for example `deep-analysis` with `artifact-forensic`), continue through that
+  fallback instead of stopping; otherwise report the blocker, stop the affected
+  flow, and start a new investigation after maintenance.
 - Never invoke `collect_triage_package` from a default investigation. It remains
   a separately gated, host-changing collection action.
 - Do not create subagents during a forensic investigation.
@@ -43,7 +45,9 @@ Evidence and safety boundaries:
   JSON, HTML, or another report file unless the user explicitly requests one.
   Create HTML only after explicit user opt-in.
 - If a declared MCP tool is missing, report that the client/server must be
-  reloaded; never substitute Shell or a forensic CLI.
+  reloaded, unless the selected workflow defines a fallback through another loaded
+  MyIRTeam MCP server (for example `deep-analysis` with `artifact-forensic`); in
+  every case never substitute Shell or a forensic CLI.
 
 Deterministic enforcement in Claude Code (`.claude/settings.json`):
 

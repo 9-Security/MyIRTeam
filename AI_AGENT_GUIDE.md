@@ -164,7 +164,10 @@ Every agent runtime must follow the same rules:
   analysis, repair, or scratch scripts.
 - When a tool is missing or fails, stop or degrade the affected flow and report
   it; do not repair it yourself and continue the same evidence chain. After
-  maintenance, reload MCP and start a new investigation.
+  maintenance, reload MCP and start a new investigation. Exception: when the
+  selected machine-readable workflow defines a fallback that uses only other
+  loaded MyIRTeam MCP servers, follow that fallback and report the missing tool
+  as a limitation.
 - The dialog report is returned only in the current chat. Do not create
   Markdown, JSON, HTML, or other report files unless the user explicitly asks.
   HTML also requires explicit opt-in.
@@ -271,12 +274,17 @@ packages to `artifact-forensic`.
 
 1. `get_ircollect_info` confirms the exe, version, SHA-256, schema, and evidence
    roots. The engine is verified only when it exists, a trusted SHA-256 pin is
-   set, and the pin matches. If the engine is missing or unverified and every input
-   is an existing IR_Collect JSON report (`summary_v3`, `correlation_v1`,
-   `graph_v1`), analysis can continue with `ingest_analysis_report` alone (the
-   engine is not run), recording the engine status as a limitation. Folders,
-   ZIPs, `correlate_hosts`, and `expand_investigation_graph` need a verified
-   engine; otherwise stop and report the blocker.
+   set, and the pin matches. At `engine-unavailable-decision` the engine must not
+   run. Ingest existing IR_Collect JSON reports with `ingest_analysis_report` only
+   when the `ir-collect` server is loaded; otherwise record them as unanalyzed.
+   Ingested reports keep their own engine facts, Guided Hunt leads, and
+   correlation. Folders and ZIPs analyzed from raw artifacts get no engine facts
+   or Guided Hunt; new cross-host correlation and graph expansion are unavailable.
+   On this path the run still does step 2 for every ZIP, skips the engine analysis
+   in step 3 but still uses `ingest_analysis_report` there when the `ir-collect`
+   server is loaded, skips step 6, and in step 5 routes every folder and ZIP
+   straight to raw-artifact analysis (no `input_layout`). State all four
+   limitations. When the engine is verified, continue with steps 2–6 below.
 2. For a ZIP, first record the artifact-forensic versions, integrity, roots,
    and limits with `get_artifact_forensic_info`, then inventory the ZIP's parent
    directory with `inventory_evidence_path` (`recursive=false`) to find the
@@ -284,31 +292,42 @@ packages to `artifact-forensic`.
    verify it with `verify_sha256_manifest`. Stop when the inventory is incomplete
    or the ZIP does not have one clean `MATCH`; never analyze a ZIP that failed
    verification. With several ZIPs, check every one before analyzing any.
-3. Use `analyze_artifact_folder` for folders, `analyze_triage_zip` for ZIPs, and
-   `ingest_analysis_report` for existing JSON.
-4. When the bounded ZIP response cannot confirm raw artifact coverage or targeted
-   verification is needed, use `inventory_archive_members` to get each category's
-   `PRESENT`/`NOT_OBSERVED` status and the parseable and blocked counts, then
-   find the exact member. Use `parse_archive_member_with_eztools` for structured
-   artifacts, `analyze_evtx_archive_member_with_hayabusa` for EVTX rule
-   corroboration, and `inspect_archive_member_binary`,
-   `analyze_archive_member_with_capa`, and `scan_archive_member_with_yara` for
-   executables as needed. Never send a ZIP member to a standalone tool, and never
-   extract with Shell instead.
+3. Use `analyze_artifact_folder` for folders and `analyze_triage_zip` for ZIPs
+   (verified engine only). When the `ir-collect` server is loaded, use
+   `ingest_analysis_report` for an existing IR_Collect JSON report (ingestion does
+   not run the engine).
+4. When the bounded `analyze_triage_zip` response cannot confirm raw artifact
+   coverage or targeted verification is needed (verified engine only), use
+   `inventory_archive_members` to get each category's `PRESENT`/`NOT_OBSERVED`
+   status and the parseable and blocked counts, then find the exact member. For
+   engine-unavailable ZIPs and other ZIP raw-artifact analysis, use
+   `inventory_archive_members` and the ZIP-member tools the same way. Use
+   `parse_archive_member_with_eztools` for structured artifacts,
+   `analyze_evtx_archive_member_with_hayabusa` for EVTX rule corroboration, and
+   `inspect_archive_member_binary`, `analyze_archive_member_with_capa`, and
+   `scan_archive_member_with_yara` for executables as needed. Never send a ZIP
+   member to a standalone tool, and never extract with Shell instead.
 5. Route the inputs one at a time on the `input_layout` of each folder or ZIP
    result, which error results also carry, and finish every input before step 6.
-   When its `kind` is `unrecognized` or `undetermined`, `fact_count` is 0, or the
-   engine or ZIP extraction failed, the engine cannot parse the package: state that engine facts, Guided Hunt, and correlation do not cover
-   it, never read the empty result as absence, and analyze the raw artifacts. A ZIP
-   follows step 4; a folder gets `get_artifact_forensic_info`, a recursive
-   `inventory_evidence_path`, and one exact file at a time through
-   `parse_windows_artifact_with_eztools`, `analyze_evtx_with_hayabusa`, or
-   `inspect_binary_file`, `analyze_file_with_capa`, and `scan_file_with_yara`.
-   Analyze at most 12 items per input and report the rest as a gap. For `mixed`,
-   keep the engine result and do this for its `unmarked_subtrees`; record a `uac`
-   collection without facts as a limitation, because these parsers are for Windows.
-6. Use `correlate_hosts` for two or more hosts, and `expand_investigation_graph`
-   when there is an explicit seed entity.
+   When the engine is unavailable, route every folder and ZIP straight to
+   raw-artifact analysis here (no `input_layout`). When its `kind` is
+   `unrecognized` or `undetermined`, `fact_count` is 0, or the engine or ZIP
+   extraction failed, the engine cannot parse the package: state that engine
+   facts, Guided Hunt, cross-host correlation, and graph expansion do not cover
+   it, never read the empty result as absence, and analyze the raw artifacts. For
+   a ZIP with engine facts, use `inventory_archive_members` and the ZIP-member
+   tools from step 4 only when step 4's gap trigger applies. For a ZIP whose
+   package the engine cannot parse, or any ZIP on an engine-unavailable run, use
+   `inventory_archive_members` and the ZIP-member tools from step 4. A folder gets
+   `get_artifact_forensic_info`, a recursive `inventory_evidence_path`, and one
+   exact file at a time through `parse_windows_artifact_with_eztools`,
+   `analyze_evtx_with_hayabusa`, or `inspect_binary_file`,
+   `analyze_file_with_capa`, and `scan_file_with_yara`. Analyze at most 12 items
+   per input and report the rest as a gap. For `mixed`, keep the engine result
+   and do this for its `unmarked_subtrees`; record a `uac` collection without
+   facts as a limitation, because these parsers are for Windows.
+6. (Verified engine only.) Use `correlate_hosts` for two or more hosts, and
+   `expand_investigation_graph` when there is an explicit seed entity.
 7. Hand facts, Guided Hunt leads, shared entities, and graph relationships to the
    main AI agent for causal analysis and counter-evidence review.
 8. Keep `tool_version`, `evidence_digest`, the ZIP/member digests, whether a copy
@@ -409,8 +428,8 @@ MyIRTeam provides only the Evidence Envelope adapter (`myirteam_common/ledger.py
 
 | Situation | How the agent must interpret it |
 |---|---|
-| MCP tool missing | Stop the affected flow and report that the client has not loaded the server; reload outside the investigation, then start a new investigation |
-| Bundled EXE missing | Stop the affected flow and report the deployment gap; do not repair it during the investigation, and start a new investigation once deployment is complete |
+| MCP tool missing | Stop the affected flow and report that the client has not loaded the server; reload outside the investigation, then start a new investigation. Exception: follow a machine-readable workflow fallback that uses only other loaded MyIRTeam MCP servers and report the missing server as a limitation (for example `deep-analysis` with `artifact-forensic` when `ir-collect` is not loaded) |
+| Bundled EXE missing | Stop the affected flow and report the deployment gap; do not repair it during the investigation, and start a new investigation once deployment is complete. Same workflow-fallback exception when only the bundled executable is unavailable (for example `deep-analysis` raw-artifact analysis when the IR_Collect engine is missing or unverified) |
 | Access denied | Keep the error and lower the evidence completeness |
 | No current process/connection found | Mark only `NOT_OBSERVED`; do not infer that it never happened |
 | Event channel failure | The evidence source is unavailable; this is not zero events |
