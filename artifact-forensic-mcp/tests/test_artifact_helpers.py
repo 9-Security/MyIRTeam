@@ -1,11 +1,13 @@
 """Unit tests for artifact-forensic MCP. No real Hayabusa scan is performed."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import struct
+import os
 import sys
 import tempfile
 import types
@@ -16,11 +18,28 @@ ROOT = Path(__file__).resolve().parent.parent
 MODULE_PATH = ROOT / "server.py"
 
 
+@contextlib.contextmanager
+def legacy_switch(value: str | None):
+    """Temporarily set MYIRTEAM_LEGACY_RESPONSE_FORMAT (None unsets it)."""
+    previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    if value is None:
+        os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+    else:
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = value
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous
+
+
 class FakeFastMCP:
     def __init__(self, _name: str, **kwargs) -> None:
         self.instructions = kwargs.get("instructions")
 
-    def tool(self):
+    def tool(self, **_kwargs):
         def decorator(function):
             return function
         return decorator
@@ -33,7 +52,9 @@ def _load_module():
     mcp_pkg = types.ModuleType("mcp")
     mcp_server = types.ModuleType("mcp.server")
     mcp_fastmcp = types.ModuleType("mcp.server.fastmcp")
+    os.environ.setdefault("MYIRTEAM_LEDGER", "off")
     mcp_fastmcp.FastMCP = FakeFastMCP
+    mcp_fastmcp.Context = type("Context", (), {})
     sys.modules.setdefault("mcp", mcp_pkg)
     sys.modules.setdefault("mcp.server", mcp_server)
     sys.modules.setdefault("mcp.server.fastmcp", mcp_fastmcp)
@@ -80,6 +101,8 @@ def main() -> None:
     assert "myirteam-core" in m.mcp.instructions
 
     assert m._resolve("evidence") == (m.PROJECT_ROOT / "evidence").resolve()
+    # server.py and artifact_forensic.config must agree on the project root.
+    assert m.PROJECT_ROOT.resolve() == sys.modules["artifact_forensic.config"].PROJECT_ROOT.resolve()
     assert m.decode_output("測試".encode("utf-16")) == "測試"
     assert m.decode_output(b"hello") == "hello"
     assert m.parse_hayabusa_version("Hayabusa v3.10.0 - Independence Day Release") == "3.10.0"
@@ -289,6 +312,20 @@ def main() -> None:
         assert mixed["status_counts"]["MISMATCH"] == 1
         assert mixed["status_counts"]["MISSING"] == 1
         assert mixed["status_counts"]["INVALID"] == 1
+
+        # Windows-style separators resolve on every platform; on POSIX a file whose
+        # name really contains a backslash is still verified by its literal name.
+        (evidence / "sub").mkdir()
+        (evidence / "sub" / "nested.bin").write_bytes(b"nested")
+        nested_sha = hashlib.sha256(b"nested").hexdigest()
+        lines = nested_sha + " *sub\\nested.bin\n"
+        if os.sep == "/":
+            (evidence / "odd\\name.bin").write_bytes(b"odd")
+            lines += hashlib.sha256(b"odd").hexdigest() + " *odd\\name.bin\n"
+        separators = evidence / "separators.sha256"
+        separators.write_text(lines, encoding="utf-8")
+        separated = m.verify_sha256_manifest_impl(cfg, str(separators), 10)
+        assert separated["status_counts"]["MATCH"] == len(lines.splitlines()), separated
 
         integrity = m.integrity_status(cfg)
         assert integrity["status"] == "SUCCESS" and integrity["verified"] is True
@@ -684,11 +721,17 @@ def main() -> None:
             assert archive_hayabusa_envelope["tool"] == "artifact-forensic/analyze_evtx_archive_member_with_hayabusa"
             assert archive_hayabusa_envelope["target"]["type"] == "archive_member"
 
-            legacy = m.analyze_evtx_with_hayabusa(
-                str(evtx),
-                max_records=2,
-                response_format="legacy",
-            )
+            with legacy_switch(None):
+                refused = m.analyze_evtx_with_hayabusa(
+                    str(evtx), max_records=2, response_format="legacy"
+                )
+                assert refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+            with legacy_switch("on"):
+                legacy = m.analyze_evtx_with_hayabusa(
+                    str(evtx),
+                    max_records=2,
+                    response_format="legacy",
+                )
             assert legacy["record_count"] == 3 and "evidence_id" not in legacy
             envelope = m.analyze_evtx_with_hayabusa(
                 str(evtx), max_records=2

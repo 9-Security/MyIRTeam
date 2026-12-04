@@ -1,0 +1,120 @@
+{
+  "export_schema": "summary_v3",
+  "tool_name": "IR_Collect",
+  "tool_version": "0.24.2",
+  "generated_at": "2026-11-18T09:00:00Z",
+  "evidence_digest": "4c49e70a4d9062073b91dcf12ce50f8d97615d99a18b2c6baff4b16557691a4a",
+  "host": "SRV-DEMO-02",
+  "analysis_mode": "facts_only",
+  "fact_count": 8,
+  "fact_source_counts": {
+    "EventLog:Security": 2,
+    "EventLog:System": 1,
+    "Prefetch": 1,
+    "Amcache": 1,
+    "ShimCache": 1,
+    "USN": 1,
+    "Service": 1
+  },
+  "entity_type_counts": {
+    "Path": 3,
+    "Hash": 1,
+    "User": 1,
+    "IP": 1,
+    "AppId": 0
+  },
+  "guided_hunt": {
+    "rule_matches": [
+      {
+        "id": "GH-LOGON-NET-001",
+        "title": "Network logon by a service account from a workstation",
+        "severity": "Medium",
+        "attack_tactic": "Lateral Movement",
+        "attack_technique_id": "T1021.002",
+        "attack_technique_name": "Remote Services: SMB/Windows Admin Shares",
+        "summary": "svc_backup logged on over the network from a workstation address.",
+        "evidence": [
+          "2026-11-18T04:27:12Z | EventLog:Security/4624 | logon_type=3 account=DEMO\\svc_backup source_ip=10.20.30.41 source_host=WKSTN-DEMO-01",
+          "2026-11-18T04:27:14Z | EventLog:Security/5145 | share=\\\\*\\ADMIN$ relative_target=Temp\\updsvc.exe account=DEMO\\svc_backup source_ip=10.20.30.41"
+        ],
+        "fact_ids": [
+          "srv-sec-4624-1",
+          "srv-sec-5145-1"
+        ],
+        "suggested_hypothesis_id": "GH-HYP-LATERAL"
+      },
+      {
+        "id": "GH-SVC-001",
+        "title": "Service installed with a binary in a temporary directory",
+        "severity": "High",
+        "attack_tactic": "Persistence",
+        "attack_technique_id": "T1543.003",
+        "attack_technique_name": "Create or Modify System Process: Windows Service",
+        "summary": "A new auto-start service points to an executable under C:\\Windows\\Temp.",
+        "evidence": [
+          "2026-11-18T04:27:14Z | USN/FileCreate | path=C:\\Windows\\Temp\\updsvc.exe",
+          "2026-11-18T04:27:20Z | EventLog:System/7045 | service=NetSyncSvc image=C:\\Windows\\Temp\\updsvc.exe start_type=auto account=LocalSystem",
+          "2026-11-18T04:27:21Z | Prefetch | path=C:\\Windows\\Temp\\updsvc.exe run_count=1",
+          "2026-11-18T04:27:21Z | Amcache | path=C:\\Windows\\Temp\\updsvc.exe publisher=(none) sha1=5df7e547af1609c6abf134cb4429c7c9cf822b15"
+        ],
+        "fact_ids": [
+          "srv-usn-1",
+          "srv-sys-7045-1",
+          "srv-pf-1",
+          "srv-amc-1"
+        ],
+        "suggested_hypothesis_id": "GH-HYP-SVC"
+      }
+    ],
+    "hypothesis_templates": [
+      {
+        "id": "GH-HYP-LATERAL",
+        "title": "Lateral movement with a service account",
+        "question": "Is svc_backup expected to log on from WKSTN-DEMO-01?",
+        "why": "Backup software normally connects from the backup server."
+      },
+      {
+        "id": "GH-HYP-SVC",
+        "title": "Service persistence",
+        "question": "Was NetSyncSvc installed by approved software deployment?",
+        "why": "Remote service creation is used by administration tools and by attackers alike."
+      }
+    ]
+  },
+  "parser_notes": [
+    "EventLog:System: Service installation records were observed."
+  ],
+  "load_warnings": [],
+  "evidence": [
+    {
+      "relative_path": "SRV-DEMO-02/Security.evtx",
+      "sha256": "096ad9fe606244598fb9bd77605d9fef4f317697a95dc12aca409b1153ea06bd",
+      "synthetic": true
+    },
+    {
+      "relative_path": "SRV-DEMO-02/System.evtx",
+      "sha256": "f2c05f5982205189f3107a046edbc445db34908fff34116adcf27d7d530d9f02",
+      "synthetic": true
+    },
+    {
+      "relative_path": "SRV-DEMO-02/Prefetch/UPDSVC.EXE-5E6F7A8B.pf",
+      "sha256": "156ab4854bf832f0f7cac486cf0b6ebac26d69588efcfef1c75078fc4ed11bfd",
+      "synthetic": true
+    },
+    {
+      "relative_path": "SRV-DEMO-02/SYSTEM",
+      "sha256": "e8dac2ed8e5b4621b1ed762c892ff0a3c14f3488b71cd4adb2c77e32e93cb5a6",
+      "synthetic": true
+    },
+    {
+      "relative_path": "SRV-DEMO-02/Amcache.hve",
+      "sha256": "532172b3834f50f0ad4cb98bbe228117821e2209ee3492e43e43ec38cd95adc3",
+      "synthetic": true
+    },
+    {
+      "relative_path": "SRV-DEMO-02/$J",
+      "sha256": "4b4bf243c1f6bf068a3cc19396e4030a466cfe256a437ae2e4a85c990e403871",
+      "synthetic": true
+    }
+  ]
+}

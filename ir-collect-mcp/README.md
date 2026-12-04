@@ -12,16 +12,18 @@ and [`../agent-manifest.json`](../agent-manifest.json).
 `analyze_triage_zip`, `ingest_analysis_report`, `correlate_hosts`, `expand_investigation_graph`.
 **Gated live-collection tool (opt-in, off by default):** `collect_triage_package`.
 
-Every tool preserves its legacy response by default and accepts
-`response_format="evidence_v1"` for the shared MyIRTeam Evidence Envelope. The
-envelope carries a snapshot ID, transport status, errors, limitations, and the
+Every tool returns the shared MyIRTeam Evidence Envelope
+(`response_format="evidence_v1"`) by default. The historical response shape
+(`response_format="legacy"`) is off by default and refused with
+`LEGACY_RESPONSE_FORMAT_DISABLED` unless the operator sets
+`MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` until its removal. The envelope carries a snapshot ID, transport status, errors, limitations, and the
 original IR_Collect provenance without turning Guided Hunt leads into verdicts.
 Every engine-backed operation re-hashes `IR_Collect.exe` immediately before use and
 rejects a mismatch when `IRCOLLECT_EXPECTED_SHA256` is configured.
 
 ## Requirements
 
-- Python 3.10+ and the `mcp` package (`pip install -r requirements.txt`).
+- Python 3.11+ and the `mcp` package (`pip install -r requirements.txt`).
 - A separately installed `External Tools/IR_Collect/IR_Collect.exe` (Windows / .NET Framework 4.5+), or an explicitly configured replacement with a SHA-256 pin. The executable is not included in the public source repository.
 
 ## Configuration (environment variables)
@@ -36,6 +38,7 @@ rejects a mismatch when `IRCOLLECT_EXPECTED_SHA256` is configured.
 | `IRCOLLECT_ALLOW_COLLECTION` | Opt-in gate for the live-collection tool (off unless truthy) | `1` |
 | `IRCOLLECT_COLLECT_DIR` | Output dir for collected ZIPs; relative paths use project root | `collections` |
 | `IRCOLLECT_COLLECT_TIMEOUT` | Subprocess timeout for collection (seconds) | `1800` |
+| `IRCOLLECT_REQUIRE_ELICITATION` | Operator approval via MCP elicitation before live collection (on unless `0`/`false`) | `1` |
 | `IRCOLLECT_MAX_ZIP_BYTES` | Maximum source ZIP size accepted by offline analysis | `8589934592` |
 | `IRCOLLECT_MAX_ZIP_MEMBER_BYTES` | Maximum declared and streamed size of one ZIP member | `4294967296` |
 | `IRCOLLECT_MAX_ZIP_TOTAL_BYTES` | Maximum total declared and streamed extraction size | `17179869184` |
@@ -46,14 +49,20 @@ Analysis tools **refuse every path** until `IRCOLLECT_EVIDENCE_ROOTS` is set —
 
 Running `IR_Collect.exe -c` is a **live-response** action: it reads live artifacts and
 writes a triage ZIP **on the host** (not zero-footprint), takes minutes, and needs
-elevation for full coverage ($MFT / registry hives / SRUM). It is **double-gated** and
+elevation for full coverage ($MFT / registry hives / SRUM). It is **triple-gated** and
 **never part of any default flow**:
 
 1. **Deployment gate** — disabled unless `IRCOLLECT_ALLOW_COLLECTION=1` (absent in the
    shipped MyIRTeam config, so it is OFF there by default).
 2. **Invocation gate** — the caller must pass `acknowledge_live_response=true`.
+3. **Operator gate** — the server asks a human through MCP elicitation to approve and
+   name the operator. Decline, cancel, a missing operator, or a client without
+   elicitation support all refuse the call (fail closed). The approval is returned in
+   `operator_approval` and recorded in the evidence ledger. Headless lab automation can
+   opt out only with `IRCOLLECT_REQUIRE_ELICITATION=0`.
 
-Both must hold or the tool returns a clear error and does nothing. To test the real path,
+All gates must hold or the tool returns a clear error and does nothing. The tool carries
+MCP annotations `readOnlyHint=false, destructiveHint=true`. To test the real path,
 run it consciously from an elevated shell via `tests/e2e_collect_manual.py` (see its header).
 Prefer analyzing an already-collected folder with `analyze_artifact_folder` instead.
 
@@ -98,6 +107,20 @@ symlinks, encryption, member count, size, and compression ratio, then streams on
 validated members to its private work directory and records source ZIP SHA-256 before
 and after. Guided Hunt matches retain engine facts but are explicitly marked
 `UNCONFIRMED` and as requiring correlation; they remain **leads, not verdicts**.
+
+## Code layout
+
+| Location | Contents |
+|---|---|
+| `server.py` | MCP tool layer, `load_config`/`CONFIG`, the built-in SHA-256 pin, every function that runs IR_Collect (`run_ircollect` and its callers), and the live-collection gates and operator approval (`collect_triage_package_*`, elicitation, `is_admin`) |
+| `ir_collect/limits.py` | Schema versions, size/count/time limits |
+| `ir_collect/config.py` | `Config`, default IR_Collect location, path resolution |
+| `ir_collect/common.py` | Time, hashing, decoding, JSON reading, evidence IDs, PE version |
+| `ir_collect/workspace.py` | Evidence-root checks and safe copy/ZIP extraction into work folders |
+| `ir_collect/integrity.py` | IR_Collect integrity and tool info |
+| `ir_collect/shaping.py` | Bounded shaping of summary/correlation/graph output and report ingest |
+
+`server.py` re-exports these names. Only `CONFIG` and `run_ircollect` are meant to be replaced at runtime; patch other names in their `ir_collect.*` module. The collection gates intentionally stay in `server.py` next to the gated tool so the safety path reads in one place.
 
 ## Tests
 

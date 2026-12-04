@@ -3,12 +3,19 @@
 The helpers are intentionally dependency-free so every MCP server can use the
 same response contract. Evidence Envelope v1 is the safe default; callers that
 still require the historical shape can explicitly request response_format="legacy".
+
+The legacy format is being retired and is off by default: legacy requests fail
+closed with an Evidence Envelope carrying LEGACY_RESPONSE_FORMAT_DISABLED, and
+the tool is not run. Operators with an integration that still needs it can
+re-enable it temporarily with MYIRTEAM_LEGACY_RESPONSE_FORMAT=on until removal.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import logging
+import os
 from typing import Any
 import uuid
 
@@ -18,6 +25,52 @@ LEGACY_RESPONSE_FORMAT = "legacy"
 EVIDENCE_RESPONSE_FORMAT = "evidence_v1"
 ALLOWED_RESPONSE_FORMATS = (LEGACY_RESPONSE_FORMAT, EVIDENCE_RESPONSE_FORMAT)
 MAX_TARGET_IDENTIFIER_LENGTH = 2048
+ENV_LEGACY_RESPONSE_FORMAT = "MYIRTEAM_LEGACY_RESPONSE_FORMAT"
+LEGACY_DISABLED_CODE = "LEGACY_RESPONSE_FORMAT_DISABLED"
+# Retirement phase "default_off": legacy is refused unless explicitly enabled.
+# static_validate keeps this in step with policy.legacy_response_retirement.
+LEGACY_RESPONSE_FORMAT_DEFAULT = "off"
+_LEGACY_ENABLED_VALUES = frozenset({"on", "1", "true", "yes", "enabled"})
+
+
+_LEGACY_DISABLED_VALUES = frozenset({"off", "0", "false", "no", "disabled"})
+_LOGGER = logging.getLogger("myirteam.evidence")
+_legacy_enabled_warning_logged = False
+
+
+def legacy_response_format_enabled() -> bool:
+    """True only when the operator explicitly enabled legacy output.
+
+    Unset, empty, or unrecognised values keep legacy disabled (fail closed).
+    """
+    value = os.environ.get(ENV_LEGACY_RESPONSE_FORMAT, LEGACY_RESPONSE_FORMAT_DEFAULT)
+    return value.strip().lower() in _LEGACY_ENABLED_VALUES
+
+
+def _legacy_switch_explanation() -> str:
+    """Why legacy is refused, naming an unrecognised switch value if one was set."""
+    raw = os.environ.get(ENV_LEGACY_RESPONSE_FORMAT)
+    value = "" if raw is None else raw.strip().lower()
+    if value and value not in _LEGACY_DISABLED_VALUES:
+        accepted = "/".join(sorted(_LEGACY_ENABLED_VALUES))
+        return (
+            f"{ENV_LEGACY_RESPONSE_FORMAT}={raw!r} is not a recognised value and keeps "
+            f"legacy off; accepted enabling values: {accepted}"
+        )
+    return f"off by default; {ENV_LEGACY_RESPONSE_FORMAT}=on re-enables it until removal"
+
+
+def _warn_legacy_enabled_once() -> None:
+    """Log once per process that the temporary legacy switch is in use (stderr only)."""
+    global _legacy_enabled_warning_logged
+    if _legacy_enabled_warning_logged:
+        return
+    _legacy_enabled_warning_logged = True
+    _LOGGER.warning(
+        'response_format="legacy" is being served because %s is on. Legacy output is '
+        "retired and will be removed; migrate integrations to evidence_v1.",
+        ENV_LEGACY_RESPONSE_FORMAT,
+    )
 
 
 def utc_now() -> str:
@@ -252,6 +305,39 @@ def build_evidence_envelope(
     }
 
 
+def is_disabled_legacy_request(response_format: Any) -> bool:
+    """True when the caller asked for legacy output and the operator disabled it."""
+    return (
+        normalize_response_format(None if response_format is None else str(response_format))
+        == LEGACY_RESPONSE_FORMAT
+        and not legacy_response_format_enabled()
+    )
+
+
+def legacy_disabled_envelope(
+    *,
+    tool: str,
+    target_type: str = "project_contract",
+    target_identifier: Any = "response_format=legacy",
+    snapshot_id: str | None = None,
+) -> dict[str, Any]:
+    """Fail-closed refusal for a legacy request while legacy output is disabled."""
+    return build_evidence_envelope(
+        tool=tool,
+        target_type=target_type,
+        target_identifier=target_identifier,
+        data={
+            "error": (
+                f'response_format="legacy" is disabled on this server '
+                f"({_legacy_switch_explanation()}). "
+                'Use response_format="evidence_v1". The tool was not run.'
+            ),
+            "code": LEGACY_DISABLED_CODE,
+        },
+        snapshot_id=snapshot_id,
+    )
+
+
 def format_tool_response(
     response_format: str | None,
     *,
@@ -268,7 +354,16 @@ def format_tool_response(
             "allowed_response_formats": list(ALLOWED_RESPONSE_FORMATS),
         }
     if normalized == LEGACY_RESPONSE_FORMAT:
-        return data
+        if legacy_response_format_enabled():
+            _warn_legacy_enabled_once()
+            return data
+        # Defence in depth: audited tools refuse before running (see ledger.audited).
+        return legacy_disabled_envelope(
+            tool=tool,
+            target_type=target_type,
+            target_identifier=target_identifier,
+            snapshot_id=snapshot_id,
+        )
     return build_evidence_envelope(
         tool=tool,
         target_type=target_type,

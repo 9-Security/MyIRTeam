@@ -42,7 +42,9 @@
           "enum": [
             "live_host",
             "explicit_live_file",
-            "offline_artifacts"
+            "offline_artifacts",
+            "offline_artifact_file_or_archive_member",
+            "offline_file"
           ]
         },
         "required_input": {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -12,7 +13,10 @@ MCP_SERVER = ROOT / "mcp-server" / "autoruns_mcp.py"
 IR_MCP_SERVER = ROOT / "ir-collect-mcp" / "server.py"
 CORE_MCP_SERVER = ROOT / "core-mcp" / "server.py"
 ARTIFACT_MCP_SERVER = ROOT / "artifact-forensic-mcp" / "server.py"
+LEDGER_PACKAGE_DIR = ROOT / "packages" / "mcp-evidence-ledger"
+LEDGER_CORE_DIR = LEDGER_PACKAGE_DIR / "src" / "mcp_evidence_ledger"
 AGENT_MANIFEST = ROOT / "agent-manifest.json"
+REPORT_TEMPLATE = ROOT / "templates" / "report-template.md"
 GENERIC_MCP_CONFIG = ROOT / "mcp-config.example.json"
 EXTERNAL_TOOL_MANIFEST = ROOT / "External Tools" / "external_tools_manifest.json"
 PORTABLE_LAUNCHER = ROOT / "portable_mcp.py"
@@ -42,6 +46,74 @@ def mcp_tool_names(server_path: Path) -> set[str]:
                 ):
                     names.add(node.name)
     return names
+
+
+def tools_calling_tools(server_path: Path) -> list[str]:
+    """Module-level functions that call an MCP tool of the same server directly.
+
+    A tool must reach shared logic through a plain helper: calling another
+    @audited tool returns an Evidence Envelope (or an MCP CallToolResult), not
+    raw data, and adds an unrelated ledger record.
+    """
+    tools = mcp_tool_names(server_path)
+    tree = ast.parse(server_path.read_text(encoding="utf-8"))
+    offenders: list[str] = []
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        called = {
+            inner.func.id
+            for inner in ast.walk(node)
+            if isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name)
+        }
+        for name in sorted(called & tools):
+            offenders.append(f"{server_path.parent.name}/{node.name} -> {name}")
+    return offenders
+
+
+def standalone_import_violations(package_dir: Path) -> list[str]:
+    """Imports that would stop a package from being moved out of the repository.
+
+    Allowed: the Python standard library and relative imports within the
+    package. Anything else (MyIRTeam modules, the MCP SDK, third-party
+    packages) is reported as "<file>:<line>: <module>". Dynamic imports
+    (``importlib.import_module`` / ``__import__``) are checked too: a constant
+    absolute name must be stdlib, and a non-constant name is always reported.
+    """
+    stdlib = set(sys.stdlib_module_names) | {"__future__"}
+    violations: list[str] = []
+    for source_path in sorted(package_dir.rglob("*.py")):
+        tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
+        # Names bound to importlib.import_module, including aliases.
+        loaders = {"__import__", "import_module"} | {
+            alias.asname
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom) and node.module == "importlib"
+            for alias in node.names
+            if alias.name == "import_module" and alias.asname
+        }
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                modules = [node.module or ""]
+            elif isinstance(node, ast.Call) and (
+                (isinstance(node.func, ast.Name) and node.func.id in loaders)
+                or (isinstance(node.func, ast.Attribute) and node.func.attr == "import_module")
+            ):
+                target = node.args[0] if node.args else None
+                if not (isinstance(target, ast.Constant) and isinstance(target.value, str)):
+                    violations.append(f"{source_path.name}:{node.lineno}: <dynamic import>")
+                    continue
+                if target.value.startswith("."):
+                    continue
+                modules = [target.value]
+            else:
+                continue
+            for module in modules:
+                if module.split(".")[0] not in stdlib:
+                    violations.append(f"{source_path.name}:{node.lineno}: {module}")
+    return violations
 
 
 def mcp_tool_parameters(server_path: Path) -> dict[str, set[str]]:
@@ -92,7 +164,7 @@ def mcp_tool_parameter_defaults(server_path: Path, parameter_name: str) -> dict[
             positional_defaults[positional[index].arg] = default
         keyword_defaults = {
             argument.arg: default
-            for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults)
+            for argument, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True)
             if default is not None
         }
         default_node = positional_defaults.get(parameter_name) or keyword_defaults.get(parameter_name)
@@ -100,17 +172,124 @@ def mcp_tool_parameter_defaults(server_path: Path, parameter_name: str) -> dict[
     return defaults
 
 
+READ_ONLY_ANNOTATION_PROFILE_BY_SERVER = {
+    "myirteam-core": "CORE_CONTRACT_ANNOTATIONS",
+    "local-forensic": "LIVE_READ_ONLY_ANNOTATIONS",
+    "ir-collect": "OFFLINE_READ_ONLY_ANNOTATIONS",
+    "artifact-forensic": "OFFLINE_READ_ONLY_ANNOTATIONS",
+}
+GATED_ANNOTATION_PROFILE = "GATED_HOST_CHANGING_ANNOTATIONS"
+
+
+def _tool_decorators(server_path: Path) -> dict[str, list[ast.expr]]:
+    tree = ast.parse(server_path.read_text(encoding="utf-8"))
+    decorators: dict[str, list[ast.expr]] = {}
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if any(
+            isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Attribute)
+            and isinstance(decorator.func.value, ast.Name)
+            and decorator.func.value.id == "mcp"
+            and decorator.func.attr == "tool"
+            for decorator in node.decorator_list
+        ):
+            decorators[node.name] = list(node.decorator_list)
+    return decorators
+
+
+def mcp_tool_annotation_profiles(server_path: Path) -> dict[str, str | None]:
+    """Return the annotations=<NAME> profile used by each @mcp.tool(...)."""
+    profiles: dict[str, str | None] = {}
+    for tool_name, decorators in _tool_decorators(server_path).items():
+        profile = None
+        for decorator in decorators:
+            if not (
+                isinstance(decorator, ast.Call)
+                and isinstance(decorator.func, ast.Attribute)
+                and decorator.func.attr == "tool"
+            ):
+                continue
+            for keyword in decorator.keywords:
+                if keyword.arg == "annotations" and isinstance(keyword.value, ast.Name):
+                    profile = keyword.value.id
+        profiles[tool_name] = profile
+    return profiles
+
+
+def mcp_audited_tools(server_path: Path) -> set[str]:
+    """Return tools decorated with @audited(LEDGER) directly below @mcp.tool(...)."""
+    audited: set[str] = set()
+    for tool_name, decorators in _tool_decorators(server_path).items():
+        names = [
+            decorator.func.id
+            for decorator in decorators
+            if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Name)
+        ]
+        if "audited" not in names:
+            continue
+        tool_index = next(
+            index
+            for index, decorator in enumerate(decorators)
+            if isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Attribute)
+            and decorator.func.attr == "tool"
+        )
+        audited_index = next(
+            index
+            for index, decorator in enumerate(decorators)
+            if isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Name)
+            and decorator.func.id == "audited"
+        )
+        # Decorators apply bottom-up: FastMCP must register the audited wrapper.
+        if audited_index > tool_index:
+            audited.add(tool_name)
+    return audited
+
+
 def string_constants(source_path: Path) -> dict[str, str]:
+    """Module-level ``NAME = "text"`` and ``NAME: str = "text"`` constants."""
     tree = ast.parse(source_path.read_text(encoding="utf-8"))
     constants: dict[str, str] = {}
     for node in tree.body:
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        else:
             continue
-        target = node.targets[0]
-        if isinstance(target, ast.Name) and isinstance(node.value, ast.Constant):
-            if isinstance(node.value.value, str):
-                constants[target.id] = node.value.value
+        if isinstance(target, ast.Name) and isinstance(value, ast.Constant):
+            if isinstance(value.value, str):
+                constants[target.id] = value.value
     return constants
+
+
+def check_legacy_retirement(policy: dict, evidence_constants: dict[str, str]) -> None:
+    """The manifest retirement phase must match the switch, error code, and code default."""
+    retirement = policy.get("legacy_response_retirement", {})
+    if (
+        not isinstance(retirement, dict)
+        or retirement.get("switch_env") != "MYIRTEAM_LEGACY_RESPONSE_FORMAT"
+        or retirement.get("disabled_error_code") != "LEGACY_RESPONSE_FORMAT_DISABLED"
+        or retirement.get("status") not in {"deprecated", "default_off", "removed"}
+    ):
+        fail("policy.legacy_response_retirement must declare the switch, error code, and status.")
+    if (
+        evidence_constants.get("ENV_LEGACY_RESPONSE_FORMAT") != retirement.get("switch_env")
+        or evidence_constants.get("LEGACY_DISABLED_CODE") != retirement.get("disabled_error_code")
+    ):
+        fail("Legacy retirement policy does not match myirteam_common/evidence.py.")
+    # The code default must match the declared phase: on while deprecated, off afterwards.
+    expected_default = "on" if retirement.get("status") == "deprecated" else "off"
+    if evidence_constants.get("LEGACY_RESPONSE_FORMAT_DEFAULT") != expected_default:
+        fail(
+            "LEGACY_RESPONSE_FORMAT_DEFAULT in myirteam_common/evidence.py must be "
+            f"{expected_default!r} for retirement status {retirement.get('status')!r}."
+        )
+    if (retirement.get("status") == "removed") != (policy.get("legacy_response_available") is False):
+        fail("legacy_response_available must be false exactly when legacy is removed.")
 
 
 def main() -> int:
@@ -187,9 +366,32 @@ def main() -> int:
         ("report_file_requires_explicit_user_request", True),
         ("legacy_response_default", False),
         ("legacy_response_available", True),
+        ("tool_annotations_required", True),
+        ("evidence_ledger", "server_append_only_hash_chain"),
+        ("gated_tool_operator_approval", "mcp_elicitation"),
+        ("evidence_structured_content", True),
+        ("workflow_prompts", "generated_from_manifest_workflows"),
     ):
         if policy.get(policy_name) != expected:
             fail(f"Unexpected policy value for {policy_name}.")
+
+    for server_path in (MCP_SERVER, IR_MCP_SERVER, CORE_MCP_SERVER, ARTIFACT_MCP_SERVER):
+        offenders = tools_calling_tools(server_path)
+        if offenders:
+            fail(f"MCP tools must not call other tools directly: {offenders}")
+
+    check_legacy_retirement(
+        policy, string_constants(ROOT / "myirteam_common" / "evidence.py")
+    )
+
+    if not LEDGER_CORE_DIR.is_dir():
+        fail("Missing the standalone ledger package packages/mcp-evidence-ledger/src/mcp_evidence_ledger.")
+    core_violations = standalone_import_violations(LEDGER_CORE_DIR)
+    if core_violations:
+        fail(
+            "mcp_evidence_ledger must import only the standard library "
+            f"and its own modules (relative imports): {core_violations}"
+        )
 
     routing = manifest.get("intent_routing", {})
     if routing.get("schema_version") != "1.0":
@@ -326,8 +528,28 @@ def main() -> int:
             fail(f"Tools cannot be both read-only and gated for {server_id}: {sorted(read_only & gated)}")
         if read_only | gated != declared_tools:
             fail(f"Every {server_id} tool must be classified as read-only or gated in agent-manifest.json.")
+        annotation_profiles = mcp_tool_annotation_profiles(source_path)
+        read_only_profile = READ_ONLY_ANNOTATION_PROFILE_BY_SERVER[server_id]
+        wrong_annotations = sorted(
+            tool_name
+            for tool_name in declared_tools
+            if annotation_profiles.get(tool_name)
+            != (GATED_ANNOTATION_PROFILE if tool_name in gated else read_only_profile)
+        )
+        if wrong_annotations:
+            fail(
+                f"{server_id} tool annotations disagree with the manifest classification "
+                f"(read-only={read_only_profile}, gated={GATED_ANNOTATION_PROFILE}): "
+                f"{wrong_annotations}"
+            )
         declared_formats = set(server_manifest.get("supported_response_formats", []))
         if server_id in evidence_servers:
+            unaudited = sorted(declared_tools - mcp_audited_tools(source_path))
+            if unaudited:
+                fail(
+                    f"Evidence server {server_id} tools must record calls in the evidence "
+                    f"ledger with @audited(LEDGER) below @mcp.tool(...): {unaudited}"
+                )
             if declared_formats != {"legacy", "evidence_v1"}:
                 fail(f"Evidence server {server_id} must declare legacy and evidence_v1 response formats.")
             parameters = mcp_tool_parameters(source_path)
@@ -425,6 +647,8 @@ def main() -> int:
             "description", ""
         ):
             fail(f"Workflow {workflow_id} must define chat-only dialog-report delivery.")
+        if "myirteam-core/get_report_template" not in dialog_states[0].get("description", ""):
+            fail(f"Workflow {workflow_id} dialog-report must reference the report template.")
         for state in states:
             kind = state.get("kind")
             if kind == "mcp_call" and not state.get("tool"):
@@ -455,6 +679,13 @@ def main() -> int:
                     fail(f"Workflow {workflow_id} references unknown tool {qualified_name}.")
                 if tool_name in set(manifest_servers[server_id].get("gated_tools", [])):
                     fail(f"Workflow {workflow_id} must not include gated tool {qualified_name}.")
+
+    if not REPORT_TEMPLATE.is_file() or not re.search(
+        r"<!-- myirteam-report-template: \d+\.\d+ -->", REPORT_TEMPLATE.read_text(encoding="utf-8")
+    ):
+        fail("templates/report-template.md must exist and carry a myirteam-report-template version marker.")
+    if "myirteam://report-template" not in manifest.get("policy", {}).get("contract_resources", []):
+        fail("agent-manifest.json must declare the myirteam://report-template contract resource.")
 
     schema_paths = manifest.get("schemas", {})
     if set(schema_paths) != {"evidence_envelope", "workflow"}:
@@ -536,19 +767,16 @@ def main() -> int:
         "recmd": (ARTIFACT_MCP_SERVER, "BUNDLED_RECMD_SHA256"),
         "mftecmd": (ARTIFACT_MCP_SERVER, "BUNDLED_MFTECMD_SHA256"),
     }
-    setup_pin_by_tool = {
-        "hayabusa": "HAYABUSA_SHA256",
-        "capa": "CAPA_SHA256",
-        "yara_x": "YARAX_SHA256",
-        "ir_collect": "IRCOLLECT_SHA256",
-        "evtxecmd": "EVTXECMD_SHA256",
-        "pecmd": "PECMD_SHA256",
-        "amcacheparser": "AMCACHEPARSER_SHA256",
-        "recmd": "RECMD_SHA256",
-        "mftecmd": "MFTECMD_SHA256",
-    }
     source_constant_cache: dict[Path, dict[str, str]] = {}
     setup_constants = string_constants(PORTABLE_SETUP)
+    hardcoded_setup_pins = sorted(
+        name for name, value in setup_constants.items() if re.fullmatch(r"[0-9a-fA-F]{64}", value)
+    )
+    if hardcoded_setup_pins:
+        fail(
+            "portable_setup.py must read SHA-256 pins from external_tools_manifest.json, "
+            f"not hard-code them: {hardcoded_setup_pins}"
+        )
     external_tools = external_manifest.get("tools", [])
     external_policy = external_manifest.get("policy", {})
     if external_policy.get("repository_includes_binaries") is not False:
@@ -582,9 +810,9 @@ def main() -> int:
         )
         if source_constants.get(source_constant_name, "").lower() != expected_sha256:
             fail(f"{tool_id} built-in server pin does not match the external tool manifest.")
-        setup_constant_name = setup_pin_by_tool[tool_id]
-        if setup_constants.get(setup_constant_name, "").lower() != expected_sha256:
-            fail(f"{tool_id} portable setup pin does not match the external tool manifest.")
+        declared_pin = entry.get("mcp_env_pin")
+        if declared_pin != {"server": server_id, "env": env_name}:
+            fail(f"{tool_id} mcp_env_pin must be {{'server': {server_id!r}, 'env': {env_name!r}}}.")
         configured_hash = (
             generic_config["mcpServers"][server_id]["env"].get(env_name, "").lower()
         )
@@ -624,6 +852,35 @@ def main() -> int:
     compile(IR_MCP_SERVER.read_text(encoding="utf-8"), str(IR_MCP_SERVER), "exec")
     compile(CORE_MCP_SERVER.read_text(encoding="utf-8"), str(CORE_MCP_SERVER), "exec")
     compile(ARTIFACT_MCP_SERVER.read_text(encoding="utf-8"), str(ARTIFACT_MCP_SERVER), "exec")
+    implementation_packages = (
+        (ARTIFACT_MCP_SERVER, "artifact_forensic", True),
+        (IR_MCP_SERVER, "ir_collect", True),
+        (MCP_SERVER, "local_forensic", False),
+    )
+    for server_source, package_name, has_config in implementation_packages:
+        package_dir = server_source.parent / package_name
+        package_modules = sorted(package_dir.glob("*.py"))
+        if not (package_dir / "__init__.py").is_file() or len(package_modules) < 2:
+            fail(f"Implementation package {package_name}/ is missing next to {server_source.name}.")
+        for module_path in package_modules:
+            compile(module_path.read_text(encoding="utf-8"), str(module_path), "exec")
+        imported_modules = {
+            node.module.split(".", 1)[1]
+            for node in ast.walk(ast.parse(server_source.read_text(encoding="utf-8")))
+            if isinstance(node, ast.ImportFrom)
+            and node.module
+            and node.module.startswith(package_name + ".")
+        }
+        shipped_modules = {path.stem for path in package_modules} - {"__init__"}
+        if not imported_modules <= shipped_modules:
+            fail(
+                f"{server_source.name} imports missing {package_name} modules: "
+                f"{sorted(imported_modules - shipped_modules)}"
+            )
+        if has_config:
+            config_source = (package_dir / "config.py").read_text(encoding="utf-8")
+            if "PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent" not in config_source:
+                fail(f"{package_name}/config.py must derive PROJECT_ROOT from its own location.")
     compile(PORTABLE_LAUNCHER.read_text(encoding="utf-8"), str(PORTABLE_LAUNCHER), "exec")
     compile(PORTABLE_SETUP.read_text(encoding="utf-8"), str(PORTABLE_SETUP), "exec")
 
@@ -640,4 +897,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except AssertionError as exc:
         print(f"Validation failed: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None

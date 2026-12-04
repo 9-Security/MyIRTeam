@@ -105,7 +105,7 @@
       "id": "dialog-report",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Return the dialog report in the current chat only. Report file identity, structure, capabilities, rule leads, counter-evidence, conclusion, confidence, and evidence gaps. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
+      "description": "Return the dialog report in the current chat only. Structure it with the MyIRTeam report template (myirteam-core/get_report_template or the myirteam://report-template resource) in the user's language. Report file identity, structure, capabilities, rule leads, counter-evidence, conclusion, confidence, and evidence gaps. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
       "outputs": ["dialog_report"],
       "transitions": {"complete": "html-opt-in"}
     },

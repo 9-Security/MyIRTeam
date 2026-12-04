@@ -5,7 +5,11 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .coverage
+.coverage.*
 htmlcov/
+build/
+dist/
+*.egg-info/
 .venv/
 venv/
 
@@ -14,7 +18,13 @@ venv/
 Thumbs.db
 .idea/
 .vscode/
-/.claude/
+# Claude Code: share the project guard (settings + hooks), never local state.
+/.claude/*
+!/.claude/settings.json
+!/.claude/hooks/
+/.claude/hooks/__pycache__/
+/.claude/settings.local.json
+/.claude/state/
 /.codex/
 
 # Machine-specific MCP configuration and secrets

@@ -40,7 +40,7 @@ HTML_REPORT_COMPLETE
 
 切換至證據蒐集員，執行 `deep-artifact-analysis`。
 
-- 先 `get_ircollect_info` 確認引擎與 SHA-256 完整性；不符或缺失則標為證據限制。
+- 先 `get_ircollect_info` 確認引擎與 SHA-256 完整性；不符或缺失則標為證據限制。此時若輸入全部是既有 IR_Collect JSON 報告，仍可只用 `ingest_analysis_report` 繼續；資料夾、ZIP、跨主機關聯與圖擴展則停止。
 - 對每個主機資料夾 `analyze_artifact_folder`（預設對複本分析，證據夾不被改動）。
 - ZIP 使用 `analyze_triage_zip`；若 bounded 回應留下實質 raw-artifact 覆蓋缺口，先 `inventory_archive_members` 記錄各類 coverage，再只解析或補證會改變判讀的精確 member。Registry companion 只限同目錄 hive `.LOG1/.LOG2`。
 - 兩台以上主機時 `correlate_hosts`；有值得追的種子時 `expand_investigation_graph`；既有報告用 `ingest_analysis_report`。

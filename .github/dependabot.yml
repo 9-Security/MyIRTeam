@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories:
+      - "/"
+      - "/core-mcp"
+      - "/mcp-server"
+      - "/ir-collect-mcp"
+      - "/artifact-forensic-mcp"
+    schedule:
+      interval: weekly
+    groups:
+      mcp-sdk:
+        patterns: ["mcp"]
+      dev-tools:
+        patterns: ["pytest", "ruff", "mypy", "jsonschema"]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

@@ -16,6 +16,10 @@ At the start of every investigation chat:
    running `local-forensic` and uses `infection-investigation` without asking for
    an evidence upload or target clarification.
 4. Use `response_format="evidence_v1"` for every evidence-server call.
+5. Workflow prompts such as `/mcp__myirteam-core__infection-investigation` are
+   only shortcuts: they still start with step 1, and the resolver result wins.
+6. For `collect_autoruns`, use `view="summary"` and page the same snapshot with
+   `read_autoruns_snapshot`; never re-collect Autoruns just to page.
 
 Evidence and safety boundaries:
 
@@ -40,3 +44,32 @@ Evidence and safety boundaries:
   Create HTML only after explicit user opt-in.
 - If a declared MCP tool is missing, report that the client/server must be
   reloaded; never substitute Shell or a forensic CLI.
+
+Deterministic enforcement in Claude Code (`.claude/settings.json`):
+
+- A `PostToolUse` hook switches this chat into investigation mode as soon as
+  `resolve_investigation_intent` routes to a workflow. While the mode is active,
+  the `PreToolUse` hook denies Bash, PowerShell, Write, Edit, NotebookEdit,
+  subagents, `collect_triage_package`, and Read/Grep/Glob (path or pattern)
+  outside the project or under `evidence/`, `cases/`, `collections/`, `reports/`,
+  work dirs, and `External Tools/` (case-insensitive). WebFetch, WebSearch, and
+  non-MyIRTeam MCP tools or MCP resources require user approval.
+- The only allowed write is a new `reports/<name>.html` after the user explicitly
+  opts in to the HTML report; it must not overwrite an existing file.
+- A hook denial is a policy decision, not a tool failure: do not retry the same
+  action through another tool. Report what was blocked and why.
+- If the hook script cannot start, PreToolUse fails closed (tool calls are
+  blocked) while prompts still go through. Repair `.claude/` outside the
+  investigation, for example by editing it outside Claude Code.
+- The user ends the mode by sending a message containing `#end-investigation`.
+  Maintenance (code edits, tests, tool repair) belongs in a separate chat or after
+  that marker; a new investigation then starts from the resolver again.
+- Evidence servers write a hash-chained chain-of-custody ledger under
+  `cases/ledger/` by themselves. Never edit, move, or delete ledger files; cite
+  `provenance.ledger_ref` (`session_id`, `seq`, `prev_record_hash`) in reports
+  when evidence integrity matters, so the report anchors the ledger outside the
+  host.
+- `permissions.deny` blocks Edit/Write on `cases/ledger/`, `.claude/hooks/`,
+  `.claude/settings.json`, `.claude/settings.local.json`, and `.claude/state/`
+  at all times. Change those files outside Claude Code.
+

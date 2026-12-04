@@ -52,6 +52,7 @@ def main() -> int:
 
     runtime_contracts = {
         "AGENTS.md": ROOT / "AGENTS.md",
+        "AGENTS.zh-TW.md": ROOT / "AGENTS.zh-TW.md",
         "CLAUDE.md": ROOT / "CLAUDE.md",
         ".agents/agents.md": AGENTS_DIR / "agents.md",
     }
@@ -141,4 +142,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except AssertionError as exc:
         print(f"Adapter validation failed: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None

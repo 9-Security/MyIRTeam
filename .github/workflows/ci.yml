@@ -8,27 +8,84 @@ permissions:
   contents: read
 
 jobs:
-  source-tests:
+  # Bare checkout without the MCP SDK: proves the source-only contract and that
+  # SDK-dependent tests skip cleanly instead of failing.
+  source-only:
     runs-on: windows-latest
     timeout-minutes: 15
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install test runner only
+        run: python -m pip install "pytest>=8"
+      - name: Run source-only tests (SDK tests skip)
+        run: python -m pytest -q -rs
 
-      - name: Run source-only validation
-        shell: pwsh
+  # The ledger package installed on its own (no MyIRTeam on the path): its test
+  # suite must pass against the installed copy, and the console script must run.
+  ledger-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      MCP_LEDGER_EXPECT_INSTALLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install the package and pytest
+        run: python -m pip install ./packages/mcp-evidence-ledger "pytest>=8"
+      - name: Run the package tests against the installed copy
+        working-directory: packages/mcp-evidence-ledger
+        run: python -m pytest -q -p no:cacheprovider tests
+      - name: Console script (VALID exits 0, INVALID exits 1)
         run: |
-          python -B tests\static_validate.py
-          python -B tests\static_validate_adapters.py
-          python -B tests\test_core_distribution.py
-          python -B tests\test_evidence_envelope.py
-          python -B core-mcp\tests\test_core_helpers.py
-          python -B tests\test_mcp_helpers.py
-          python -B ir-collect-mcp\tests\test_ircollect_helpers.py
-          python -B ir-collect-mcp\tests\test_real_triage_fixture.py
-          python -B artifact-forensic-mcp\tests\test_artifact_helpers.py
-          python -B tests\test_portable_config.py
+          mcp-ledger verify tests/fixtures/ledger-v1/*.jsonl
+          status=0
+          mcp-ledger verify packages/mcp-evidence-ledger/README.md || status=$?
+          test "$status" -eq 1
+        shell: bash
+
+  # Full suite with the MCP SDK, linters, and generated-config drift check.
+  full:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python-version: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      MYIRTEAM_REQUIRE_SDK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install development dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: python -m ruff check .
+      - name: Type check (mypy)
+        run: python -m mypy
+      - name: Generated MCP configs match the external tool manifest
+        run: python -B portable_setup.py --check-reference
+      - name: Run all tests
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13') }}
+        run: python -m pytest -q -rs
+      # One matrix cell enforces the coverage floor in pyproject.toml
+      # ([tool.coverage.report] fail_under); the floor is measured on this cell.
+      - name: Run all tests with coverage floor
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' }}
+        env:
+          MYIRTEAM_COVERAGE: "1"
+        run: |
+          python -m pytest -q -rs
+          python -m coverage combine
+          python -m coverage report

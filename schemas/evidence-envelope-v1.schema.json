@@ -139,6 +139,37 @@
             "boolean",
             "null"
           ]
+        },
+        "ledger_ref": {
+          "type": "object",
+          "description": "Chain-of-custody pointer to the server-side evidence ledger record for this response. result_sha256 in that record covers this exact response, ledger_ref included.",
+          "additionalProperties": false,
+          "required": [
+            "session_id",
+            "seq"
+          ],
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "ledger_file": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "prev_record_hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "record_hash of the previous ledger record (the chain head before this response). Kept outside the host, it is an external anchor: verify with python -m myirteam_common.ledger verify <file> --anchor SEQ:PREV_RECORD_HASH."
+            }
+          }
         }
       }
     }

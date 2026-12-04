@@ -16,6 +16,7 @@ CORE_FILES = (
     "LICENSE",
     "BOOTSTRAP.md",
     "AI_AGENT_GUIDE.md",
+    "AI_AGENT_GUIDE.zh-TW.md",
     "agent-manifest.json",
     "mcp-config.example.json",
     "portable_mcp.py",
@@ -32,8 +33,14 @@ CORE_FILES = (
     "artifact-forensic-mcp/requirements.txt",
     "myirteam_common/__init__.py",
     "myirteam_common/evidence.py",
+    "myirteam_common/annotations.py",
+    "myirteam_common/ledger.py",
+    "myirteam_common/transport.py",
+    "myirteam_common/autoruns.py",
+    "myirteam_common/ioc_export.py",
     "schemas/evidence-envelope-v1.schema.json",
     "schemas/workflow-v1.schema.json",
+    "templates/report-template.md",
     "tests/static_validate.py",
 )
 
@@ -51,6 +58,17 @@ def main() -> None:
         for relative in CORE_FILES:
             copy_file(relative, distribution_root)
         shutil.copytree(ROOT / "workflows", distribution_root / "workflows")
+        for package in (
+            "packages/mcp-evidence-ledger",
+            "artifact-forensic-mcp/artifact_forensic",
+            "ir-collect-mcp/ir_collect",
+            "mcp-server/local_forensic",
+        ):
+            shutil.copytree(
+                ROOT / package,
+                distribution_root / package,
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
 
         for excluded in ("AGENTS.md", "CLAUDE.md", ".agents"):
             assert not (distribution_root / excluded).exists()

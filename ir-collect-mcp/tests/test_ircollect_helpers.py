@@ -1,10 +1,12 @@
 """Helper unit tests for the ir-collect MCP server. No IR_Collect.exe required."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import os
 import sys
 import tempfile
 import types
@@ -14,11 +16,28 @@ ROOT = Path(__file__).resolve().parent.parent
 MODULE_PATH = ROOT / "server.py"
 
 
+@contextlib.contextmanager
+def legacy_switch(value: str | None):
+    """Temporarily set MYIRTEAM_LEGACY_RESPONSE_FORMAT (None unsets it)."""
+    previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    if value is None:
+        os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+    else:
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = value
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous
+
+
 class FakeFastMCP:
     def __init__(self, _name: str, **kwargs) -> None:
         self.instructions = kwargs.get("instructions")
 
-    def tool(self):
+    def tool(self, **_kwargs):
         def decorator(function):
             return function
         return decorator
@@ -31,7 +50,9 @@ def _load_module():
     mcp_pkg = types.ModuleType("mcp")
     mcp_server = types.ModuleType("mcp.server")
     mcp_fastmcp = types.ModuleType("mcp.server.fastmcp")
+    os.environ.setdefault("MYIRTEAM_LEDGER", "off")
     mcp_fastmcp.FastMCP = FakeFastMCP
+    mcp_fastmcp.Context = type("Context", (), {})
     sys.modules.setdefault("mcp", mcp_pkg)
     sys.modules.setdefault("mcp.server", mcp_server)
     sys.modules.setdefault("mcp.server.fastmcp", mcp_fastmcp)
@@ -47,6 +68,9 @@ def main() -> None:
     m = _load_module()
     assert "myirteam-core" in m.mcp.instructions
 
+    # The server and ir_collect.config each derive PROJECT_ROOT; _resolve uses
+    # the package copy, so both must agree.
+    assert m.PROJECT_ROOT.resolve() == sys.modules["ir_collect.config"].PROJECT_ROOT.resolve()
     assert m._resolve("evidence") == (m.PROJECT_ROOT / "evidence").resolve()
     assert m.DEFAULT_IRCOLLECT_EXE == (
         m.PROJECT_ROOT / "External Tools" / "IR_Collect" / "IR_Collect.exe"
@@ -60,12 +84,17 @@ def main() -> None:
     assert m._nonzero({"a": 3, "b": 0, "c": 1}) == {"a": 3, "c": 1}
     assert m._nonzero(None) == {}
 
-    # Public MCP wrappers default to Evidence Envelope v1 and retain explicit legacy.
+    # Public MCP wrappers default to Evidence Envelope v1; legacy is off by
+    # default and served only when the operator explicitly enables it.
     original_config = m.CONFIG
     m.CONFIG = m.Config(exe_path=Path("definitely-missing.exe"), evidence_roots=())
     try:
-        legacy_info = m.get_ircollect_info(response_format="legacy")
-        assert "error" in legacy_info and "evidence_id" not in legacy_info
+        with legacy_switch(None):
+            refused_info = m.get_ircollect_info(response_format="legacy")
+            assert refused_info["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+        with legacy_switch("on"):
+            legacy_info = m.get_ircollect_info(response_format="legacy")
+            assert "error" in legacy_info and "evidence_id" not in legacy_info
         structured_info = m.get_ircollect_info()
         assert structured_info["status"] == "FAILED"
         assert structured_info["tool"] == "ir-collect/get_ircollect_info"
@@ -204,6 +233,8 @@ def main() -> None:
         bad = root / "bad.json"
         bad.write_text(json.dumps({"export_schema": "nope"}), encoding="utf-8")
         assert "error" in m.ingest_analysis_report_impl(cfg, str(bad))
+        bad.write_text(json.dumps({"export_schema": ["summary_v3"]}), encoding="utf-8")
+        assert "error" in m.ingest_analysis_report_impl(cfg, str(bad)), "unhashable schema must not raise"
         # outside roots -> error
         assert "error" in m.ingest_analysis_report_impl(cfg, str(root.parent / "elsewhere.json"))
 
@@ -261,6 +292,36 @@ def main() -> None:
         assert r["evidence_id"] == "MyCase-01"
         assert r["zip_path"].endswith("MyCase-01.zip")
         assert r["sha256"] == hashlib.sha256(b"PKfake").hexdigest()
+        assert r["operator_approval"]["method"] == "not_requested"
+
+        # gate 3: operator approval through MCP elicitation fails closed
+        approval = types.SimpleNamespace
+        decline = m.evaluate_collection_approval("decline", None)
+        assert "error" in decline and decline["operator_approval"]["approved"] is False
+        cancel = m.evaluate_collection_approval("cancel", None)
+        assert "error" in cancel
+        unticked = m.evaluate_collection_approval(
+            "accept", approval(approve_live_collection=False, operator="a1", reason="")
+        )
+        assert "error" in unticked
+        anonymous = m.evaluate_collection_approval(
+            "accept", approval(approve_live_collection=True, operator="  ", reason="")
+        )
+        assert "error" in anonymous and "operator" in anonymous["error"]
+        truthy_string = m.evaluate_collection_approval(
+            "accept", approval(approve_live_collection="true", operator="a1", reason="")
+        )
+        assert "error" in truthy_string, "only a real boolean True may approve"
+        approved = m.evaluate_collection_approval(
+            "accept", approval(approve_live_collection=True, operator="analyst-01", reason="JSM-123")
+        )
+        assert approved["approved"] is True
+        assert approved["operator_approval"]["operator"] == "analyst-01"
+        assert approved["operator_approval"]["method"] == "mcp_elicitation"
+
+        # gate evaluation must return one stable auto-generated evidence ID
+        gates = m.collect_triage_package_gates(on, "", acknowledge_live_response=True)
+        assert gates["ready"] is True and gates["evidence_id"].startswith("triage_")
 
     # analyze_triage_zip: safe extraction accepts benign, rejects Zip-Slip traversal
     with tempfile.TemporaryDirectory() as td:

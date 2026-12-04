@@ -16,6 +16,20 @@
       "expected_clarification": false
     },
     {
+      "id": "generic_en_infected",
+      "user_request": "Is my computer infected?",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "generic_zh_infected",
+      "user_request": "我電腦有中毒嗎？",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
       "id": "event_zh",
       "user_request": "請調查可疑 RDP 登入事件",
       "expected_route_id": "event-investigation",

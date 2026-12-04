@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import tempfile
 from pathlib import Path
+import os
 import sys
 import types
 
@@ -17,7 +19,12 @@ class FakeFastMCP:
     def __init__(self, _name: str, **kwargs) -> None:
         self.instructions = kwargs.get("instructions")
 
-    def tool(self):
+    def tool(self, **_kwargs):
+        def decorator(function):
+            return function
+        return decorator
+
+    def resource(self, _uri: str, **_kwargs):
         def decorator(function):
             return function
         return decorator
@@ -30,7 +37,9 @@ def load_module():
     mcp_pkg = types.ModuleType("mcp")
     mcp_server = types.ModuleType("mcp.server")
     mcp_fastmcp = types.ModuleType("mcp.server.fastmcp")
+    os.environ.setdefault("MYIRTEAM_LEDGER", "off")
     mcp_fastmcp.FastMCP = FakeFastMCP
+    mcp_fastmcp.Context = type("Context", (), {})
     sys.modules.setdefault("mcp", mcp_pkg)
     sys.modules.setdefault("mcp.server", mcp_server)
     sys.modules.setdefault("mcp.server.fastmcp", mcp_fastmcp)
@@ -86,6 +95,12 @@ def main() -> None:
         input_path="X:/synthetic.zip",
     )
     assert triage_zip["resolution"]["workflow_id"] == "deep-analysis"
+    demo_request = module.resolve_investigation_intent_impl(
+        "Analyze these IR_Collect reports with deep-analysis",
+        input_path="examples/demo-case/evidence/WKSTN-DEMO-01.summary.json",
+    )
+    assert demo_request["resolution"]["workflow_id"] == "deep-analysis", demo_request
+    assert demo_request["resolution"]["missing_inputs"] == []
     assert triage_zip["resolution"]["clarification_required"] is False
 
     missing_zip = module.resolve_investigation_intent_impl("分析這個 triage zip")
@@ -166,6 +181,25 @@ def main() -> None:
     assert evidence_schema["status"] == "SUCCESS", evidence_schema
     assert evidence_schema["schema"]["title"] == "MyIRTeam Evidence Envelope v1"
     assert "snapshot_id" in evidence_schema["schema"]["required"]
+
+    template = module.report_template_impl()
+    assert template["status"] == "SUCCESS", template
+    assert template["template_version"] == "1.0" and template["media_type"] == "text/markdown"
+    for heading in ("## 1. Summary", "## 7. Indicators of compromise", "## 9. Escalation decision", "## 11. Chain of custody"):
+        assert heading in template["template"], heading
+    for state in ("CONFIRMED", "LIKELY", "UNCONFIRMED", "CONTRADICTED", "NOT_OBSERVED"):
+        assert f"`{state}`" in template["template"], state
+    original_template_path = module.REPORT_TEMPLATE_PATH
+    with tempfile.TemporaryDirectory() as temp_dir:
+        try:
+            module.REPORT_TEMPLATE_PATH = Path(temp_dir) / "missing.md"
+            assert module.report_template_impl()["error"]["code"] == "REPORT_TEMPLATE_UNAVAILABLE"
+            unmarked = Path(temp_dir) / "unmarked.md"
+            unmarked.write_text("# no marker\n", encoding="utf-8")
+            module.REPORT_TEMPLATE_PATH = unmarked
+            assert module.report_template_impl()["error"]["code"] == "REPORT_TEMPLATE_UNAVAILABLE"
+        finally:
+            module.REPORT_TEMPLATE_PATH = original_template_path
 
     print("myirteam-core helper tests passed.")
 

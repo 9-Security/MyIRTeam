@@ -1,0 +1,91 @@
+# Development and CI configuration for MyIRTeam.
+#
+# The MCP servers are launched as scripts (portable_mcp.py <server-id>), not as
+# an installed package, so this file declares dependencies and tool settings
+# only. Per-server requirements.txt files remain for portable/offline installs.
+#
+#   uv sync --extra dev                       (or: python -m pip install -r requirements-dev.txt)
+#   uv run pytest                             every source and SDK test
+#   uv run ruff check .
+#   uv run mypy
+
+[project]
+name = "myirteam"
+version = "1.5.0"
+description = "MCP-based DFIR toolkit: forensic evidence servers, workflows, and agent contracts."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=1.27,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "jsonschema>=4.20",
+    "coverage>=7.6",
+    "stix2>=3.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+# The test scripts under tests/ and */tests/ are standalone programs; pytest runs
+# each of them through tests/suite/test_scripts.py instead of collecting them.
+testpaths = ["tests/suite"]
+addopts = "-p no:cacheprovider"
+
+[tool.coverage.run]
+# Test scripts run in subprocesses (tests/suite/test_scripts.py); with
+# MYIRTEAM_COVERAGE=1 each writes a parallel data file under the project root.
+source = ["myirteam_common", "packages", "core-mcp", "mcp-server", "ir-collect-mcp", "artifact-forensic-mcp"]
+omit = ["*/tests/*"]
+parallel = true
+
+[tool.coverage.report]
+# Floor measured on ubuntu / Python 3.13 with the MCP SDK installed. Windows-only
+# branches (ctypes, elevation) are not reached there. Raise it as tests grow.
+fail_under = 87
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["External Tools", "usb-collect", "evidence", "cases", "reports"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+# Long lines are mostly embedded PowerShell scripts and JSON-like literals.
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Servers and tests add the project root to sys.path before importing shared code.
+"*/server.py" = ["E402"]
+"mcp-server/autoruns_mcp.py" = ["E402"]
+"tests/*.py" = ["E402"]
+"*/tests/*.py" = ["E402"]
+
+[tool.mypy]
+python_version = "3.11"
+files = [
+    "myirteam_common",
+    "packages/mcp-evidence-ledger/src/mcp_evidence_ledger",
+    "packages/vendor_lock.py",
+    "portable_setup.py",
+    "portable_mcp.py",
+    "artifact-forensic-mcp/artifact_forensic",
+    "ir-collect-mcp/ir_collect",
+    "mcp-server/local_forensic",
+]
+mypy_path = "artifact-forensic-mcp:ir-collect-mcp:mcp-server:packages/mcp-evidence-ledger/src"
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+

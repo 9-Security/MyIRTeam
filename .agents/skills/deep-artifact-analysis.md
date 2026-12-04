@@ -37,7 +37,7 @@ ZIP sidecar、member 盤點與必要的定向 raw-artifact 補證可調用 `arti
 
 ## 調用策略
 
-1. 先呼叫 `get_ircollect_info` 確認引擎存在、SHA-256 完整性通過、並記錄 `tool_version`。完整性不符或引擎缺失時，標為證據限制，不繼續分析。
+1. 先呼叫 `get_ircollect_info` 確認引擎存在、SHA-256 完整性通過、並記錄 `tool_version`。完整性不符或引擎缺失時，標為證據限制；只有在輸入全部是既有 IR_Collect JSON 報告（`summary_v3`／`correlation_v1`／`graph_v1`）時，才可只用 `ingest_analysis_report` 繼續（不執行引擎），其他輸入不繼續分析。
 2. 對每個主機資料夾呼叫 `analyze_artifact_folder`（預設 `work_on_copy=true`）；ZIP 呼叫 `analyze_triage_zip`。保留 `guided_hunt.rule_matches`、`fact_source_counts`、`provenance`（`tool_version`／`evidence_digest`）。
 3. ZIP 的 bounded 回應留下實質 raw-artifact 覆蓋缺口時，才用 `inventory_archive_members` 取得明確 coverage 並找精確 member；結構化 artifact 用 `parse_archive_member_with_eztools`，Registry companion 只限同目錄 hive `.LOG1/.LOG2`，EVTX／程式檔補證則使用對應 ZIP-member Hayabusa／binary inspection／capa／YARA 工具。不得把 member 送進 standalone 工具或用 Shell 解壓。
 4. 有兩台以上主機時，呼叫 `correlate_hosts` 找跨主機共享實體（Hash／User／Path／IP／AppId）。

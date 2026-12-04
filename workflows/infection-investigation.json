@@ -36,27 +36,53 @@
       "id": "autoruns-baseline",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Collect raw tab-delimited Autoruns evidence; split by official category selectors if the full response is truncated.",
+      "description": "Collect the Autoruns baseline as a bounded summary (row and per-category counts, factual attribute flags, up to 200 flagged rows, output_text_sha256, autoruns_snapshot_id). If the result is DEGRADED with summary_available=false (no recognizable header), call collect_autoruns again with view='full' in this state and, if that output is truncated, split it by official category selectors. If rows_truncated is true, the snapshot holds only the first row_limit rows: re-collect the summary per official category selector and report the baseline as incomplete until every category is covered.",
       "tool": "local-forensic/collect_autoruns",
       "arguments": {
-        "category": "*"
+        "category": "*",
+        "view": "summary"
       },
       "outputs": [
         "baseline_scope",
         "baseline_completeness",
-        "visible_rows"
+        "autoruns_snapshot_id",
+        "row_counts",
+        "flagged_rows"
+      ],
+      "transitions": {
+        "success": "autoruns-review",
+        "degraded": "autoruns-review",
+        "failed": "stopped"
+      }
+    },
+    {
+      "id": "autoruns-review",
+      "kind": "mcp_call_set",
+      "owner": "mcp_server",
+      "description": "Page the rows the triage needs from the SAME snapshot: flagged rows beyond the summary cap, and categories whose unflagged rows must be inspected by launch location, launch method, and file existence (for example Logon, Scheduled Tasks, Services, WMI). Never re-collect to page.",
+      "tools": [
+        "local-forensic/read_autoruns_snapshot"
+      ],
+      "arguments": {
+        "snapshot_id": "<autoruns_snapshot_id from autoruns-baseline>"
+      },
+      "condition": "Call only when flagged_rows_truncated is true or the summary alone cannot support the initial triage of a category. Skip when the summary is unavailable and the full view was used.",
+      "outputs": [
+        "reviewed_rows",
+        "rows_reviewed_per_category",
+        "rows_not_individually_reviewed"
       ],
       "transitions": {
         "success": "initial-triage",
         "degraded": "initial-triage",
-        "failed": "stopped"
+        "skipped": "initial-triage"
       }
     },
     {
       "id": "initial-triage",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Classify visible Autoruns rows as review-required, low-priority, or insufficient-data using launch location, launch method, file existence, and returned fields only.",
+      "description": "Classify reviewed Autoruns rows as review-required, low-priority, or insufficient-data using launch location, launch method, file existence, and returned fields only. Server flags only prioritise review; an unflagged row is not cleared, and a flag is not a finding.",
       "outputs": [
         "review_items",
         "low_priority_items",
@@ -128,7 +154,7 @@
       "id": "dialog-report",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Return the dialog report in the current chat only. Report scope, completeness, every visible Autoruns row, causal findings, counter-evidence, conclusion, confidence, limitations, and non-destructive actions. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
+      "description": "Return the dialog report in the current chat only. Structure it with the MyIRTeam report template (myirteam-core/get_report_template or the myirteam://report-template resource) in the user's language. Report scope, completeness, the Autoruns snapshot ID and per-category row counts, every flagged or individually reviewed row, the number of rows per category that were not individually reviewed, causal findings, counter-evidence, conclusion, confidence, limitations, and non-destructive actions. Do not create a Markdown, JSON, HTML, or other report file unless the user explicitly requests a file.",
       "outputs": [
         "dialog_report"
       ],
@@ -176,6 +202,7 @@
   "completion_criteria": [
     "Preflight status and limitations are recorded.",
     "Autoruns baseline scope and completeness are explicit.",
+    "Autoruns review coverage is explicit: rows reviewed individually versus total rows per category, from one snapshot.",
     "Review items have targeted evidence or explicit gaps.",
     "Causal relationships and counter-evidence are documented.",
     "Item risks, host conclusion, confidence, and recommendations are reported."

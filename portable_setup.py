@@ -25,15 +25,15 @@ CLIENT_OUTPUTS = {
     "agy": "mcp-config.agy.generated.json",
     "codex": "mcp-config.codex.generated.toml",
 }
-IRCOLLECT_SHA256 = "d8e846c82d39592a4cb53a78d021a9b194754025a35268d74fd0370b198fac0a"
-HAYABUSA_SHA256 = "8542ae4b444e83fae10db3f0a492f6ca0be67871bf522f6904444c5e6c42db20"
-CAPA_SHA256 = "33e6f1beafd79b9906521fcf1dcce91d347700d1ca77e9ceb97f613568418dda"
-YARAX_SHA256 = "d6a7b3e120b422c057bc958edcd09f0454ab1d607c613e7c164f9d478eabbf9f"
-EVTXECMD_SHA256 = "de169b2ac7f6b1e54a684e0cddda30223651937b75941b21ea53a98f5a2502ee"
-PECMD_SHA256 = "8ef7357917c363641af503c95ae63cf132a717e0bb86748ae01ee2584c517cbe"
-AMCACHEPARSER_SHA256 = "344f5c8f289777677d2f7f93ca8525705f4670025331a56e88fdfd8bb8fa5f1a"
-RECMD_SHA256 = "89b1ff3ad30d79bf919f5bfefa755b25cc067815e8e11052c2d52392122c0387"
-MFTECMD_SHA256 = "2f0251ff15e5c3559967523661e2bb77dc4a1cbc7ae56aa146c9c65270a517f6"
+EXTERNAL_TOOL_MANIFEST = Path("External Tools") / "external_tools_manifest.json"
+# Committed reference configs: relative launcher path, generated from the same data.
+REFERENCE_OUTPUTS = {
+    "generic": Path("mcp-config.example.json"),
+    "agy": Path(".agents") / "mcp_config.json",
+}
+REFERENCE_EVIDENCE_ROOT = "evidence"
+REFERENCE_RULE_ROOT = "yara-rules"
+SHA256_HEX_LENGTH = 64
 
 
 def resolve_portable_path(root: Path, value: str | Path) -> Path:
@@ -42,6 +42,62 @@ def resolve_portable_path(root: Path, value: str | Path) -> Path:
     if not expanded.is_absolute():
         expanded = root / expanded
     return expanded.resolve()
+
+
+def load_tool_pins(root: Path) -> dict[str, dict[str, str]]:
+    """Read SHA-256 pins per MCP server from the external tool manifest.
+
+    The manifest is the single source of truth: each pinned tool declares
+    ``mcp_env_pin: {"server": ..., "env": ...}`` next to its ``sha256``.
+    """
+    manifest_path = root / EXTERNAL_TOOL_MANIFEST
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Cannot read external tool manifest {manifest_path}: {exc}") from exc
+    tools = manifest.get("tools") if isinstance(manifest, dict) else None
+    if not isinstance(tools, list):
+        raise ValueError(f"External tool manifest has no tools list: {manifest_path}")
+    pins: dict[str, dict[str, str]] = {server_id: {} for server_id in SERVER_IDS}
+    for tool in tools:
+        if not isinstance(tool, dict) or "mcp_env_pin" not in tool:
+            continue
+        pin = tool["mcp_env_pin"]
+        tool_id = tool.get("id", "?")
+        if not isinstance(pin, dict):
+            raise ValueError(f"Invalid mcp_env_pin for {tool_id}")
+        server_id = str(pin.get("server", ""))
+        env_name = str(pin.get("env", ""))
+        digest = str(tool.get("sha256", "")).lower()
+        if server_id not in pins or not env_name.endswith("_EXPECTED_SHA256"):
+            raise ValueError(f"Invalid mcp_env_pin target for {tool_id}: {pin}")
+        if len(digest) != SHA256_HEX_LENGTH or any(c not in "0123456789abcdef" for c in digest):
+            raise ValueError(f"Pinned tool {tool_id} has no valid SHA-256.")
+        if env_name in pins[server_id]:
+            raise ValueError(f"Duplicate pin {env_name} for server {server_id}")
+        pins[server_id][env_name] = digest
+    return pins
+
+
+def _server_definitions(
+    command: str,
+    launcher: str,
+    common_env: dict[str, str],
+    evidence_value: str,
+    rules_value: str,
+    pins: dict[str, dict[str, str]],
+) -> dict[str, object]:
+    servers: dict[str, object] = {}
+    for server_id in SERVER_IDS:
+        env = dict(common_env)
+        env.update(pins.get(server_id, {}))
+        if server_id == "ir-collect":
+            env["IRCOLLECT_EVIDENCE_ROOTS"] = evidence_value
+        elif server_id == "artifact-forensic":
+            env["ARTIFACT_EVIDENCE_ROOTS"] = evidence_value
+            env["YARA_RULE_ROOTS"] = rules_value
+        servers[server_id] = {"command": command, "args": [launcher, server_id], "env": env}
+    return {"mcpServers": servers}
 
 
 def build_mcp_config(
@@ -63,43 +119,64 @@ def build_mcp_config(
     if not rules:
         raise ValueError("At least one YARA rule root is required.")
 
-    resolved_python = python_command or sys.executable
     common_env = {
         "PYTHONUTF8": "1",
         "PYTHONUNBUFFERED": "1",
         "MYIRTEAM_ROOT": str(resolved_root),
     }
-    servers: dict[str, object] = {}
-    for server_id in SERVER_IDS:
-        env = dict(common_env)
-        if server_id == "ir-collect":
-            env.update(
-                {
-                    "IRCOLLECT_EXPECTED_SHA256": IRCOLLECT_SHA256,
-                    "IRCOLLECT_EVIDENCE_ROOTS": os.pathsep.join(evidence),
-                }
+    return _server_definitions(
+        python_command or sys.executable,
+        str(launcher),
+        common_env,
+        os.pathsep.join(evidence),
+        os.pathsep.join(rules),
+        load_tool_pins(resolved_root),
+    )
+
+
+def build_reference_config(root: Path) -> dict[str, object]:
+    """Build the committed, location-independent example config.
+
+    It uses a relative launcher and relative roots, so it works only when the
+    client starts servers from the project root; portable_setup.py output is
+    the recommended per-machine config.
+    """
+    common_env = {"PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
+    return _server_definitions(
+        "python",
+        "portable_mcp.py",
+        common_env,
+        REFERENCE_EVIDENCE_ROOT,
+        REFERENCE_RULE_ROOT,
+        load_tool_pins(root.resolve()),
+    )
+
+
+def reference_targets(root: Path) -> dict[str, Path]:
+    """Committed reference configs present in this checkout (adapters are optional)."""
+    targets: dict[str, Path] = {}
+    for name, relative in REFERENCE_OUTPUTS.items():
+        path = root / relative
+        if name == "generic" or path.parent.is_dir():
+            targets[name] = path
+    return targets
+
+
+def check_reference_configs(root: Path) -> list[str]:
+    """Return drift messages between committed reference configs and the manifest."""
+    expected = render_client_config("generic", build_reference_config(root))
+    problems: list[str] = []
+    for name, path in reference_targets(root).items():
+        try:
+            actual = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            problems.append(f"{name}: cannot read {path}: {exc}")
+            continue
+        if actual.replace("\r\n", "\n") != expected:
+            problems.append(
+                f"{name}: {path} is out of date; run python portable_setup.py --write-reference"
             )
-        elif server_id == "artifact-forensic":
-            env.update(
-                {
-                    "HAYABUSA_EXPECTED_SHA256": HAYABUSA_SHA256,
-                    "CAPA_EXPECTED_SHA256": CAPA_SHA256,
-                    "YARAX_EXPECTED_SHA256": YARAX_SHA256,
-                    "EVTXECMD_EXPECTED_SHA256": EVTXECMD_SHA256,
-                    "PECMD_EXPECTED_SHA256": PECMD_SHA256,
-                    "AMCACHEPARSER_EXPECTED_SHA256": AMCACHEPARSER_SHA256,
-                    "RECMD_EXPECTED_SHA256": RECMD_SHA256,
-                    "MFTECMD_EXPECTED_SHA256": MFTECMD_SHA256,
-                    "ARTIFACT_EVIDENCE_ROOTS": os.pathsep.join(evidence),
-                    "YARA_RULE_ROOTS": os.pathsep.join(rules),
-                }
-            )
-        servers[server_id] = {
-            "command": resolved_python,
-            "args": [str(launcher), server_id],
-            "env": env,
-        }
-    return {"mcpServers": servers}
+    return problems
 
 
 def render_codex_toml(config: dict[str, object]) -> str:
@@ -207,16 +284,66 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Custom output path; valid only when --client selects one client.",
     )
+    reference = parser.add_mutually_exclusive_group()
+    reference.add_argument(
+        "--write-reference",
+        action="store_true",
+        help="Regenerate the committed reference configs from the external tool manifest.",
+    )
+    reference.add_argument(
+        "--check-reference",
+        action="store_true",
+        help="Exit 1 if the committed reference configs drift from the external tool manifest.",
+    )
     parser.add_argument(
         "--stdout",
         action="store_true",
         help="Print generated config data without writing files or creating folders.",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if (args.write_reference or args.check_reference) and (
+        args.stdout
+        or args.output
+        or args.client != "all"
+        or args.evidence_roots
+        or args.rule_roots
+        or args.python_command
+    ):
+        parser.error(
+            "--write-reference/--check-reference cannot be combined with --stdout, --output, "
+            "--client, --evidence-root, --yara-rule-root, or --python-command."
+        )
+    return args
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    try:
+        return run(args)
+    except (OSError, ValueError) as exc:
+        print(f"portable_setup: {exc}", file=sys.stderr)
+        print(
+            f"Keep '{EXTERNAL_TOOL_MANIFEST.as_posix()}' with every copy of the project; "
+            "it holds the tool SHA-256 pins used in the generated MCP config.",
+            file=sys.stderr,
+        )
+        return 2
+
+
+def run(args: argparse.Namespace) -> int:
+    if args.check_reference:
+        problems = check_reference_configs(PROJECT_ROOT)
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        if not problems:
+            print("Reference MCP configs match the external tool manifest.")
+        return 1 if problems else 0
+    if args.write_reference:
+        rendered = render_client_config("generic", build_reference_config(PROJECT_ROOT))
+        for name, path in reference_targets(PROJECT_ROOT).items():
+            write_text_atomic(path, rendered)
+            print(f"Wrote {name} reference config: {path}")
+        return 0
     evidence_values = args.evidence_roots or ["evidence"]
     rule_values = args.rule_roots or ["yara-rules"]
     config = build_mcp_config(

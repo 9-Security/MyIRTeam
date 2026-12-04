@@ -17,14 +17,26 @@ from myirteam_common.evidence import (
 
 
 def main() -> None:
+    import os
+
+    # Legacy is off by default (retirement phase default_off); with the switch
+    # explicitly on, the historical object is returned unchanged.
     legacy = {"value": 1}
-    assert format_tool_response(
-        "legacy",
-        tool="local-forensic/example",
-        target_type="live_host",
-        target_identifier="HOST1",
-        data=legacy,
-    ) is legacy
+    previous_switch = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "on"
+    try:
+        assert format_tool_response(
+            "legacy",
+            tool="local-forensic/example",
+            target_type="live_host",
+            target_identifier="HOST1",
+            data=legacy,
+        ) is legacy
+    finally:
+        if previous_switch is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous_switch
 
     default_envelope = format_tool_response(
         None,
@@ -118,7 +130,97 @@ def main() -> None:
     )
     assert "error" in invalid and invalid["allowed_response_formats"] == ["legacy", "evidence_v1"]
 
+    previous = os.environ.get("MYIRTEAM_LEGACY_RESPONSE_FORMAT")
+    try:
+        # Phase default_off: unset, empty, and unrecognised values refuse legacy.
+        for value in (None, "", "maybe"):
+            if value is None:
+                os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+            else:
+                os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = value
+            default_refused = format_tool_response(
+                "legacy", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+            )
+            assert default_refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED", value
+            error_text = default_refused["data"]["error"]
+            if value == "maybe":
+                assert "'maybe' is not a recognised value" in error_text, error_text
+                assert "on/" in error_text or "/on" in error_text, error_text
+            else:
+                assert "MYIRTEAM_LEGACY_RESPONSE_FORMAT=on" in error_text, error_text
+
+        # Serving legacy logs a one-time retirement warning (stderr via logging).
+        import logging
+
+        import myirteam_common.evidence as evidence_module
+
+        records: list[logging.LogRecord] = []
+        handler = logging.Handler()
+        handler.emit = records.append  # type: ignore[method-assign]
+        logger = logging.getLogger("myirteam.evidence")
+        logger.addHandler(handler)
+        evidence_module._legacy_enabled_warning_logged = False
+        try:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "on"
+            for _ in range(2):
+                format_tool_response(
+                    "legacy", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+                )
+        finally:
+            logger.removeHandler(handler)
+        assert len(records) == 1 and records[0].levelno == logging.WARNING, records
+        assert "migrate integrations to evidence_v1" in records[0].getMessage()
+
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = " ON "
+        assert format_tool_response(
+            "legacy", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+        ) == "raw"
+        os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "off"
+        refused = format_tool_response(
+            "legacy", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+        )
+        assert refused["status"] == "FAILED", refused
+        assert refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
+        assert format_tool_response(
+            "evidence_v1", tool="t/x", target_type="live_host", target_identifier="H", data="raw"
+        )["status"] == "SUCCESS", "evidence_v1 is unaffected by the legacy switch"
+    finally:
+        if previous is None:
+            os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+        else:
+            os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = previous
+
+    check_static_retirement_guard()
     print("Evidence Envelope helper tests passed.")
+
+
+def check_static_retirement_guard() -> None:
+    """static_validate must reject a manifest phase that disagrees with the code default."""
+    import importlib.util
+    import json
+
+    spec = importlib.util.spec_from_file_location(
+        "static_validate_for_test", ROOT / "tests" / "static_validate.py"
+    )
+    assert spec and spec.loader
+    validator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(validator)
+    policy = json.loads((ROOT / "agent-manifest.json").read_text(encoding="utf-8"))["policy"]
+    constants = validator.string_constants(ROOT / "myirteam_common" / "evidence.py")
+    validator.check_legacy_retirement(policy, constants)  # the shipped pair agrees
+
+    for status, default in (("deprecated", "off"), ("default_off", "on"), ("removed", "on")):
+        drifted_policy = json.loads(json.dumps(policy))
+        drifted_policy["legacy_response_retirement"]["status"] = status
+        drifted_policy["legacy_response_available"] = status != "removed"
+        try:
+            validator.check_legacy_retirement(
+                drifted_policy, {**constants, "LEGACY_RESPONSE_FORMAT_DEFAULT": default}
+            )
+        except AssertionError as exc:
+            assert "LEGACY_RESPONSE_FORMAT_DEFAULT" in str(exc), exc
+        else:
+            raise AssertionError(f"phase {status!r} with default {default!r} was accepted")
 
 
 if __name__ == "__main__":

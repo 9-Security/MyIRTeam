@@ -7,7 +7,7 @@
     "tool_protocol": "MCP stdio",
     "operating_guide": "AI_AGENT_GUIDE.md",
     "bootstrap_instructions": "BOOTSTRAP.md",
-    "core_version": "1.2.0",
+    "core_version": "1.5.0",
     "license": "MIT"
   },
   "policy": {
@@ -34,8 +34,36 @@
     "preferred_response_format": "evidence_v1",
     "legacy_response_default": false,
     "legacy_response_available": true,
+    "legacy_response_retirement": {
+      "status": "default_off",
+      "switch_env": "MYIRTEAM_LEGACY_RESPONSE_FORMAT",
+      "disabled_error_code": "LEGACY_RESPONSE_FORMAT_DISABLED",
+      "phases": [
+        "1 deprecated (done): legacy available by default; operators may set the switch to off",
+        "2 default off (current): legacy rejected unless the switch is explicitly on",
+        "3 removed: response_format accepts evidence_v1 only; tools declare outputSchema"
+      ]
+    },
     "html_report_requires_user_opt_in": true,
-    "role_phases_require_subagents": false
+    "role_phases_require_subagents": false,
+    "tool_annotations_required": true,
+    "evidence_ledger": "server_append_only_hash_chain",
+    "evidence_ledger_default_root": "cases/ledger",
+    "gated_tool_operator_approval": "mcp_elicitation",
+    "client_enforcement": {
+      "claude": ".claude/settings.json"
+    },
+    "evidence_structured_content": true,
+    "evidence_output_schema_declared": false,
+    "workflow_prompts": "generated_from_manifest_workflows",
+    "contract_resources": [
+      "myirteam://manifest",
+      "myirteam://bootstrap",
+      "myirteam://schemas/evidence-envelope-v1",
+      "myirteam://schemas/workflow-v1",
+    "myirteam://report-template",
+      "myirteam://workflows/{workflow_id}"
+    ]
   },
   "intent_routing": {
     "schema_version": "1.0",
@@ -68,7 +96,9 @@
           "收集包",
           "證據資料夾",
           "artifact folder",
-          "analysis report"
+          "analysis report",
+          "ir_collect report",
+          "ir_collect 報告"
         ]
       },
       {
@@ -239,14 +269,18 @@
         "get_bootstrap_instructions",
         "resolve_investigation_intent",
         "get_workflow",
-        "get_evidence_schema"
+        "get_evidence_schema",
+        "get_report_template",
+        "export_iocs"
       ],
       "read_only_tools": [
         "get_project_capabilities",
         "get_bootstrap_instructions",
         "resolve_investigation_intent",
         "get_workflow",
-        "get_evidence_schema"
+        "get_evidence_schema",
+        "get_report_template",
+        "export_iocs"
       ],
       "gated_tools": []
     },
@@ -262,6 +296,7 @@
       "tools": [
         "get_forensic_context",
         "collect_autoruns",
+        "read_autoruns_snapshot",
         "check_file_signatures",
         "check_file_signatures_batch",
         "list_running_processes",
@@ -283,6 +318,7 @@
       "read_only_tools": [
         "get_forensic_context",
         "collect_autoruns",
+        "read_autoruns_snapshot",
         "check_file_signatures",
         "check_file_signatures_batch",
         "list_running_processes",

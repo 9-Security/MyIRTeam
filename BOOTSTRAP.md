@@ -10,7 +10,8 @@ vendor, role system, or slash-command support.
    `myirteam-core/get_workflow` and execute that state machine without asking whether
    to start.
 3. Call evidence-server tools with `response_format="evidence_v1"`. New deployments
-   use this format by default; `legacy` is explicit compatibility mode only.
+   use this format by default; `legacy` is off by default and served only when the
+   operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` (temporary compatibility mode).
 4. A generic request such as "幫我分析電腦有沒有異常" targets the Windows host
    running `local-forensic` and selects `infection-investigation`. It does not require
    an uploaded evidence file and never authorizes live collection.
@@ -34,9 +35,19 @@ vendor, role system, or slash-command support.
 - `dialog_report` means a response in the current chat only. Do not create Markdown,
   HTML, JSON, or other report files unless the user explicitly requests a file.
 - HTML reports always require explicit user opt-in after the dialog report.
+- Structure the dialog report with the report template
+  (`myirteam-core/get_report_template`, `myirteam://report-template`, or
+  `templates/report-template.md`) in the user's language.
+- When the user asks for machine-readable IoCs, call `myirteam-core/export_iocs` with
+  the report's assessed indicators and their evidence IDs; return the content in the
+  chat and keep the report itself defanged.
 - Tool matches and Guided Hunt leads are not verdicts. Distinguish observed evidence,
   inference, uncertainty, contradiction, missing evidence, and tool limitations.
 - Never claim a host is safe when a required baseline is unavailable.
+- When evidence integrity matters, cite `provenance.ledger_ref` (`session_id`, `seq`,
+  `prev_record_hash`). Keeping it outside the host (ticket, SIEM, case system) anchors
+  the server ledger: `python -m myirteam_common.ledger verify <file> --anchor
+  <seq>:<prev_record_hash>` then detects a rewritten ledger.
 
 If the required MCP tool is not registered, ask the user to reload or configure the
 MCP client. Do not substitute another evidence-access path.
