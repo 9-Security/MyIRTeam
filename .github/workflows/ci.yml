@@ -48,4 +48,15 @@ jobs:
       - name: Generated MCP configs match the external tool manifest
         run: python -B portable_setup.py --check-reference
       - name: Run all tests
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13') }}
         run: python -m pytest -q -rs
+      # One matrix cell enforces the coverage floor in pyproject.toml
+      # ([tool.coverage.report] fail_under); the floor is measured on this cell.
+      - name: Run all tests with coverage floor
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python-version == '3.13' }}
+        env:
+          MYIRTEAM_COVERAGE: "1"
+        run: |
+          python -m pytest -q -rs
+          python -m coverage combine
+          python -m coverage report

@@ -26,6 +26,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.10",
     "jsonschema>=4.20",
+    "coverage>=7.6",
 ]
 
 [tool.uv]
@@ -36,6 +37,20 @@ package = false
 # each of them through tests/suite/test_scripts.py instead of collecting them.
 testpaths = ["tests/suite"]
 addopts = "-p no:cacheprovider"
+
+[tool.coverage.run]
+# Test scripts run in subprocesses (tests/suite/test_scripts.py); with
+# MYIRTEAM_COVERAGE=1 each writes a parallel data file under the project root.
+source = ["myirteam_common", "core-mcp", "mcp-server", "ir-collect-mcp", "artifact-forensic-mcp"]
+omit = ["*/tests/*"]
+parallel = true
+
+[tool.coverage.report]
+# Floor measured on ubuntu / Python 3.13 with the MCP SDK installed. Windows-only
+# branches (ctypes, elevation) are not reached there. Raise it as tests grow.
+fail_under = 84
+show_missing = true
+skip_covered = true
 
 [tool.ruff]
 target-version = "py311"

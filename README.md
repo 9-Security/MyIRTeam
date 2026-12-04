@@ -123,9 +123,19 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 python -m pip install -r requirements-dev.txt            # 或 uv sync --extra dev
 python -m pytest -q -rs                                  # 全部 source + MCP SDK 測試（缺 SDK 時 SKIP）
 python -m ruff check .                                   # lint
-python -m mypy                                           # myirteam_common、portable_setup.py、portable_mcp.py
+python -m mypy                                           # myirteam_common、portable_*.py 與三個 server package
 python portable_setup.py --check-reference               # 已提交的 MCP config 與工具 pin 是否一致
 ```
+
+Coverage（每支腳本在子程序中以 `coverage run --parallel-mode` 執行，設定與門檻在 `pyproject.toml` 的 `[tool.coverage]`）：
+
+```powershell
+$env:MYIRTEAM_COVERAGE = "1"; python -m pytest -q -rs
+python -m coverage combine
+python -m coverage report                                # 低於 fail_under 時失敗
+```
+
+工具層級測試（`tests/test_local_forensic_tools.py`、`ir-collect-mcp/tests/test_ircollect_tools.py`）以替身取代 PowerShell／Sysinternals／IR_Collect 執行器，驗證參數驗證先於執行、只以 `FORENSIC_*` 環境變數傳遞輸入、Evidence Envelope 的工具名稱與 target，以及來源證據不被修改。
 
 需要實際外部工具或主機的手動 e2e 不在 suite 內：
 
@@ -135,7 +145,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 ```
 
 - **工具 pin 單一事實來源**：外部工具版本與 SHA-256 只在 [`External Tools/external_tools_manifest.json`](External%20Tools/external_tools_manifest.json) 維護；`mcp_env_pin` 指定對應的 server 環境變數。`portable_setup.py` 由此產生 per-machine config，`--write-reference` 重產 `mcp-config.example.json` 與 `.agents/mcp_config.json`。Server 內建的 `BUNDLED_*` 常數是執行期備援，由 `static_validate.py` 強制與 manifest 相同。
-- **CI**：`source-only`（Windows、無 SDK）驗證核心不依賴 SDK；`full`（Windows／Ubuntu × Python 3.11／3.13）跑 lint、型別、config drift 與全部測試。Dependabot 每週檢查 pip 與 GitHub Actions。
+- **CI**：`source-only`（Windows、無 SDK）驗證核心不依賴 SDK；`full`（Windows／Ubuntu × Python 3.11／3.13）跑 lint、型別、config drift 與全部測試；其中 Ubuntu／Python 3.13 另外強制 coverage 門檻。Dependabot 每週檢查 pip 與 GitHub Actions。
 
 ## 其他文件
 

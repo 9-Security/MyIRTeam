@@ -7,6 +7,10 @@ code. Scripts that print a line starting with ``SKIP:`` (for example when the
 MCP SDK is not installed) are reported as skipped, unless MYIRTEAM_REQUIRE_SDK=1
 is set, in which case a skipped SDK script fails.
 
+With MYIRTEAM_COVERAGE=1 each script runs under ``coverage run --parallel-mode``
+using the [tool.coverage] settings in pyproject.toml; combine and report with
+``python -m coverage combine`` and ``python -m coverage report`` afterwards.
+
 Manual end-to-end scripts (``e2e_*.py``) need real tools or a live host and are
 intentionally excluded.
 """
@@ -29,7 +33,9 @@ SOURCE_SCRIPTS = (
     "tests/test_evidence_envelope.py",
     "core-mcp/tests/test_core_helpers.py",
     "tests/test_mcp_helpers.py",
+    "tests/test_local_forensic_tools.py",
     "ir-collect-mcp/tests/test_ircollect_helpers.py",
+    "ir-collect-mcp/tests/test_ircollect_tools.py",
     "ir-collect-mcp/tests/test_real_triage_fixture.py",
     "artifact-forensic-mcp/tests/test_artifact_helpers.py",
     "tests/test_portable_config.py",
@@ -46,6 +52,15 @@ ALL_SCRIPTS = SOURCE_SCRIPTS + SDK_SCRIPTS
 SCRIPT_TIMEOUT_SECONDS = 600
 # Set in CI jobs that install the MCP SDK, so an SDK test can never skip silently.
 REQUIRE_SDK_ENV = "MYIRTEAM_REQUIRE_SDK"
+# Set in the CI job that enforces the coverage floor ([tool.coverage.report]).
+COVERAGE_ENV = "MYIRTEAM_COVERAGE"
+
+
+def script_command(script: str) -> list[str]:
+    command = [sys.executable, "-B"]
+    if os.environ.get(COVERAGE_ENV) == "1":
+        command += ["-m", "coverage", "run", "--parallel-mode", f"--rcfile={ROOT / 'pyproject.toml'}"]
+    return [*command, str(ROOT / script)]
 
 
 def discovered_scripts() -> set[str]:
@@ -67,7 +82,7 @@ def test_script(script: str) -> None:
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment["PYTHONUTF8"] = "1"
     result = subprocess.run(
-        [sys.executable, "-B", str(ROOT / script)],
+        script_command(script),
         cwd=ROOT,
         env=environment,
         capture_output=True,

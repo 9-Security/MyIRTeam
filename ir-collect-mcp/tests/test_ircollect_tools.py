@@ -1,0 +1,401 @@
+"""Tool-level tests for the ir-collect MCP server (ir-collect-mcp/server.py).
+
+IR_Collect.exe is never executed: run_ircollect is replaced by a fake engine
+that writes the output JSON IR_Collect would write. The tests check that:
+- every offline tool refuses paths outside the evidence roots and a missing or
+  tampered engine before running it;
+- the engine only ever sees work-dir copies (work_on_copy=True), the source
+  evidence is unchanged, and the work dir is cleaned up;
+- engine failures (no output, bad JSON, copy errors) are reported, not raised;
+- results come back as Evidence Envelopes with the right tool name and target;
+- load_config parses, bounds, and defaults its environment safely.
+
+Source-only: the MCP SDK is replaced by a stub, and the ledger is off.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import types
+from typing import Any
+import zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+MODULE_PATH = ROOT / "server.py"
+
+SUMMARY = {
+    "export_schema": "summary_v3",
+    "tool_name": "IR_Collect",
+    "tool_version": "0.24.2",
+    "host": "WKSTN-07",
+    "fact_count": 2,
+    "fact_source_counts": {"prefetch": 2, "amcache": 0},
+    "guided_hunt": {
+        "rule_matches": [{"id": "R1", "title": "Run key", "severity": "medium", "fact_ids": [1, 2]}]
+    },
+}
+CORRELATION = {
+    "export_schema": "correlation_v1",
+    "host_count": 2,
+    "hosts": [{"host": "A"}, {"host": "B"}],
+    "shared_entities": [{"entity_type": "Hash", "value": "abc", "host_count": 2}],
+    "temporal_correlations": [],
+}
+GRAPH = {
+    "export_schema": "graph_v1",
+    "seed_type": "Hash",
+    "seed_value": "abc",
+    "nodes": [{"type": "Hash", "value": "abc", "depth": 0}],
+    "edges": [],
+}
+
+
+class FakeFastMCP:
+    def __init__(self, _name: str, **kwargs: Any) -> None:
+        self.instructions = kwargs.get("instructions")
+
+    def tool(self, **_kwargs: Any):
+        def decorator(function):
+            return function
+
+        return decorator
+
+    def run(self) -> None:
+        pass
+
+
+def load_module() -> types.ModuleType:
+    os.environ["MYIRTEAM_LEDGER"] = "off"
+    os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
+    fastmcp = types.ModuleType("mcp.server.fastmcp")
+    fastmcp.FastMCP = FakeFastMCP  # type: ignore[attr-defined]
+    fastmcp.Context = type("Context", (), {})  # type: ignore[attr-defined]
+    sys.modules.setdefault("mcp", types.ModuleType("mcp"))
+    sys.modules.setdefault("mcp.server", types.ModuleType("mcp.server"))
+    sys.modules.setdefault("mcp.server.fastmcp", fastmcp)
+    spec = importlib.util.spec_from_file_location("ir_collect_tools_test", MODULE_PATH)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclass resolves __module__ via sys.modules
+    spec.loader.exec_module(module)
+    return module
+
+
+class FakeEngine:
+    """Writes the JSON IR_Collect would write for -analyze / -correlate / -graph."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+        self.mode = "ok"  # ok | no_output | bad_json
+
+    def __call__(self, cfg: Any, args: list[str], cwd: Path | None = None, timeout: int | None = None):
+        self.calls.append(list(args))
+        if args[0] == "-analyze":
+            out, payload = Path(args[2]), SUMMARY
+        elif args[0] == "-correlate":
+            out, payload = Path(args[1]), CORRELATION
+        elif args[0] == "-graph":
+            out, payload = Path(args[4]), GRAPH
+        else:
+            raise AssertionError(f"unexpected engine args {args}")
+        if self.mode == "ok":
+            out.write_text(json.dumps(payload), encoding="utf-8")
+        elif self.mode == "bad_json":
+            out.write_text("{not json", encoding="utf-8")
+        return (3 if self.mode == "no_output" else 0, "stdout text", "stderr text")
+
+
+def snapshot_tree(root: Path) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def assert_envelope(envelope: Any, tool: str, target_type: str, status: str) -> dict:
+    assert isinstance(envelope, dict) and envelope.get("schema_version") == "1.0", envelope
+    assert envelope["tool"] == f"ir-collect/{tool}", envelope["tool"]
+    assert envelope["target"]["type"] == target_type, envelope["target"]
+    assert envelope["status"] == status, (envelope["status"], envelope["data"])
+    return envelope
+
+
+def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
+    evidence = temp / "evidence"
+    host_a = evidence / "WKSTN-07"
+    host_b = evidence / "FILE-SRV01"
+    for host in (host_a, host_b):
+        (host / "csv").mkdir(parents=True)
+        (host / "csv" / "prefetch.csv").write_text("name\nx.exe\n", encoding="utf-8")
+    triage_zip = evidence / "triage.zip"
+    with zipfile.ZipFile(triage_zip, "w") as archive:
+        archive.writestr("WKSTN-07/csv/prefetch.csv", "name\nx.exe\n")
+    outside = temp / "outside"
+    outside.mkdir()
+    exe = temp / "IR_Collect.exe"
+    exe.write_bytes(b"engine")
+    work_dir = temp / "work"
+    cfg = m.Config(
+        exe_path=exe.resolve(),
+        evidence_roots=(evidence.resolve(),),
+        work_dir=work_dir,
+        expected_sha256=hashlib.sha256(b"engine").hexdigest(),
+    )
+    before = snapshot_tree(evidence)
+
+    engine = FakeEngine()
+    original_config, original_run = m.CONFIG, m.run_ircollect
+    m.CONFIG, m.run_ircollect = cfg, engine
+    try:
+        # --- analyze_artifact_folder on a copy
+        result = assert_envelope(
+            m.analyze_artifact_folder(str(host_a)), "analyze_artifact_folder", "artifact_folder", "SUCCESS"
+        )
+        data = result["data"]
+        assert data["fact_count"] == 2 and data["fact_source_counts"] == {"prefetch": 2}
+        assert data["guided_hunt"]["rule_matches"][0]["fact_id_count"] == 2
+        assert data["provenance"]["analyzed_copy"] is True
+        assert data["provenance"]["analyzer_sha256"] == hashlib.sha256(b"engine").hexdigest()
+        assert data["copy_summary"]["copied_file_count"] == 1, data["copy_summary"]
+        analyzed = Path(engine.calls[-1][1])
+        assert analyzed != host_a.resolve() and work_dir.resolve() in analyzed.resolve().parents
+
+        # work_on_copy=False analyzes the source in place and says so
+        direct = m.analyze_artifact_folder(str(host_a), work_on_copy=False)
+        assert Path(engine.calls[-1][1]) == host_a.resolve()
+        assert "warning" in direct["data"]["provenance"]
+
+        # --- analyze_triage_zip: extraction + before/after hash
+        zipped = assert_envelope(m.analyze_triage_zip(str(triage_zip)), "analyze_triage_zip", "triage_zip", "SUCCESS")
+        provenance = zipped["data"]["provenance"]
+        assert provenance["source_zip_sha256_before"] == provenance["source_zip_sha256_after"]
+        assert provenance["source_zip_sha256_before"] == hashlib.sha256(triage_zip.read_bytes()).hexdigest()
+        assert zipped["data"]["archive_extraction"]["extracted_bytes"] == len("name\nx.exe\n")
+        assert "changed during offline analysis" not in json.dumps(zipped["data"].get("load_warnings", []))
+
+        # --- correlate_hosts / expand_investigation_graph
+        correlated = assert_envelope(
+            m.correlate_hosts([str(host_a), str(host_b)]), "correlate_hosts", "multi_host_artifacts", "SUCCESS"
+        )
+        assert correlated["data"]["shared_entity_count"] == 1
+        args = engine.calls[-1]
+        assert args[0] == "-correlate" and len(args) == 4
+        assert all(work_dir.resolve() in Path(item).resolve().parents for item in args[2:]), args
+        assert correlated["target"]["identifier"] == "2 artifact folder(s)"
+
+        graph = assert_envelope(
+            m.expand_investigation_graph(" Hash ", " abc ", 2, [str(host_a)]),
+            "expand_investigation_graph",
+            "multi_host_artifacts",
+            "SUCCESS",
+        )
+        assert engine.calls[-1][:4] == ["-graph", "Hash", "abc", "2"]
+        assert graph["data"]["seed_value"] == "abc"
+
+        # --- refusals that must not run the engine
+        runs = len(engine.calls)
+        refused = [
+            m.analyze_artifact_folder(str(outside)),
+            m.analyze_artifact_folder(str(evidence / "missing")),
+            m.analyze_triage_zip(str(host_a / "csv" / "prefetch.csv")),  # not a .zip
+            m.correlate_hosts([str(host_a)]),
+            m.correlate_hosts([str(host_a), str(outside)]),
+            m.expand_investigation_graph("", "abc", 2, [str(host_a)]),
+            m.expand_investigation_graph("Hash", "abc", 0, [str(host_a)]),
+            m.expand_investigation_graph("Hash", "abc", m.MAX_GRAPH_DEPTH + 1, [str(host_a)]),
+            m.expand_investigation_graph("Hash", "abc", "deep", [str(host_a)]),
+            m.expand_investigation_graph("Hash", "abc", 2, []),
+        ]
+        for envelope in refused:
+            assert envelope["status"] == "FAILED", envelope["data"]
+            assert "error" in envelope["data"]
+        bad_zip = evidence / "broken.zip"
+        bad_zip.write_bytes(b"not a zip")
+        assert "could not extract ZIP" in m.analyze_triage_zip(str(bad_zip))["data"]["error"]
+        bad_zip.unlink()
+        assert len(engine.calls) == runs, "refused requests must not run IR_Collect"
+
+        # --- engine produced no output / invalid JSON
+        for mode, expected in (("no_output", "produced no"), ("bad_json", "could not read/parse")):
+            engine.mode = mode
+            for envelope in (
+                m.analyze_artifact_folder(str(host_a)),
+                m.analyze_triage_zip(str(triage_zip)),
+                m.correlate_hosts([str(host_a), str(host_b)]),
+            ):
+                assert envelope["status"] == "FAILED" and expected in envelope["data"]["error"], envelope["data"]
+            no_output = m.analyze_artifact_folder(str(host_a))
+            if mode == "no_output":
+                assert no_output["data"]["exit_code"] == 3 and no_output["data"]["stderr"] == "stderr text"
+        engine.mode = "ok"
+
+        # --- a copy failure is reported, not raised (single and multi folder)
+        original_copy = m._safe_copy_evidence_tree
+        original_workspace_copy = sys.modules["ir_collect.workspace"]._safe_copy_evidence_tree
+
+        def failing_copy(source: Path, destination: Path) -> dict[str, int]:
+            raise PermissionError(f"locked: {source}")
+
+        m._safe_copy_evidence_tree = failing_copy
+        sys.modules["ir_collect.workspace"]._safe_copy_evidence_tree = failing_copy
+        try:
+            runs = len(engine.calls)
+            single = m.analyze_artifact_folder(str(host_a))
+            assert "could not safely copy" in single["data"]["error"], single["data"]
+            multi = m.correlate_hosts([str(host_a), str(host_b)])
+            assert multi["status"] == "FAILED" and "could not safely copy" in multi["data"]["error"], multi["data"]
+            graph_copy = m.expand_investigation_graph("Hash", "abc", 1, [str(host_a)])
+            assert "could not safely copy" in graph_copy["data"]["error"]
+            assert len(engine.calls) == runs
+        finally:
+            m._safe_copy_evidence_tree = original_copy
+            sys.modules["ir_collect.workspace"]._safe_copy_evidence_tree = original_workspace_copy
+
+        # --- missing or tampered engine: refuse before running
+        runs = len(engine.calls)
+        for broken in (
+            m.Config(exe_path=temp / "absent.exe", evidence_roots=cfg.evidence_roots, work_dir=work_dir),
+            m.Config(
+                exe_path=exe.resolve(), evidence_roots=cfg.evidence_roots, work_dir=work_dir, expected_sha256="0" * 64
+            ),
+        ):
+            m.CONFIG = broken
+            for envelope in (
+                m.analyze_artifact_folder(str(host_a)),
+                m.analyze_triage_zip(str(triage_zip)),
+                m.correlate_hosts([str(host_a), str(host_b)]),
+                m.expand_investigation_graph("Hash", "abc", 1, [str(host_a)]),
+            ):
+                assert envelope["status"] == "FAILED", envelope["data"]
+        assert len(engine.calls) == runs, "an unverified engine must never run"
+        m.CONFIG = cfg
+
+        # --- get_ircollect_info and ingest_analysis_report through the tool layer
+        info = assert_envelope(m.get_ircollect_info(), "get_ircollect_info", "project_contract", "SUCCESS")
+        assert info["data"]["integrity"]["match"] is True
+        report = evidence / "summary.json"
+        report.write_text(json.dumps(SUMMARY), encoding="utf-8")
+        ingested = assert_envelope(
+            m.ingest_analysis_report(str(report)), "ingest_analysis_report", "analysis_report", "SUCCESS"
+        )
+        assert ingested["data"]["provenance"]["ingested"] is True
+        report.unlink()
+    finally:
+        m.CONFIG, m.run_ircollect = original_config, original_run
+
+    assert snapshot_tree(evidence) == before, "source evidence must be unchanged"
+    leftovers = list(work_dir.iterdir()) if work_dir.exists() else []
+    assert leftovers == [], f"work dirs must be cleaned up: {leftovers}"
+
+
+class FakeCompleted:
+    def __init__(self, returncode: int, stdout: bytes, stderr: bytes) -> None:
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def check_run_ircollect(m: types.ModuleType, temp: Path) -> None:
+    cfg = m.Config(exe_path=temp / "IR_Collect.exe", analyze_timeout=11)
+    seen: list[dict[str, Any]] = []
+    outcome: dict[str, Any] = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.append({"cmd": cmd, **kwargs})
+        if "raise" in outcome:
+            raise outcome["raise"]
+        return FakeCompleted(0, "結果".encode("utf-16"), b"warn")
+
+    original = m.subprocess.run
+    m.subprocess.run = fake_run
+    try:
+        assert m.run_ircollect(cfg, ["-analyze", "a", "b"]) == (0, "結果", "warn")
+        assert seen[-1]["cmd"] == [str(cfg.exe_path), "-analyze", "a", "b"]
+        assert seen[-1]["timeout"] == 11 and seen[-1]["cwd"] is None and seen[-1]["check"] is False
+        m.run_ircollect(cfg, ["-c", "X"], cwd=temp, timeout=5)
+        assert seen[-1]["timeout"] == 5 and seen[-1]["cwd"] == str(temp)
+        outcome["raise"] = subprocess.TimeoutExpired("x", 11)
+        assert m.run_ircollect(cfg, []) == (-1, "", "IR_Collect timed out after 11s.")
+        outcome["raise"] = OSError("denied")
+        rc, _out, err = m.run_ircollect(cfg, [])
+        assert rc == -1 and err.startswith("failed to launch IR_Collect")
+    finally:
+        m.subprocess.run = original
+
+
+def check_load_config(m: types.ModuleType, temp: Path) -> None:
+    keys = [
+        "IRCOLLECT_EXE", "IRCOLLECT_EVIDENCE_ROOTS", "IRCOLLECT_WORK_DIR", "IRCOLLECT_ANALYZE_TIMEOUT",
+        "IRCOLLECT_COLLECT_DIR", "IRCOLLECT_COLLECT_TIMEOUT", "IRCOLLECT_MAX_ZIP_BYTES",
+        "IRCOLLECT_MAX_ZIP_MEMBER_BYTES", "IRCOLLECT_MAX_ZIP_TOTAL_BYTES", "IRCOLLECT_EXPECTED_SHA256",
+        "IRCOLLECT_ALLOW_COLLECTION", "IRCOLLECT_REQUIRE_ELICITATION",
+    ]
+    saved = {key: os.environ.get(key) for key in keys}
+    try:
+        for key in keys:
+            os.environ.pop(key, None)
+        default = m.load_config()
+        assert default.exe_path == m.DEFAULT_IRCOLLECT_EXE.resolve()
+        assert default.expected_sha256 == m.BUNDLED_IRCOLLECT_SHA256, "the default exe is pinned"
+        assert default.evidence_roots == () and default.allow_collection is False
+        assert default.require_elicitation is True, "operator approval is required by default"
+        assert default.analyze_timeout == m.DEFAULT_ANALYZE_TIMEOUT
+
+        roots = [temp / "r1", temp / "r2"]
+        os.environ.update(
+            {
+                "IRCOLLECT_EXE": str(temp / "custom.exe"),
+                "IRCOLLECT_EVIDENCE_ROOTS": os.pathsep.join([str(roots[0]), " ", str(roots[1])]),
+                "IRCOLLECT_WORK_DIR": str(temp / "w"),
+                "IRCOLLECT_ANALYZE_TIMEOUT": "not-a-number",
+                "IRCOLLECT_COLLECT_TIMEOUT": "42",
+                "IRCOLLECT_MAX_ZIP_BYTES": "1",
+                "IRCOLLECT_MAX_ZIP_MEMBER_BYTES": str(10**15),
+                "IRCOLLECT_MAX_ZIP_TOTAL_BYTES": "junk",
+                "IRCOLLECT_EXPECTED_SHA256": " ABCDEF ",
+                "IRCOLLECT_ALLOW_COLLECTION": "1",
+                "IRCOLLECT_REQUIRE_ELICITATION": "off",
+            }
+        )
+        custom = m.load_config()
+        assert custom.exe_path == (temp / "custom.exe").resolve()
+        assert custom.expected_sha256 == "abcdef", "the operator pin is normalised, not replaced"
+        assert custom.evidence_roots == tuple(root.resolve() for root in roots)
+        assert custom.work_dir == (temp / "w").resolve()
+        assert custom.collect_dir == (temp / "w").resolve() / "collections"
+        assert custom.analyze_timeout == m.DEFAULT_ANALYZE_TIMEOUT and custom.collect_timeout == 42
+        assert custom.max_zip_bytes == 1024, "lower bound"
+        assert custom.max_zip_member_bytes == 64 * 1024**3, "upper bound"
+        assert custom.max_zip_total_bytes == m.DEFAULT_MAX_ZIP_TOTAL_BYTES
+        assert custom.allow_collection is True and custom.require_elicitation is False
+
+        os.environ["IRCOLLECT_EXPECTED_SHA256"] = ""
+        assert m.load_config().expected_sha256 is None, "a custom exe has no implicit pin"
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def main() -> None:
+    m = load_module()
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp = Path(temp_dir).resolve()
+        check_offline_tools(m, temp)
+        check_run_ircollect(m, temp)
+        check_load_config(m, temp)
+    print("ir-collect tool tests passed.")
+
+
+if __name__ == "__main__":
+    main()
