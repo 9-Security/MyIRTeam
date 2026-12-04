@@ -77,6 +77,8 @@ usb-collect\
 
 ## 6. 回實驗室分析（不碰受害機）
 
+> 分析主機的安裝、設定與驗證步驟見 [`DEPLOYMENT_CHECKLIST.md`](../DEPLOYMENT_CHECKLIST.md)。
+
 1. 把 ZIP 與 `.zip.sha256` 從 USB **複製**到 allowlisted 實驗室 evidence folder，先以 `artifact-forensic/verify_sha256_manifest` 驗證；一致才採信。此工具只證明 bytes 與 sidecar 相符，sidecar 來源本身仍須由保管鏈支持。
 2. 讓 `ir-collect` MCP server 的 evidence roots 涵蓋放 ZIP 的資料夾:在 `.agents/mcp_config.json`(或你的 client 設定)把 `IRCOLLECT_EVIDENCE_ROOTS` 指到該資料夾。
 3. 用 AI（Claude／Codex／Cursor／AGY 皆可）呼叫 `ir-collect` 工具:

@@ -94,6 +94,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 ```
 
 - 現場速查:[`usb-collect/FIELD_SOP.md`](usb-collect/FIELD_SOP.md)
+- 實驗室分析主機部署:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
 - 完整使用手冊:[`usb-collect/MANUAL.md`](usb-collect/MANUAL.md)
 - 分析引擎(MCP)設計與工具清單:[`ir-collect-mcp/DESIGN.md`](ir-collect-mcp/DESIGN.md)、[`ir-collect-mcp/README.md`](ir-collect-mcp/README.md)
 
@@ -156,6 +157,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned IR_C
 - 機器可讀能力與工具清單:[`agent-manifest.json`](agent-manifest.json)
 - 通用 MCP 設定範本:[`mcp-config.example.json`](mcp-config.example.json)
 - 可攜部署與 USB 搬移:[`PORTABLE.md`](PORTABLE.md)
+- 實驗室分析主機部署檢查清單:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
 - Evidence／Workflow schemas:[`schemas/`](schemas/)
 - 機器可讀工作流:[`workflows/`](workflows/)
 - 外部工具放置規範:[`External Tools/README.md`](External%20Tools/README.md)
