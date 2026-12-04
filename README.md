@@ -300,6 +300,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned 9SEC
 - Generic MCP configuration template: [`mcp-config.example.json`](mcp-config.example.json)
 - Portable deployment and USB relocation: [`PORTABLE.md`](PORTABLE.md)
 - Lab analysis host deployment checklist: [`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- Evidence privacy, air-gapped use, and local models: [`PRIVACY.md`](PRIVACY.md)
 - Investigation report template: [`templates/report-template.md`](templates/report-template.md)
 - Synthetic demo case and quickstart: [`examples/demo-case/`](examples/demo-case/README.md)
 - Evidence / workflow schemas: [`schemas/`](schemas/)

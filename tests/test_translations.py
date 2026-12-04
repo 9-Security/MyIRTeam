@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PAIRS = (
     ("AI_AGENT_GUIDE.md", "AI_AGENT_GUIDE.zh-TW.md"),
     ("AGENTS.md", "AGENTS.zh-TW.md"),
+    ("PRIVACY.md", "PRIVACY.zh-TW.md"),
     ("DEPLOYMENT_CHECKLIST.md", "DEPLOYMENT_CHECKLIST.zh-TW.md"),
     ("PORTABLE.md", "PORTABLE.zh-TW.md"),
     ("mcp-server/README.md", "mcp-server/README.zh-TW.md"),
