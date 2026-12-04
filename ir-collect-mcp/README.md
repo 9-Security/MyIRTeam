@@ -106,6 +106,20 @@ validated members to its private work directory and records source ZIP SHA-256 b
 and after. Guided Hunt matches retain engine facts but are explicitly marked
 `UNCONFIRMED` and as requiring correlation; they remain **leads, not verdicts**.
 
+## Code layout
+
+| Location | Contents |
+|---|---|
+| `server.py` | MCP tool layer, `load_config`/`CONFIG`, the built-in SHA-256 pin, every function that runs IR_Collect (`run_ircollect` and its callers), and the live-collection gates and operator approval (`collect_triage_package_*`, elicitation, `is_admin`) |
+| `ir_collect/limits.py` | Schema versions, size/count/time limits |
+| `ir_collect/config.py` | `Config`, default IR_Collect location, path resolution |
+| `ir_collect/common.py` | Time, hashing, decoding, JSON reading, evidence IDs, PE version |
+| `ir_collect/workspace.py` | Evidence-root checks and safe copy/ZIP extraction into work folders |
+| `ir_collect/integrity.py` | IR_Collect integrity and tool info |
+| `ir_collect/shaping.py` | Bounded shaping of summary/correlation/graph output and report ingest |
+
+`server.py` re-exports these names. Only `CONFIG` and `run_ircollect` are meant to be replaced at runtime; patch other names in their `ir_collect.*` module. The collection gates intentionally stay in `server.py` next to the gated tool so the safety path reads in one place.
+
 ## Tests
 
 ```powershell

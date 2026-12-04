@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import hashlib
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -29,26 +28,64 @@ if str(BASE_DIR) not in sys.path:
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
 from myirteam_common.annotations import LIVE_READ_ONLY_ANNOTATIONS
 from myirteam_common.ledger import EvidenceLedger, audited
+
+SERVER_DIR = Path(__file__).resolve().parent
+if str(SERVER_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVER_DIR))
+
+# Implementation modules; names are re-exported for callers and tests of this module.
+# Only run_sysinternals_tool (and the other run_* helpers) are meant to be
+# replaced on this module at runtime; other names are bound inside
+# local_forensic.* and must be patched there.
+from local_forensic.limits import (  # noqa: F401
+    ALLOWED_EVENT_CHANNELS,
+    AUTORUNS_VIEWS,
+    AUTORUN_CATEGORIES,
+    MAX_BATCH_FILES,
+    MAX_EVENT_COUNT,
+    MAX_EVENT_IDS,
+    MAX_HANDLE_TARGET_LENGTH,
+    MAX_IDENTIFIER_COUNT,
+    MAX_TASK_COUNT,
+)
+from local_forensic.common import (  # noqa: F401
+    current_host_identifier,
+    decode_output,
+    sha256_file,
+    utc_now,
+)
+from local_forensic.powershell_scripts import (
+    PS_COLLECT_DEFENDER_CONTEXT,
+    PS_COLLECT_EVENT_LOG_INTERNAL,
+    PS_COLLECT_NETWORK_CONTEXT,
+    PS_GET_FILE_METADATA,
+    PS_GET_FORENSIC_CONTEXT_HOST,
+    PS_GET_FORENSIC_CONTEXT_VERSION,
+    PS_LIST_LOADED_DLLS,
+    PS_LIST_LOCAL_USERS_AND_ADMINS,
+    PS_LIST_RUNNING_PROCESSES,
+    PS_LIST_SCHEDULED_TASKS,
+    PS_LIST_SERVICES,
+    PS_LIST_WMI_SUBSCRIPTIONS,
+)
+from local_forensic.validation import (  # noqa: F401
+    normalize_event_ids,
+    normalize_file_path,
+    normalize_identifiers,
+    normalize_iso_time,
+    normalize_simple_names,
+    normalize_tool_version_rows,
+    validate_autorun_category,
+    validate_limit,
+)
 from myirteam_common import autoruns as autoruns_view
 
 LEDGER = EvidenceLedger("local-forensic")
 AUTORUNS_SNAPSHOTS = autoruns_view.AutorunsSnapshotStore()
-AUTORUNS_VIEWS = ("full", "summary")
 
 
 TOOLS_DIR = BASE_DIR / "Sysinternals Suite"
 TOOL_NAMES = ("autorunsc.exe", "sigcheck.exe", "tcpvcon.exe", "handle.exe")
-AUTORUN_CATEGORIES = set("bcdeghiklmnoprstw")
-MAX_BATCH_FILES = 32
-MAX_IDENTIFIER_COUNT = 64
-MAX_EVENT_IDS = 64
-MAX_EVENT_COUNT = 1000
-MAX_TASK_COUNT = 500
-MAX_HANDLE_TARGET_LENGTH = 520
-
-
-def current_host_identifier() -> str:
-    return os.environ.get("COMPUTERNAME", "CURRENT_HOST") or "CURRENT_HOST"
 
 
 def local_response(
@@ -67,42 +104,6 @@ def local_response(
         data=data,
         snapshot_id=snapshot_id,
     )
-
-ALLOWED_EVENT_CHANNELS = {
-    "security": "Security",
-    "system": "System",
-    "powershell": "Microsoft-Windows-PowerShell/Operational",
-    "defender": "Microsoft-Windows-Windows Defender/Operational",
-    "taskscheduler": "Microsoft-Windows-TaskScheduler/Operational",
-    "rdp_connection": "Microsoft-Windows-TerminalServices-RemoteConnectionManager/Operational",
-    "rdp_session": "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
-    "wmi": "Microsoft-Windows-WMI-Activity/Operational",
-}
-
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def decode_output(output: bytes) -> str:
-    """Decode text produced by Windows and Sysinternals tools."""
-    if not output:
-        return ""
-
-    if output.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return output.decode("utf-16", errors="replace").lstrip("\ufeff")
-
-    sample = output[:512]
-    if sample and sample.count(b"\x00") / len(sample) > 0.20:
-        return output.decode("utf-16-le", errors="replace").lstrip("\ufeff")
-
-    for encoding in ("utf-8-sig", "utf-8", "cp950", "cp1252"):
-        try:
-            return output.decode(encoding)
-        except UnicodeError:
-            continue
-
-    return output.decode("utf-8", errors="replace")
 
 
 def safe_tool_path(tool_name: str) -> Path:
@@ -211,91 +212,6 @@ def run_powershell_json(
         return {"error": "PowerShell returned invalid JSON.", "raw_output": raw}
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def normalize_file_path(file_path: str) -> Path:
-    value = file_path.strip().strip('"')
-    if not value:
-        raise ValueError("file_path is required.")
-    expanded = os.path.expandvars(os.path.expanduser(value))
-    return Path(expanded).resolve(strict=False)
-
-
-def validate_autorun_category(category: str) -> str:
-    normalized = category.strip().lower() or "*"
-    if normalized == "*":
-        return normalized
-    if not normalized or any(char not in AUTORUN_CATEGORIES for char in normalized):
-        allowed = "* or any combination of bcdeghiklmnoprstw"
-        raise ValueError(f"Invalid Autoruns category. Expected {allowed}.")
-    return "".join(dict.fromkeys(normalized))
-
-
-def normalize_iso_time(value: str, field_name: str) -> str:
-    normalized = value.strip()
-    if not normalized:
-        return ""
-    candidate = normalized.replace("Z", "+00:00")
-    try:
-        parsed = datetime.fromisoformat(candidate)
-    except ValueError as exc:
-        raise ValueError(f"{field_name} must be ISO-8601.") from exc
-    if parsed.tzinfo is None:
-        raise ValueError(f"{field_name} must include a timezone offset or Z.")
-    return parsed.astimezone(timezone.utc).isoformat()
-
-
-def normalize_event_ids(event_ids: list[int] | None) -> list[int]:
-    if not event_ids:
-        return []
-    cleaned: list[int] = []
-    for value in event_ids:
-        try:
-            event_id = int(value)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("event_ids must contain integers.") from exc
-        if event_id < 0 or event_id > 65535:
-            raise ValueError("event_ids must be between 0 and 65535.")
-        if event_id not in cleaned:
-            cleaned.append(event_id)
-    if len(cleaned) > MAX_EVENT_IDS:
-        raise ValueError(f"At most {MAX_EVENT_IDS} event IDs are allowed.")
-    return cleaned
-
-
-def validate_limit(value: int, maximum: int, field_name: str) -> int:
-    try:
-        normalized = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{field_name} must be an integer.") from exc
-    if normalized < 1 or normalized > maximum:
-        raise ValueError(f"{field_name} must be between 1 and {maximum}.")
-    return normalized
-
-
-def normalize_simple_names(values: list[str] | None, maximum: int = MAX_IDENTIFIER_COUNT) -> list[str]:
-    if not values:
-        return []
-    cleaned: list[str] = []
-    for value in values:
-        item = str(value).strip().strip('"')
-        if not item:
-            continue
-        if len(item) > 260 or any(char in item for char in "\r\n\x00"):
-            raise ValueError("Names must be single-line values no longer than 260 characters.")
-        if item not in cleaned:
-            cleaned.append(item)
-    if len(cleaned) > maximum:
-        raise ValueError(f"At most {maximum} names are allowed.")
-    return cleaned
-
-
 def collect_event_log_internal(
     channel: str,
     event_ids: list[int] | None,
@@ -320,64 +236,7 @@ def collect_event_log_internal(
     if start and end and datetime.fromisoformat(start) >= datetime.fromisoformat(end):
         return {"error": "start_time_utc must be earlier than end_time_utc."}
 
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$channel = $env:FORENSIC_EVENT_CHANNEL
-$ids = @(ConvertFrom-Json $env:FORENSIC_EVENT_IDS_JSON)
-$startRaw = $env:FORENSIC_START_TIME_UTC
-$endRaw = $env:FORENSIC_END_TIME_UTC
-$maxEvents = [int]$env:FORENSIC_MAX_EVENTS
-
-try {
-    $filter = @{ LogName = $channel }
-    if ($ids.Count -gt 0) { $filter.Id = @($ids | ForEach-Object { [int]$_ }) }
-    if ($startRaw) { $filter.StartTime = [DateTimeOffset]::Parse($startRaw).UtcDateTime }
-    else { $filter.StartTime = (Get-Date).ToUniversalTime().AddHours(-24) }
-    if ($endRaw) { $filter.EndTime = [DateTimeOffset]::Parse($endRaw).UtcDateTime }
-
-    $events = @(Get-WinEvent -FilterHashtable $filter -MaxEvents $maxEvents -ErrorAction Stop)
-    $rows = foreach ($event in ($events | Sort-Object TimeCreated)) {
-        $message = $null
-        try { $message = $event.FormatDescription() } catch { $message = $event.Message }
-        if ($message -and $message.Length -gt 12000) { $message = $message.Substring(0, 12000) + "...[TRUNCATED]" }
-        $properties = @($event.Properties | ForEach-Object { $_.Value })
-        [PSCustomObject]@{
-            record_id = $event.RecordId
-            time_created_utc = if ($event.TimeCreated) { $event.TimeCreated.ToUniversalTime().ToString('o') } else { $null }
-            event_id = $event.Id
-            level = $event.LevelDisplayName
-            provider = $event.ProviderName
-            machine_name = $event.MachineName
-            message = $message
-            properties = $properties
-        }
-    }
-    [PSCustomObject]@{
-        status = "SUCCESS"
-        channel = $channel
-        count = $rows.Count
-        events = @($rows)
-    } | ConvertTo-Json -Compress -Depth 7
-} catch {
-    $message = $_.Exception.Message
-    if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*' -or $message -match 'No events were found') {
-        [PSCustomObject]@{
-            status = "SUCCESS"
-            channel = $channel
-            count = 0
-            events = @()
-            note = "No matching events were observed in the requested scope."
-        } | ConvertTo-Json -Compress -Depth 4
-    } else {
-        [PSCustomObject]@{
-            status = "FAILED"
-            channel = $channel
-            error = $message
-            events = @()
-        } | ConvertTo-Json -Compress -Depth 4
-    }
-}
-'''
+    script = PS_COLLECT_EVENT_LOG_INTERNAL
     result = run_powershell_json(
         script,
         {
@@ -403,86 +262,16 @@ try {
     }
 
 
-def normalize_identifiers(values: list[str] | None) -> list[str]:
-    if not values:
-        return []
-    cleaned: list[str] = []
-    for value in values:
-        item = str(value).strip().strip('"')
-        if item and item not in cleaned:
-            cleaned.append(item)
-    if len(cleaned) > MAX_IDENTIFIER_COUNT:
-        raise ValueError(f"At most {MAX_IDENTIFIER_COUNT} process identifiers are allowed.")
-    return cleaned
-
-
-def normalize_tool_version_rows(value: Any) -> list[dict[str, Any]]:
-    """Normalize PowerShell 5.1/7 JSON cardinality without trusting row shape."""
-    if isinstance(value, dict) and isinstance(value.get("tools"), list):
-        candidates = value["tools"]
-    elif isinstance(value, dict) and "path" in value:
-        candidates = [value]
-    elif isinstance(value, list):
-        candidates = value
-    else:
-        return []
-
-    rows: list[dict[str, Any]] = []
-    for candidate in candidates:
-        nested = candidate if isinstance(candidate, list) else [candidate]
-        for row in nested:
-            if not isinstance(row, dict):
-                continue
-            path = row.get("path")
-            if isinstance(path, str) and path:
-                rows.append(row)
-    return rows
-
-
 @mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
 @audited(LEDGER)
 def get_forensic_context(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Return host, privilege, timezone, and bundled-tool inventory metadata.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
-    host_script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$principal = New-Object Security.Principal.WindowsPrincipal($identity)
-$isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
-$tz = Get-TimeZone -ErrorAction SilentlyContinue
-[PSCustomObject]@{
-    collected_at_utc = (Get-Date).ToUniversalTime().ToString('o')
-    hostname = $env:COMPUTERNAME
-    user_name = [Environment]::UserName
-    user_domain = $env:USERDOMAIN
-    is_administrator = $isAdmin
-    os_caption = $os.Caption
-    os_version = $os.Version
-    os_build = $os.BuildNumber
-    architecture = $env:PROCESSOR_ARCHITECTURE
-    timezone_id = $tz.Id
-} | ConvertTo-Json -Compress
-'''
+    host_script = PS_GET_FORENSIC_CONTEXT_HOST
     host = run_powershell_json(host_script)
 
     tool_paths = [str((TOOLS_DIR / name).resolve()) for name in TOOL_NAMES]
-    version_script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$paths = @(ConvertFrom-Json $env:FORENSIC_TOOL_PATHS_JSON | ForEach-Object { [string]$_ })
-$rows = @()
-foreach ($path in $paths) {
-    if (Test-Path -LiteralPath $path -PathType Leaf) {
-        $item = Get-Item -LiteralPath $path
-        $rows += [PSCustomObject]@{
-            path = $path
-            file_version = $item.VersionInfo.FileVersion
-            product_version = $item.VersionInfo.ProductVersion
-        }
-    }
-}
-[PSCustomObject]@{ tools = @($rows) } | ConvertTo-Json -Compress -Depth 4
-'''
+    version_script = PS_GET_FORENSIC_CONTEXT_VERSION
     versions = run_powershell_json(
         version_script,
         {"FORENSIC_TOOL_PATHS_JSON": json.dumps(tool_paths)},
@@ -733,28 +522,7 @@ def list_running_processes(
     except ValueError as exc:
         return local_response(response_format, "list_running_processes", {"error": str(exc)})
 
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$filters = @(ConvertFrom-Json $env:FORENSIC_PROCESS_FILTERS_JSON)
-$rows = @(Get-CimInstance Win32_Process | Select-Object `
-    ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, CreationDate, SessionId)
-
-if ($filters.Count -gt 0) {
-    $rows = @($rows | Where-Object {
-        $row = $_
-        foreach ($filter in $filters) {
-            if (($filter -match '^\d+$' -and $row.ProcessId -eq [int]$filter) -or
-                ($row.Name -and $row.Name -ieq $filter) -or
-                ($row.ExecutablePath -and $row.ExecutablePath -ieq $filter)) {
-                return $true
-            }
-        }
-        return $false
-    })
-}
-
-@($rows) | ConvertTo-Json -Compress -Depth 4
-'''
+    script = PS_LIST_RUNNING_PROCESSES
     rows = run_powershell_json(
         script,
         {"FORENSIC_PROCESS_FILTERS_JSON": json.dumps(identifiers)},
@@ -826,50 +594,7 @@ def list_loaded_dlls(
             identifier,
         )
 
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$identifier = $env:FORENSIC_PROCESS_IDENTIFIER
-try {
-    if ($identifier -match '^\d+$') {
-        $processes = @(Get-Process -Id ([int]$identifier) -ErrorAction Stop)
-    } else {
-        $name = [System.IO.Path]::GetFileNameWithoutExtension($identifier)
-        $processes = @(Get-Process -Name $name -ErrorAction Stop)
-    }
-
-    $results = foreach ($process in $processes) {
-        $modules = @()
-        $moduleError = $null
-        try {
-            $modules = @($process.Modules | ForEach-Object {
-                [PSCustomObject]@{
-                    module_name = $_.ModuleName
-                    file_name = $_.FileName
-                    file_version = $_.FileVersionInfo.FileVersion
-                    company_name = $_.FileVersionInfo.CompanyName
-                    product_name = $_.FileVersionInfo.ProductName
-                }
-            })
-        } catch {
-            $moduleError = $_.Exception.Message
-        }
-
-        [PSCustomObject]@{
-            process_name = $process.ProcessName
-            process_id = $process.Id
-            path = $process.Path
-            module_error = $moduleError
-            modules = $modules
-        }
-    }
-    @($results) | ConvertTo-Json -Compress -Depth 6
-} catch {
-    [PSCustomObject]@{
-        error = $_.Exception.Message
-        process_identifier = $identifier
-    } | ConvertTo-Json -Compress
-}
-'''
+    script = PS_LIST_LOADED_DLLS
 
     result = run_powershell_json(
         script,
@@ -1048,21 +773,7 @@ def list_services(
     except ValueError as exc:
         return local_response(response_format, "list_services", {"error": str(exc)})
 
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$filters = @(ConvertFrom-Json $env:FORENSIC_SERVICE_FILTERS_JSON)
-$rows = @(Get-CimInstance Win32_Service | Select-Object Name, DisplayName, State, StartMode, StartName, PathName, ProcessId, ServiceType)
-if ($filters.Count -gt 0) {
-    $rows = @($rows | Where-Object {
-        $row = $_
-        foreach ($filter in $filters) {
-            if ($row.Name -ieq $filter -or $row.DisplayName -ieq $filter) { return $true }
-        }
-        return $false
-    })
-}
-@($rows | Select-Object -First 500) | ConvertTo-Json -Compress -Depth 4
-'''
+    script = PS_LIST_SERVICES
     rows = run_powershell_json(
         script,
         {"FORENSIC_SERVICE_FILTERS_JSON": json.dumps(names)},
@@ -1097,49 +808,7 @@ def list_scheduled_tasks(
     except ValueError as exc:
         return local_response(response_format, "list_scheduled_tasks", {"error": str(exc)})
 
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$filters = @(ConvertFrom-Json $env:FORENSIC_TASK_FILTERS_JSON)
-$maxTasks = [int]$env:FORENSIC_MAX_TASKS
-try {
-    $tasks = @(Get-ScheduledTask -ErrorAction Stop)
-    if ($filters.Count -gt 0) {
-        $tasks = @($tasks | Where-Object {
-            $task = $_
-            foreach ($filter in $filters) {
-                if ($task.TaskName -ieq $filter -or (($task.TaskPath + $task.TaskName) -ieq $filter)) { return $true }
-            }
-            return $false
-        })
-    }
-    $rows = foreach ($task in ($tasks | Select-Object -First $maxTasks)) {
-        $info = $null
-        try { $info = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction Stop } catch {}
-        [PSCustomObject]@{
-            task_name = $task.TaskName
-            task_path = $task.TaskPath
-            state = [string]$task.State
-            author = $task.Author
-            description = $task.Description
-            principal_user_id = $task.Principal.UserId
-            principal_logon_type = [string]$task.Principal.LogonType
-            run_level = [string]$task.Principal.RunLevel
-            actions = @($task.Actions | ForEach-Object {
-                [PSCustomObject]@{ execute = $_.Execute; arguments = $_.Arguments; working_directory = $_.WorkingDirectory }
-            })
-            triggers = @($task.Triggers | ForEach-Object {
-                [PSCustomObject]@{ trigger_type = $_.CimClass.CimClassName; enabled = $_.Enabled; start_boundary = $_.StartBoundary; end_boundary = $_.EndBoundary }
-            })
-            last_run_time_utc = if ($info -and $info.LastRunTime) { $info.LastRunTime.ToUniversalTime().ToString('o') } else { $null }
-            next_run_time_utc = if ($info -and $info.NextRunTime) { $info.NextRunTime.ToUniversalTime().ToString('o') } else { $null }
-            last_task_result = if ($info) { $info.LastTaskResult } else { $null }
-        }
-    }
-    @($rows) | ConvertTo-Json -Compress -Depth 8
-} catch {
-    [PSCustomObject]@{ error = $_.Exception.Message } | ConvertTo-Json -Compress
-}
-'''
+    script = PS_LIST_SCHEDULED_TASKS
     rows = run_powershell_json(
         script,
         {
@@ -1168,23 +837,7 @@ try {
 def list_wmi_subscriptions(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Return permanent WMI event filters, consumers, and bindings.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-try {
-    $filters = @(Get-CimInstance -Namespace root/subscription -ClassName __EventFilter -ErrorAction Stop | Select-Object Name, Query, QueryLanguage, EventNamespace)
-    $commandConsumers = @(Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -ErrorAction SilentlyContinue | Select-Object Name, CommandLineTemplate, ExecutablePath, WorkingDirectory)
-    $scriptConsumers = @(Get-CimInstance -Namespace root/subscription -ClassName ActiveScriptEventConsumer -ErrorAction SilentlyContinue | Select-Object Name, ScriptingEngine, ScriptFileName, ScriptText)
-    $bindings = @(Get-CimInstance -Namespace root/subscription -ClassName __FilterToConsumerBinding -ErrorAction SilentlyContinue | Select-Object Filter, Consumer)
-    [PSCustomObject]@{
-        filters = $filters
-        command_line_consumers = $commandConsumers
-        active_script_consumers = $scriptConsumers
-        bindings = $bindings
-    } | ConvertTo-Json -Compress -Depth 7
-} catch {
-    [PSCustomObject]@{ error = $_.Exception.Message } | ConvertTo-Json -Compress
-}
-'''
+    script = PS_LIST_WMI_SUBSCRIPTIONS
     result = run_powershell_json(script)
     response = {
         "schema_version": "1.0",
@@ -1208,49 +861,7 @@ def collect_defender_context(
     except ValueError as exc:
         return local_response(response_format, "collect_defender_context", {"error": str(exc)})
 
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$maxDetections = [int]$env:FORENSIC_MAX_DETECTIONS
-$status = $null; $preference = $null; $detections = @(); $errors = @()
-try { $status = Get-MpComputerStatus -ErrorAction Stop } catch { $errors += "Get-MpComputerStatus: $($_.Exception.Message)" }
-try { $preference = Get-MpPreference -ErrorAction Stop } catch { $errors += "Get-MpPreference: $($_.Exception.Message)" }
-try { $detections = @(Get-MpThreatDetection -ErrorAction Stop | Sort-Object InitialDetectionTime -Descending | Select-Object -First $maxDetections) } catch { $errors += "Get-MpThreatDetection: $($_.Exception.Message)" }
-[PSCustomObject]@{
-    status = if ($status) { [PSCustomObject]@{
-        am_service_enabled = $status.AMServiceEnabled
-        antivirus_enabled = $status.AntivirusEnabled
-        antispyware_enabled = $status.AntispywareEnabled
-        behavior_monitor_enabled = $status.BehaviorMonitorEnabled
-        real_time_protection_enabled = $status.RealTimeProtectionEnabled
-        ioav_protection_enabled = $status.IoavProtectionEnabled
-        nise_enabled = $status.NISEnabled
-        tamper_protection_source = $status.TamperProtectionSource
-        antivirus_signature_version = $status.AntivirusSignatureVersion
-        antivirus_signature_last_updated_utc = if ($status.AntivirusSignatureLastUpdated) { $status.AntivirusSignatureLastUpdated.ToUniversalTime().ToString('o') } else { $null }
-        full_scan_age = $status.FullScanAge
-        quick_scan_age = $status.QuickScanAge
-    }} else { $null }
-    exclusions = if ($preference) { [PSCustomObject]@{
-        paths = @($preference.ExclusionPath)
-        processes = @($preference.ExclusionProcess)
-        extensions = @($preference.ExclusionExtension)
-        ip_addresses = @($preference.ExclusionIpAddress)
-    }} else { $null }
-    detections = @($detections | ForEach-Object {
-        [PSCustomObject]@{
-            threat_id = $_.ThreatID
-            threat_name = $_.ThreatName
-            action_success = $_.ActionSuccess
-            initial_detection_time_utc = if ($_.InitialDetectionTime) { $_.InitialDetectionTime.ToUniversalTime().ToString('o') } else { $null }
-            resources = @($_.Resources)
-            process_name = $_.ProcessName
-            domain_user = $_.DomainUser
-            threat_status_id = $_.ThreatStatusID
-        }
-    })
-    errors = $errors
-} | ConvertTo-Json -Compress -Depth 8
-'''
+    script = PS_COLLECT_DEFENDER_CONTEXT
     result = run_powershell_json(
         script,
         {"FORENSIC_MAX_DETECTIONS": str(limit)},
@@ -1270,16 +881,7 @@ try { $detections = @(Get-MpThreatDetection -ErrorAction Stop | Sort-Object Init
 def list_local_users_and_admins(response_format: str = EVIDENCE_RESPONSE_FORMAT) -> Any:
     """Return local users and local Administrators group membership when available.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$errors = @(); $users = @(); $admins = @()
-try { $users = @(Get-LocalUser -ErrorAction Stop | Select-Object Name, Enabled, LastLogon, PasswordRequired, PasswordExpires, UserMayChangePassword, SID, Description) } catch { $errors += "Get-LocalUser: $($_.Exception.Message)" }
-try {
-    $adminGroup = Get-LocalGroup -SID 'S-1-5-32-544' -ErrorAction Stop
-    $admins = @(Get-LocalGroupMember -Group $adminGroup.Name -ErrorAction Stop | Select-Object Name, ObjectClass, PrincipalSource, SID)
-} catch { $errors += "Get-LocalGroupMember: $($_.Exception.Message)" }
-[PSCustomObject]@{ users = $users; administrators = $admins; errors = $errors } | ConvertTo-Json -Compress -Depth 6
-'''
+    script = PS_LIST_LOCAL_USERS_AND_ADMINS
     response = {
         "schema_version": "1.0",
         "collected_at_utc": utc_now(),
@@ -1301,19 +903,7 @@ def collect_network_context(
     except ValueError as exc:
         return local_response(response_format, "collect_network_context", {"error": str(exc)})
 
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$maxEntries = [int]$env:FORENSIC_MAX_ENTRIES
-$errors = @(); $dns = @(); $routes = @(); $neighbors = @(); $proxy = $null
-try { $dns = @(Get-DnsClientCache -ErrorAction Stop | Select-Object -First $maxEntries Entry, Name, Data, Type, Status, TimeToLive) } catch { $errors += "Get-DnsClientCache: $($_.Exception.Message)" }
-try { $routes = @(Get-NetRoute -ErrorAction Stop | Sort-Object RouteMetric | Select-Object -First $maxEntries DestinationPrefix, NextHop, InterfaceAlias, RouteMetric, State, Protocol) } catch { $errors += "Get-NetRoute: $($_.Exception.Message)" }
-try { $neighbors = @(Get-NetNeighbor -ErrorAction Stop | Select-Object -First $maxEntries IPAddress, LinkLayerAddress, State, InterfaceAlias) } catch { $errors += "Get-NetNeighbor: $($_.Exception.Message)" }
-try {
-    $proxyKey = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop
-    $proxy = [PSCustomObject]@{ proxy_enable = $proxyKey.ProxyEnable; proxy_server = $proxyKey.ProxyServer; auto_config_url = $proxyKey.AutoConfigURL }
-} catch { $errors += "ProxyContext: $($_.Exception.Message)" }
-[PSCustomObject]@{ dns_cache = $dns; routes = $routes; neighbors = $neighbors; proxy = $proxy; errors = $errors } | ConvertTo-Json -Compress -Depth 7
-'''
+    script = PS_COLLECT_NETWORK_CONTEXT
     response = {
         "schema_version": "1.0",
         "collected_at_utc": utc_now(),
@@ -1347,50 +937,7 @@ def get_file_metadata(
             file_path,
         )
 
-    script = r'''
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$path = $env:FORENSIC_FILE_PATH
-$includeHashes = $env:FORENSIC_INCLUDE_HASHES -eq '1'
-try {
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        [PSCustomObject]@{ exists = $false; path = $path } | ConvertTo-Json -Compress
-        exit 0
-    }
-    $item = Get-Item -LiteralPath $path -Force
-    $streams = @()
-    try { $streams = @(Get-Item -LiteralPath $path -Stream * -ErrorAction Stop | Select-Object Stream, Length) } catch {}
-    $hashes = $null
-    if ($includeHashes) {
-        $hashes = [PSCustomObject]@{
-            sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
-            sha1 = (Get-FileHash -LiteralPath $path -Algorithm SHA1).Hash
-            md5 = (Get-FileHash -LiteralPath $path -Algorithm MD5).Hash
-        }
-    }
-    [PSCustomObject]@{
-        exists = $true
-        path = $item.FullName
-        length = $item.Length
-        attributes = [string]$item.Attributes
-        creation_time_utc = $item.CreationTimeUtc.ToString('o')
-        last_write_time_utc = $item.LastWriteTimeUtc.ToString('o')
-        last_access_time_utc = $item.LastAccessTimeUtc.ToString('o')
-        version = [PSCustomObject]@{
-            file_description = $item.VersionInfo.FileDescription
-            company_name = $item.VersionInfo.CompanyName
-            product_name = $item.VersionInfo.ProductName
-            file_version = $item.VersionInfo.FileVersion
-            product_version = $item.VersionInfo.ProductVersion
-            original_filename = $item.VersionInfo.OriginalFilename
-            internal_name = $item.VersionInfo.InternalName
-        }
-        hashes = $hashes
-        alternate_data_streams = $streams
-    } | ConvertTo-Json -Compress -Depth 6
-} catch {
-    [PSCustomObject]@{ error = $_.Exception.Message; path = $path } | ConvertTo-Json -Compress
-}
-'''
+    script = PS_GET_FILE_METADATA
     response = {
         "schema_version": "1.0",
         "collected_at_utc": utc_now(),

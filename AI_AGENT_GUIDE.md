@@ -37,7 +37,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 ### `local-forensic`
 
 - 目標：目前執行 MCP server 的 Windows live 主機。
-- 入口：`mcp-server/autoruns_mcp.py`。
+- 入口：`mcp-server/autoruns_mcp.py`（實作模組與固定 PowerShell 腳本在 `mcp-server/local_forensic/`）。
 - 性質：受限、唯讀、具輸出上限的現場 triage。
 - 能力：Autoruns、簽章、程序、程序樹、網路、DLL、Handle、Event Log、Service、Scheduled Task、WMI、Defender、帳號、網路背景、檔案 Metadata 與外部工具 inventory。
 - 回應：預設 `evidence_v1` 共用 Evidence Envelope；舊 client 可明確傳入 `response_format="legacy"`。
@@ -45,7 +45,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 ### `ir-collect`
 
 - 目標：已採集的 artifact 資料夾、triage ZIP 或既有 IR_Collect JSON 報告。
-- 入口：`ir-collect-mcp/server.py`。
+- 入口：`ir-collect-mcp/server.py`（實作模組在 `ir-collect-mcp/ir_collect/`）。
 - 性質：離線分析；輸入路徑必須位於 `IRCOLLECT_EVIDENCE_ROOTS`，每次 engine-backed 操作前重驗已設定的 IR_Collect SHA-256 pin。
 - 能力：facts、ATT&CK Guided Hunt 線索、跨主機關聯及多跳調查圖；ZIP 會先做 bounded 安全串流解壓並記錄來源前後 SHA-256，缺少 source/entity count map 時明確標為 `coverage_reporting=UNAVAILABLE`，不代表 artifact 不存在。
 - 回應：預設 `evidence_v1` 共用 Evidence Envelope並保留 IR_Collect provenance；舊 client 可明確傳入 `response_format="legacy"`。

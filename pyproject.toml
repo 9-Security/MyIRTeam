@@ -56,8 +56,15 @@ ignore = ["E501"]
 
 [tool.mypy]
 python_version = "3.11"
-files = ["myirteam_common", "portable_setup.py", "portable_mcp.py", "artifact-forensic-mcp/artifact_forensic"]
-mypy_path = "artifact-forensic-mcp"
+files = [
+    "myirteam_common",
+    "portable_setup.py",
+    "portable_mcp.py",
+    "artifact-forensic-mcp/artifact_forensic",
+    "ir-collect-mcp/ir_collect",
+    "mcp-server/local_forensic",
+]
+mypy_path = "artifact-forensic-mcp:ir-collect-mcp:mcp-server"
 ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true

@@ -25,6 +25,18 @@
 }
 ```
 
+## 程式結構
+
+| 位置 | 內容 |
+|---|---|
+| `autoruns_mcp.py` | MCP tool 層、Evidence Envelope 回應，以及所有定位或執行外部程式的函式（`run_sysinternals_tool`、`run_powershell_json`、`find_powershell`、`collect_event_log_internal`） |
+| `local_forensic/powershell_scripts.py` | 各工具執行的固定 PowerShell 腳本（raw string；輸入只經 `FORENSIC_*` 環境變數傳入，不做字串插補） |
+| `local_forensic/validation.py` | 工具參數驗證與 PowerShell 結果正規化 |
+| `local_forensic/limits.py` | 輸入上限、Autoruns category／view、允許的 event channel |
+| `local_forensic/common.py` | 主機識別、時間、輸出解碼、雜湊 |
+
+`autoruns_mcp.py` 會重新匯出子模組名稱；執行期只應替換 `run_*` 函式。新增執行外部程式的函式請放在 `autoruns_mcp.py`，新增 PowerShell 腳本請放在 `powershell_scripts.py`。
+
 ## Autoruns／程序工具
 
 - `get_forensic_context`

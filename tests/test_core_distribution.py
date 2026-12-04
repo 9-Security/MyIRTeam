@@ -55,11 +55,16 @@ def main() -> None:
         for relative in CORE_FILES:
             copy_file(relative, distribution_root)
         shutil.copytree(ROOT / "workflows", distribution_root / "workflows")
-        shutil.copytree(
-            ROOT / "artifact-forensic-mcp" / "artifact_forensic",
-            distribution_root / "artifact-forensic-mcp" / "artifact_forensic",
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
+        for package in (
+            "artifact-forensic-mcp/artifact_forensic",
+            "ir-collect-mcp/ir_collect",
+            "mcp-server/local_forensic",
+        ):
+            shutil.copytree(
+                ROOT / package,
+                distribution_root / package,
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
 
         for excluded in ("AGENTS.md", "CLAUDE.md", ".agents"):
             assert not (distribution_root / excluded).exists()

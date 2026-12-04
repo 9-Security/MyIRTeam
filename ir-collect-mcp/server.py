@@ -19,18 +19,11 @@ Design invariants (baked in here, not reliant on any external agent's rules):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-import hashlib
-import json
 import os
 from pathlib import Path
-from pathlib import PurePosixPath
-import re
 import shutil
 import subprocess
 import sys
-import uuid
 import zipfile
 from typing import Any
 
@@ -48,6 +41,73 @@ from myirteam_common.annotations import (
 )
 from myirteam_common.ledger import EvidenceLedger, audited
 
+SERVER_DIR = Path(__file__).resolve().parent
+if str(SERVER_DIR) not in sys.path:
+    sys.path.insert(0, str(SERVER_DIR))
+
+# Implementation modules; names are re-exported for callers and tests of this module.
+# Only CONFIG and run_ircollect are meant to be replaced on this module at
+# runtime; other names are bound inside ir_collect.* and must be patched there.
+from ir_collect.limits import (  # noqa: F401
+    CREATE_NO_WINDOW,
+    DEFAULT_ANALYZE_TIMEOUT,
+    DEFAULT_COLLECT_TIMEOUT,
+    DEFAULT_MAX_ZIP_BYTES,
+    DEFAULT_MAX_ZIP_MEMBER_BYTES,
+    DEFAULT_MAX_ZIP_TOTAL_BYTES,
+    EVIDENCE_ID_RE,
+    MAX_EDGES,
+    MAX_EVIDENCE_PER_RULE,
+    MAX_GRAPH_DEPTH,
+    MAX_NODES,
+    MAX_NOTES,
+    MAX_SHARED_ENTITIES,
+    MAX_TEMPORAL,
+    MAX_ZIP_COMPRESSION_RATIO,
+    MAX_ZIP_MEMBERS,
+    SERVER_SCHEMA_VERSION,
+    SUPPORTED_SCHEMAS,
+)
+from ir_collect.config import (  # noqa: F401
+    Config,
+    DEFAULT_IRCOLLECT_EXE,
+    _resolve,
+    _truthy,
+)
+from ir_collect.common import (  # noqa: F401
+    decode_output,
+    pe_file_version,
+    read_json_file,
+    safe_evidence_id,
+    sha256_file,
+    utc_now,
+)
+from ir_collect.workspace import (  # noqa: F401
+    _new_work_dir,
+    _normalize_zip_member,
+    _path_is_link_or_junction,
+    _prepare_folders,
+    _safe_copy_evidence_tree,
+    _safe_extract_zip,
+    _zip_info_is_symlink,
+    is_under_roots,
+    validate_evidence_dir,
+    validate_evidence_file,
+)
+from ir_collect.integrity import (  # noqa: F401
+    ircollect_info_impl,
+    ircollect_integrity_status,
+)
+from ir_collect.shaping import (  # noqa: F401
+    SHAPERS,
+    _base_provenance,
+    _nonzero,
+    ingest_analysis_report_impl,
+    shape_correlation,
+    shape_graph,
+    shape_summary,
+)
+
 LEDGER = EvidenceLedger("ir-collect")
 
 
@@ -59,26 +119,7 @@ SERVER_INSTRUCTIONS = (
 )
 mcp = FastMCP("ir-collect", instructions=SERVER_INSTRUCTIONS)
 
-DEFAULT_IRCOLLECT_EXE = PROJECT_ROOT / "External Tools" / "IR_Collect" / "IR_Collect.exe"
 BUNDLED_IRCOLLECT_SHA256 = "d8e846c82d39592a4cb53a78d021a9b194754025a35268d74fd0370b198fac0a"
-SERVER_SCHEMA_VERSION = "1.0"
-SUPPORTED_SCHEMAS = ("summary_v3", "correlation_v1", "graph_v1")
-DEFAULT_ANALYZE_TIMEOUT = 300
-DEFAULT_COLLECT_TIMEOUT = 1800
-EVIDENCE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-MAX_EVIDENCE_PER_RULE = 8
-MAX_NOTES = 50
-MAX_SHARED_ENTITIES = 100
-MAX_TEMPORAL = 100
-MAX_NODES = 300
-MAX_EDGES = 600
-MAX_GRAPH_DEPTH = 4
-DEFAULT_MAX_ZIP_BYTES = 8 * 1024 * 1024 * 1024
-DEFAULT_MAX_ZIP_MEMBER_BYTES = 4 * 1024 * 1024 * 1024
-DEFAULT_MAX_ZIP_TOTAL_BYTES = 16 * 1024 * 1024 * 1024
-MAX_ZIP_MEMBERS = 20000
-MAX_ZIP_COMPRESSION_RATIO = 1000.0
-CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def ir_response(
@@ -95,37 +136,6 @@ def ir_response(
         target_identifier=target_identifier,
         data=data,
     )
-
-
-# --------------------------------------------------------------------------- #
-# Configuration
-# --------------------------------------------------------------------------- #
-@dataclass
-class Config:
-    exe_path: Path
-    evidence_roots: tuple[Path, ...] = ()
-    work_dir: Path = field(default_factory=lambda: Path(os.environ.get("TEMP", "/tmp")) / "ir-collect-mcp")
-    expected_sha256: str | None = None
-    analyze_timeout: int = DEFAULT_ANALYZE_TIMEOUT
-    allow_collection: bool = False
-    collect_dir: Path | None = None
-    collect_timeout: int = DEFAULT_COLLECT_TIMEOUT
-    max_zip_bytes: int = DEFAULT_MAX_ZIP_BYTES
-    max_zip_member_bytes: int = DEFAULT_MAX_ZIP_MEMBER_BYTES
-    max_zip_total_bytes: int = DEFAULT_MAX_ZIP_TOTAL_BYTES
-    require_elicitation: bool = True
-
-
-def _resolve(p: str | Path, base_dir: Path = PROJECT_ROOT) -> Path:
-    """Resolve relative configuration from the project root, never client CWD."""
-    path = Path(os.path.expandvars(os.path.expanduser(str(p))))
-    if not path.is_absolute():
-        path = base_dir / path
-    return path.resolve()
-
-
-def _truthy(value: str) -> bool:
-    return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
 def load_config() -> Config:
@@ -205,130 +215,6 @@ def load_config() -> Config:
 CONFIG = load_config()
 
 
-# --------------------------------------------------------------------------- #
-# Helpers (pure, unit-testable without the exe)
-# --------------------------------------------------------------------------- #
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def ircollect_integrity_status(cfg: Config) -> dict[str, Any]:
-    """Verify the analysis executable immediately before an engine operation."""
-    if not cfg.exe_path.is_file():
-        return {
-            "status": "FAILED",
-            "error": f"IR_Collect.exe not found at {cfg.exe_path}. Set IRCOLLECT_EXE.",
-        }
-    try:
-        digest = sha256_file(cfg.exe_path)
-    except OSError as exc:
-        return {"status": "FAILED", "error": f"could not hash IR_Collect.exe: {exc}"}
-    if cfg.expected_sha256 and digest.lower() != cfg.expected_sha256.lower():
-        return {
-            "status": "FAILED",
-            "error": "IR_Collect.exe SHA-256 does not match IRCOLLECT_EXPECTED_SHA256.",
-            "sha256": digest,
-            "expected_sha256": cfg.expected_sha256,
-            "verified": False,
-        }
-    return {
-        "status": "SUCCESS",
-        "sha256": digest,
-        "expected_sha256": cfg.expected_sha256,
-        "verified": True if cfg.expected_sha256 else None,
-    }
-
-
-def decode_output(output: bytes) -> str:
-    """Best-effort decode of tool stdout/stderr (used only for error text)."""
-    if not output:
-        return ""
-    if output.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return output.decode("utf-16", errors="replace").lstrip(chr(0xFEFF))
-    for encoding in ("utf-8-sig", "utf-8", "cp950", "cp1252"):
-        try:
-            return output.decode(encoding)
-        except UnicodeError:
-            continue
-    return output.decode("utf-8", errors="replace")
-
-
-def is_under_roots(path: Path, roots: tuple[Path, ...]) -> bool:
-    """True if the resolved path is at or under one of the allowlisted roots."""
-    try:
-        rp = path.resolve()
-    except OSError:
-        return False
-    for root in roots:
-        if rp == root or rp.is_relative_to(root):
-            return True
-    return False
-
-
-def validate_evidence_dir(path_str: str, cfg: Config) -> Path:
-    """Resolve and authorize a folder argument. Raises ValueError on any problem."""
-    if not path_str or not path_str.strip():
-        raise ValueError("folder path is empty.")
-    p = _resolve(path_str)
-    if not cfg.evidence_roots:
-        raise ValueError("no evidence roots configured (set IRCOLLECT_EVIDENCE_ROOTS).")
-    if not is_under_roots(p, cfg.evidence_roots):
-        raise ValueError(f"path is outside the configured evidence roots: {p}")
-    if not p.is_dir():
-        raise ValueError(f"folder does not exist or is not a directory: {p}")
-    return p
-
-
-def validate_evidence_file(path_str: str, cfg: Config) -> Path:
-    """Resolve and authorize a JSON report path. Raises ValueError on any problem."""
-    if not path_str or not path_str.strip():
-        raise ValueError("report path is empty.")
-    p = _resolve(path_str)
-    if not cfg.evidence_roots:
-        raise ValueError("no evidence roots configured (set IRCOLLECT_EVIDENCE_ROOTS).")
-    if not is_under_roots(p, cfg.evidence_roots):
-        raise ValueError(f"path is outside the configured evidence roots: {p}")
-    if not p.is_file():
-        raise ValueError(f"report file does not exist: {p}")
-    return p
-
-
-def pe_file_version(path: Path) -> str | None:
-    """Read a Windows PE FileVersion (e.g. '0.24.2.0') via ctypes; None off Windows
-    or on any failure. Used so get_ircollect_info can report a version despite the
-    winexe stdout being unreadable headless."""
-    if os.name != "nt":
-        return None
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        ver = ctypes.windll.version
-        size = ver.GetFileVersionInfoSizeW(str(path), None)
-        if not size:
-            return None
-        buf = ctypes.create_string_buffer(size)
-        if not ver.GetFileVersionInfoW(str(path), 0, size, buf):
-            return None
-        lp = ctypes.c_void_p()
-        ln = wintypes.UINT()
-        if not ver.VerQueryValueW(buf, "\\", ctypes.byref(lp), ctypes.byref(ln)):
-            return None
-        fixed = ctypes.cast(lp, ctypes.POINTER(ctypes.c_uint32 * 13)).contents
-        ms, ls = fixed[2], fixed[3]
-        return f"{(ms >> 16) & 0xFFFF}.{ms & 0xFFFF}.{(ls >> 16) & 0xFFFF}.{ls & 0xFFFF}"
-    except Exception:
-        return None
-
-
 def run_ircollect(cfg: Config, args: list[str], cwd: Path | None = None,
                   timeout: int | None = None) -> tuple[int, str, str]:
     """Run IR_Collect.exe with args. Returns (exit_code, stdout_text, stderr_text).
@@ -351,18 +237,6 @@ def run_ircollect(cfg: Config, args: list[str], cwd: Path | None = None,
     return (result.returncode, decode_output(result.stdout), decode_output(result.stderr))
 
 
-def safe_evidence_id(evidence_id: str) -> str:
-    """Validate/normalize an evidence id used as the ZIP basename. Empty -> generated.
-    Rejects path separators, traversal, and unsafe characters."""
-    eid = (evidence_id or "").strip()
-    if not eid:
-        return "triage_" + uuid.uuid4().hex[:8]
-    if not EVIDENCE_ID_RE.match(eid):
-        raise ValueError("evidence_id must be 1-64 chars of letters/digits/dot/dash/underscore, "
-                         "with no path separators.")
-    return eid
-
-
 def is_admin() -> bool | None:
     """True/False if the process is elevated (Windows); None off Windows or on error."""
     if os.name != "nt":
@@ -372,394 +246,6 @@ def is_admin() -> bool | None:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         return None
-
-
-def read_json_file(path: Path) -> Any:
-    return json.loads(path.read_text(encoding="utf-8-sig"))
-
-
-def _normalize_zip_member(name: str, *, directory: bool = False) -> str:
-    """Normalize a ZIP path for a private Windows work directory."""
-    candidate = str(name or "").replace("\\", "/")
-    if directory:
-        candidate = candidate.rstrip("/")
-    if not candidate or "\x00" in candidate:
-        raise ValueError("ZIP member path is empty or contains a NUL byte.")
-    if candidate.startswith("/") or re.match(r"^[A-Za-z]:", candidate):
-        raise ValueError(f"unsafe ZIP member path (absolute): {name}")
-    parts = candidate.split("/")
-    if any(part in {"", ".", ".."} for part in parts):
-        raise ValueError(f"unsafe ZIP member path (traversal): {name}")
-    reserved = {"CON", "PRN", "AUX", "NUL"} | {
-        f"{prefix}{number}"
-        for prefix in ("COM", "LPT")
-        for number in range(1, 10)
-    }
-    for part in parts:
-        if any(character in part for character in '<>:"|?*') or part.endswith((" ", ".")):
-            raise ValueError(f"unsafe ZIP member path (Windows name): {name}")
-        if part.split(".", 1)[0].upper() in reserved:
-            raise ValueError(f"unsafe ZIP member path (reserved name): {name}")
-    return PurePosixPath(candidate).as_posix()
-
-
-def _zip_info_is_symlink(info: zipfile.ZipInfo) -> bool:
-    return ((info.external_attr >> 16) & 0o170000) == 0o120000
-
-
-def _path_is_link_or_junction(path: Path) -> bool:
-    if path.is_symlink():
-        return True
-    is_junction = getattr(path, "is_junction", None)
-    return bool(is_junction and is_junction())
-
-
-def _safe_copy_evidence_tree(source: Path, destination: Path) -> dict[str, int]:
-    """Copy a directory without following symlinks or Windows junctions."""
-    source = source.resolve()
-    destination = destination.resolve()
-    if _path_is_link_or_junction(source):
-        raise ValueError(f"evidence folder cannot be a symbolic link or junction: {source}")
-    if destination == source or destination.is_relative_to(source):
-        raise ValueError("private work destination must not be inside the evidence source tree.")
-    destination.mkdir(parents=True, exist_ok=False)
-    copied_files = 0
-    copied_bytes = 0
-    for current, directory_names, file_names in os.walk(source, followlinks=False):
-        current_path = Path(current)
-        relative = current_path.relative_to(source)
-        destination_current = destination / relative
-        destination_current.mkdir(parents=True, exist_ok=True)
-        for directory_name in directory_names:
-            directory_path = current_path / directory_name
-            if _path_is_link_or_junction(directory_path):
-                raise ValueError(
-                    f"evidence tree contains a symbolic link or junction: {directory_path}"
-                )
-            if not directory_path.resolve().is_relative_to(source):
-                raise ValueError(f"evidence directory resolves outside its source root: {directory_path}")
-        for file_name in file_names:
-            source_file = current_path / file_name
-            if _path_is_link_or_junction(source_file):
-                raise ValueError(f"evidence tree contains a symbolic link: {source_file}")
-            if not source_file.resolve().is_relative_to(source) or not source_file.is_file():
-                raise ValueError(f"evidence file is unsafe or not regular: {source_file}")
-            size = source_file.stat().st_size
-            shutil.copy2(source_file, destination_current / file_name)
-            copied_files += 1
-            copied_bytes += size
-    return {"copied_file_count": copied_files, "copied_bytes": copied_bytes}
-
-
-def _safe_extract_zip(
-    zip_path: Path,
-    dest: Path,
-    *,
-    max_zip_bytes: int = DEFAULT_MAX_ZIP_BYTES,
-    max_member_bytes: int = DEFAULT_MAX_ZIP_MEMBER_BYTES,
-    max_total_bytes: int = DEFAULT_MAX_ZIP_TOTAL_BYTES,
-    max_members: int = MAX_ZIP_MEMBERS,
-) -> dict[str, Any]:
-    """Preflight and stream a bounded ZIP into an internal directory."""
-    archive_size = zip_path.stat().st_size
-    if archive_size > max_zip_bytes:
-        raise ValueError(
-            f"ZIP is {archive_size} bytes, above IRCOLLECT_MAX_ZIP_BYTES={max_zip_bytes}."
-        )
-    dest = dest.resolve()
-    with zipfile.ZipFile(zip_path) as archive:
-        infos = archive.infolist()
-        if len(infos) > max_members:
-            raise ValueError(f"ZIP contains {len(infos)} members; maximum is {max_members}.")
-        prepared: list[tuple[zipfile.ZipInfo, str]] = []
-        seen: set[str] = set()
-        declared_total = 0
-        for info in infos:
-            normalized = _normalize_zip_member(info.filename, directory=info.is_dir())
-            folded = normalized.casefold()
-            if folded in seen:
-                raise ValueError(f"duplicate or case-colliding ZIP member: {normalized}")
-            seen.add(folded)
-            if _zip_info_is_symlink(info):
-                raise ValueError(f"symbolic-link ZIP members are not accepted: {normalized}")
-            unix_type = (info.external_attr >> 16) & 0o170000
-            if unix_type not in {0, 0o040000, 0o100000}:
-                raise ValueError(f"non-regular ZIP member is not accepted: {normalized}")
-            if info.flag_bits & 0x1:
-                raise ValueError(f"encrypted ZIP members are not accepted: {normalized}")
-            if info.file_size > max_member_bytes:
-                raise ValueError(
-                    f"ZIP member is {info.file_size} bytes, above "
-                    f"IRCOLLECT_MAX_ZIP_MEMBER_BYTES={max_member_bytes}: {normalized}"
-                )
-            if info.file_size and info.compress_size <= 0:
-                raise ValueError(f"ZIP member has an invalid compressed size: {normalized}")
-            ratio = info.file_size / max(info.compress_size, 1)
-            if ratio > MAX_ZIP_COMPRESSION_RATIO:
-                raise ValueError(
-                    f"ZIP member compression ratio {ratio:.1f} exceeds "
-                    f"the safety limit {MAX_ZIP_COMPRESSION_RATIO:.1f}: {normalized}"
-                )
-            declared_total += info.file_size
-            if declared_total > max_total_bytes:
-                raise ValueError(
-                    f"ZIP declared extraction size exceeds IRCOLLECT_MAX_ZIP_TOTAL_BYTES="
-                    f"{max_total_bytes}."
-                )
-            prepared.append((info, normalized))
-
-        dest.mkdir(parents=True, exist_ok=True)
-        actual_total = 0
-        extracted_files = 0
-        for info, normalized in prepared:
-            target = dest.joinpath(*PurePosixPath(normalized).parts)
-            if info.is_dir():
-                target.mkdir(parents=True, exist_ok=True)
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            written = 0
-            with archive.open(info, "r") as input_handle, open(target, "xb") as output_handle:
-                while True:
-                    chunk = input_handle.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    written += len(chunk)
-                    actual_total += len(chunk)
-                    if written > info.file_size or written > max_member_bytes:
-                        raise ValueError(
-                            f"ZIP member expanded beyond its declared or configured size: {normalized}"
-                        )
-                    if actual_total > max_total_bytes:
-                        raise ValueError(
-                            "ZIP extraction exceeded IRCOLLECT_MAX_ZIP_TOTAL_BYTES during streaming."
-                        )
-                    output_handle.write(chunk)
-            if written != info.file_size:
-                raise ValueError(
-                    f"ZIP member size mismatch: expected {info.file_size}, extracted {written}: "
-                    f"{normalized}"
-                )
-            extracted_files += 1
-    return {
-        "archive_size_bytes": archive_size,
-        "member_count": len(infos),
-        "extracted_file_count": extracted_files,
-        "declared_uncompressed_bytes": declared_total,
-        "extracted_bytes": actual_total,
-        "safety_limits": {
-            "max_zip_bytes": max_zip_bytes,
-            "max_member_bytes": max_member_bytes,
-            "max_total_bytes": max_total_bytes,
-            "max_members": max_members,
-            "max_compression_ratio": MAX_ZIP_COMPRESSION_RATIO,
-        },
-    }
-
-
-def _nonzero(counts: Any) -> dict[str, Any]:
-    if not isinstance(counts, dict):
-        return {}
-    return {k: v for k, v in counts.items() if v}
-
-
-def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
-    """Trim a raw summary_v3 payload to a capped, caller-friendly structure."""
-    gh = data.get("guided_hunt") or {}
-    rule_matches = []
-    for m in (gh.get("rule_matches") or []):
-        if not isinstance(m, dict):
-            continue
-        rule_matches.append({
-            "id": m.get("id"),
-            "title": m.get("title"),
-            "severity": m.get("severity"),
-            "attack_tactic": m.get("attack_tactic"),
-            "attack_technique_id": m.get("attack_technique_id"),
-            "attack_technique_name": m.get("attack_technique_name"),
-            "summary": m.get("summary"),
-            "evidence": (m.get("evidence") or [])[:MAX_EVIDENCE_PER_RULE],
-            "fact_id_count": len(m.get("fact_ids") or []),
-            "suggested_hypothesis_id": m.get("suggested_hypothesis_id"),
-            "assessment_status": "UNCONFIRMED",
-            "requires_correlation": True,
-        })
-    hypotheses = []
-    for h in (gh.get("hypothesis_templates") or []):
-        if isinstance(h, dict):
-            hypotheses.append({k: h.get(k) for k in ("id", "title", "question", "why")})
-
-    evidence = data.get("evidence") or []
-    fact_source_counts = _nonzero(data.get("fact_source_counts"))
-    entity_type_counts = _nonzero(data.get("entity_type_counts"))
-    fact_count = data.get("fact_count")
-    if fact_source_counts:
-        fact_source_status = "AVAILABLE"
-    elif isinstance(fact_count, int) and fact_count == 0:
-        fact_source_status = "EMPTY_ANALYSIS"
-    else:
-        fact_source_status = "UNAVAILABLE"
-    if entity_type_counts:
-        entity_type_status = "AVAILABLE"
-    elif isinstance(fact_count, int) and fact_count == 0:
-        entity_type_status = "EMPTY_ANALYSIS"
-    else:
-        entity_type_status = "UNAVAILABLE"
-    return {
-        "schema_version": SERVER_SCHEMA_VERSION,
-        "collected_at_utc": utc_now(),
-        "provenance": {
-            "tool_name": data.get("tool_name"),
-            "tool_version": data.get("tool_version"),
-            "export_schema": data.get("export_schema"),
-            "generated_at": data.get("generated_at"),
-            "evidence_digest": data.get("evidence_digest"),
-            **provenance,
-        },
-        "host": data.get("host"),
-        "analysis_mode": data.get("analysis_mode"),
-        "fact_count": fact_count,
-        "fact_source_counts": fact_source_counts,
-        "entity_type_counts": entity_type_counts,
-        "coverage_reporting": {
-            "fact_source_counts": fact_source_status,
-            "entity_type_counts": entity_type_status,
-            "artifact_coverage": "NOT_PROVIDED_BY_SUMMARY_SCHEMA",
-            "note": (
-                "UNAVAILABLE means the summary omitted usable counts; it does not mean the "
-                "artifact type was absent. Use artifact-forensic inventory for raw ZIP coverage."
-            ),
-        },
-        "guided_hunt": {"rule_matches": rule_matches, "hypothesis_templates": hypotheses},
-        "parser_notes": (data.get("parser_notes") or [])[:MAX_NOTES],
-        "load_warnings": (data.get("load_warnings") or [])[:MAX_NOTES],
-        "evidence_manifest_count": len(evidence) if isinstance(evidence, list) else 0,
-        "disclaimer": "Guided Hunt rule matches are explainable leads derived from facts, not verdicts.",
-    }
-
-
-def _base_provenance(data: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "tool_name": data.get("tool_name"),
-        "tool_version": data.get("tool_version"),
-        "export_schema": data.get("export_schema"),
-        "generated_at": data.get("generated_at"),
-        **extra,
-    }
-
-
-def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
-    """Trim a raw correlation_v1 payload (cross-host shared entities + temporal)."""
-    shared = data.get("shared_entities") if isinstance(data.get("shared_entities"), list) else []
-    temporal = data.get("temporal_correlations") if isinstance(data.get("temporal_correlations"), list) else []
-    hosts = [h for h in (data.get("hosts") or []) if isinstance(h, dict)]
-    return {
-        "schema_version": SERVER_SCHEMA_VERSION,
-        "collected_at_utc": utc_now(),
-        "provenance": _base_provenance(data, {**provenance, "evidence_digest": data.get("evidence_digest")}),
-        "host_count": data.get("host_count"),
-        "ready_hosts": data.get("ready_hosts"),
-        "skipped_hosts": data.get("skipped_hosts"),
-        "bucket_minutes": data.get("bucket_minutes"),
-        "entity_types": data.get("entity_types"),
-        "hosts": [{k: h.get(k) for k in ("host", "case_id", "fact_count", "evidence_digest")} for h in hosts][:MAX_NOTES],
-        "shared_entity_count": len(shared),
-        "shared_entities": shared[:MAX_SHARED_ENTITIES],
-        "temporal_correlation_count": len(temporal),
-        "temporal_correlations": temporal[:MAX_TEMPORAL],
-        "truncated": len(shared) > MAX_SHARED_ENTITIES or len(temporal) > MAX_TEMPORAL,
-        "disclaimer": "Shared entities are factual cross-host pivots, not verdicts.",
-    }
-
-
-def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
-    """Trim a raw graph_v1 payload (multi-hop investigation graph)."""
-    nodes = data.get("nodes") if isinstance(data.get("nodes"), list) else []
-    edges = data.get("edges") if isinstance(data.get("edges"), list) else []
-    return {
-        "schema_version": SERVER_SCHEMA_VERSION,
-        "collected_at_utc": utc_now(),
-        "provenance": _base_provenance(data, provenance),
-        "seed_type": data.get("seed_type"),
-        "seed_value": data.get("seed_value"),
-        "max_depth": data.get("max_depth"),
-        "per_hop_fanout": data.get("per_hop_fanout"),
-        "host_count": data.get("host_count"),
-        "node_count": data.get("node_count"),
-        "edge_count": data.get("edge_count"),
-        "nodes": nodes[:MAX_NODES],
-        "edges": edges[:MAX_EDGES],
-        "truncated": len(nodes) > MAX_NODES or len(edges) > MAX_EDGES,
-        "disclaimer": "Graph nodes/edges are factual entity relationships, not verdicts.",
-    }
-
-
-SHAPERS = {"summary_v3": shape_summary, "correlation_v1": shape_correlation, "graph_v1": shape_graph}
-
-
-def _new_work_dir(cfg: Config) -> Path:
-    d = cfg.work_dir / ("run_" + uuid.uuid4().hex)
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
-def _prepare_folders(cfg: Config, folder_paths: list[str], work: Path, work_on_copy: bool) -> list[Path]:
-    """Validate each folder against the allowlist and (optionally) copy to work dir."""
-    if not folder_paths:
-        raise ValueError("no folders provided.")
-    targets: list[Path] = []
-    for i, fp in enumerate(folder_paths):
-        src = validate_evidence_dir(fp, cfg)  # raises ValueError
-        if work_on_copy:
-            dst = work / f"input_{i}_{src.name}"
-            _safe_copy_evidence_tree(src, dst)
-            targets.append(dst)
-        else:
-            targets.append(src)
-    return targets
-
-
-# --------------------------------------------------------------------------- #
-# Tool implementations (callable directly by tests)
-# --------------------------------------------------------------------------- #
-def ircollect_info_impl(cfg: Config) -> dict[str, Any]:
-    exe = cfg.exe_path
-    exists = exe.is_file()
-    info: dict[str, Any] = {
-        "schema_version": SERVER_SCHEMA_VERSION,
-        "collected_at_utc": utc_now(),
-        "exe": {"path": str(exe), "exists": exists},
-        "supported_schemas": list(SUPPORTED_SCHEMAS),
-        "evidence_roots": [str(r) for r in cfg.evidence_roots],
-        "zip_safety_limits": {
-            "max_zip_bytes": cfg.max_zip_bytes,
-            "max_member_bytes": cfg.max_zip_member_bytes,
-            "max_total_bytes": cfg.max_zip_total_bytes,
-            "max_members": MAX_ZIP_MEMBERS,
-            "max_compression_ratio": MAX_ZIP_COMPRESSION_RATIO,
-        },
-        "notes": [],
-    }
-    if not exists:
-        info["error"] = f"IR_Collect.exe not found at {exe}. Set IRCOLLECT_EXE."
-        return info
-    stat = exe.stat()
-    digest = sha256_file(exe)
-    info["exe"].update({
-        "size_bytes": stat.st_size,
-        "sha256": digest,
-        "file_version": pe_file_version(exe),
-    })
-    if cfg.expected_sha256:
-        info["integrity"] = {
-            "expected_sha256": cfg.expected_sha256,
-            "match": digest == cfg.expected_sha256,
-        }
-    else:
-        info["integrity"] = {"expected_sha256": None, "match": None}
-        info["notes"].append("No IRCOLLECT_EXPECTED_SHA256 set; integrity is unverified (existence only).")
-    if not cfg.evidence_roots:
-        info["notes"].append("No IRCOLLECT_EVIDENCE_ROOTS set; analysis tools will refuse all paths until configured.")
-    return info
 
 
 def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bool = True) -> dict[str, Any]:
@@ -874,24 +360,6 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
         return result
     finally:
         shutil.rmtree(work, ignore_errors=True)
-
-
-def ingest_analysis_report_impl(cfg: Config, report_path: str) -> dict[str, Any]:
-    try:
-        p = validate_evidence_file(report_path, cfg)
-    except ValueError as exc:
-        return {"error": str(exc)}
-    try:
-        data = read_json_file(p)
-    except (ValueError, OSError) as exc:
-        return {"error": f"could not read/parse JSON report: {exc}"}
-    if not isinstance(data, dict):
-        return {"error": "report is not a JSON object."}
-    schema = data.get("export_schema")
-    shaper = SHAPERS.get(schema)
-    if shaper is None:
-        return {"error": f"unrecognized or missing export_schema: {schema!r}. Supported: {list(SUPPORTED_SCHEMAS)}"}
-    return shaper(data, {"ingested": True, "source_report": str(p)})
 
 
 def _run_multi_folder(cfg: Config, folder_paths: list[str], work_on_copy: bool,

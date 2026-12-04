@@ -741,25 +741,35 @@ def main() -> int:
     compile(IR_MCP_SERVER.read_text(encoding="utf-8"), str(IR_MCP_SERVER), "exec")
     compile(CORE_MCP_SERVER.read_text(encoding="utf-8"), str(CORE_MCP_SERVER), "exec")
     compile(ARTIFACT_MCP_SERVER.read_text(encoding="utf-8"), str(ARTIFACT_MCP_SERVER), "exec")
-    artifact_package = ARTIFACT_MCP_SERVER.parent / "artifact_forensic"
-    artifact_modules = sorted(artifact_package.glob("*.py"))
-    if not (artifact_package / "__init__.py").is_file() or len(artifact_modules) < 2:
-        fail("artifact-forensic implementation package artifact_forensic/ is missing.")
-    for module_path in artifact_modules:
-        compile(module_path.read_text(encoding="utf-8"), str(module_path), "exec")
-    imported_modules = {
-        node.module.split(".", 1)[1]
-        for node in ast.walk(ast.parse(ARTIFACT_MCP_SERVER.read_text(encoding="utf-8")))
-        if isinstance(node, ast.ImportFrom)
-        and node.module
-        and node.module.startswith("artifact_forensic.")
-    }
-    shipped_modules = {path.stem for path in artifact_modules} - {"__init__"}
-    config_source = (artifact_package / "config.py").read_text(encoding="utf-8")
-    if "PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent" not in config_source:
-        fail("artifact_forensic/config.py must derive PROJECT_ROOT from its own location.")
-    if not imported_modules <= shipped_modules:
-        fail(f"server.py imports missing artifact_forensic modules: {sorted(imported_modules - shipped_modules)}")
+    implementation_packages = (
+        (ARTIFACT_MCP_SERVER, "artifact_forensic", True),
+        (IR_MCP_SERVER, "ir_collect", True),
+        (MCP_SERVER, "local_forensic", False),
+    )
+    for server_source, package_name, has_config in implementation_packages:
+        package_dir = server_source.parent / package_name
+        package_modules = sorted(package_dir.glob("*.py"))
+        if not (package_dir / "__init__.py").is_file() or len(package_modules) < 2:
+            fail(f"Implementation package {package_name}/ is missing next to {server_source.name}.")
+        for module_path in package_modules:
+            compile(module_path.read_text(encoding="utf-8"), str(module_path), "exec")
+        imported_modules = {
+            node.module.split(".", 1)[1]
+            for node in ast.walk(ast.parse(server_source.read_text(encoding="utf-8")))
+            if isinstance(node, ast.ImportFrom)
+            and node.module
+            and node.module.startswith(package_name + ".")
+        }
+        shipped_modules = {path.stem for path in package_modules} - {"__init__"}
+        if not imported_modules <= shipped_modules:
+            fail(
+                f"{server_source.name} imports missing {package_name} modules: "
+                f"{sorted(imported_modules - shipped_modules)}"
+            )
+        if has_config:
+            config_source = (package_dir / "config.py").read_text(encoding="utf-8")
+            if "PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent" not in config_source:
+                fail(f"{package_name}/config.py must derive PROJECT_ROOT from its own location.")
     compile(PORTABLE_LAUNCHER.read_text(encoding="utf-8"), str(PORTABLE_LAUNCHER), "exec")
     compile(PORTABLE_SETUP.read_text(encoding="utf-8"), str(PORTABLE_SETUP), "exec")
 

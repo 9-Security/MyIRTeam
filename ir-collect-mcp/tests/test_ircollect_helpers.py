@@ -207,6 +207,8 @@ def main() -> None:
         bad = root / "bad.json"
         bad.write_text(json.dumps({"export_schema": "nope"}), encoding="utf-8")
         assert "error" in m.ingest_analysis_report_impl(cfg, str(bad))
+        bad.write_text(json.dumps({"export_schema": ["summary_v3"]}), encoding="utf-8")
+        assert "error" in m.ingest_analysis_report_impl(cfg, str(bad)), "unhashable schema must not raise"
         # outside roots -> error
         assert "error" in m.ingest_analysis_report_impl(cfg, str(root.parent / "elsewhere.json"))
 
