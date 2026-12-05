@@ -7,7 +7,8 @@
     "redistribution_review_required": true,
     "require_sha256": true,
     "require_version": true,
-    "instructions": "Obtain tools separately from their official project sources, record version and SHA-256, then place at stable_relative_path. Executables, rule packs, maps, plugins, and runtime files are intentionally excluded from the source repository.",
+    "bootstrap_script": "bootstrap_tools.py",
+    "instructions": "MCP servers never download tools. Run bootstrap_tools.py to install only tools with a download entry, after you accept their licenses; it verifies archive SHA-256 and executable SHA-256 against this manifest. Obtain other tools manually from their official sources, record version and SHA-256, then place at stable_relative_path. Executables, rule packs, maps, plugins, and runtime files are intentionally excluded from the source repository.",
     "pin_source_of_truth": "This manifest. portable_setup.py reads mcp_env_pin entries to generate MCP configs; server BUNDLED_* constants are runtime fallbacks that static validation keeps equal."
   },
   "tools": [
@@ -21,6 +22,17 @@
       "mcp_env_pin": {
         "server": "artifact-forensic",
         "env": "HAYABUSA_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://github.com/Yamato-Security/hayabusa/releases/download/v3.10.0/hayabusa-3.10.0-win-x64-live-response.zip",
+        "archive_sha256": "7e0285e2f93b776074e2cff38c6c9fbd1258b56ea86a4d4528b0599ca0952eff",
+        "archive_size": 7064518,
+        "license": "AGPL-3.0",
+        "members": {
+          "hayabusa-3.10.0-win-x64.exe": "hayabusa.exe",
+          "encoded_rules.yml": "encoded_rules.yml",
+          "rules_config_files.txt": "rules_config_files.txt"
+        }
       }
     },
     {
@@ -101,6 +113,15 @@
       "mcp_env_pin": {
         "server": "artifact-forensic",
         "env": "CAPA_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://github.com/mandiant/capa/releases/download/v7.1.0/capa-v7.1.0-windows.zip",
+        "archive_sha256": "c578b962510e73ad31d7200a7b05e50b1867b7ee5290d271bd5b12094a3da186",
+        "archive_size": 33973508,
+        "license": "Apache-2.0",
+        "members": {
+          "capa.exe": "capa.exe"
+        }
       }
     },
     {
@@ -121,6 +142,15 @@
       "mcp_env_pin": {
         "server": "artifact-forensic",
         "env": "YARAX_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://github.com/VirusTotal/yara-x/releases/download/v1.19.0/yara-x-v1.19.0-x86_64-pc-windows-msvc.zip",
+        "archive_sha256": "a68d3fcc9cb846a92a1233a6581ee21e777cd5c404d00eebf0628b25900c4f0d",
+        "archive_size": 8562663,
+        "license": "BSD-3-Clause",
+        "members": {
+          "yr.exe": "yr.exe"
+        }
       }
     },
     {
@@ -157,6 +187,15 @@
       "mcp_env_pin": {
         "server": "ir-collect",
         "env": "IRCOLLECT_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://github.com/9-Security/IR_Collect/releases/download/v0.26.0/9SEC_Evidence_Workbench_v0.26.0.zip",
+        "archive_sha256": "3de964f868aa73cf9d146329baed5cad5e86d37dfe8608af0b389c7ba6ecd4ef",
+        "archive_size": 477268,
+        "license": "MIT",
+        "members": {
+          "9SEC_EvidW.exe": "9SEC_EvidW.exe"
+        }
       }
     }
   ]

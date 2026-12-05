@@ -157,6 +157,13 @@ Choose one deployment model:
 
 Facts enforced in code and tests:
 
+- **`bootstrap_tools.py` is the only project component that downloads anything**, and
+  only when you pass `--install` with `--accept-licenses` (without `--from-dir`). It
+  fetches the pinned release archives named in
+  `External Tools/external_tools_manifest.json` from `github.com` and GitHub's
+  release-asset hosts, and refuses any other host. MCP servers never download tools.
+  The external tools' own network behaviour, such as Sigcheck's revocation check, is
+  described below.
 - **`tests/test_no_network.py` is a static check** (it does not observe live traffic).
   It asserts MCP runtime Python under `core-mcp/`, `mcp-server/`, `ir-collect-mcp/`,
   `artifact-forensic-mcp/`, `myirteam_common/`, and
@@ -192,7 +199,12 @@ pip download -r core-mcp\requirements.txt -d wheels --platform win_amd64 --pytho
 ```
 
 2. Obtain external tools from their official sources and verify SHA-256 against
-   `External Tools/external_tools_manifest.json`.
+   `External Tools/external_tools_manifest.json`. For Hayabusa, capa, YARA-X, and
+   IR_Collect you may instead run
+   `python bootstrap_tools.py --install --accept-licenses` on the staging
+   machine, or download the same ZIPs and use
+   `python bootstrap_tools.py --install --from-dir <folder> --accept-licenses` on either
+   host.
 
 Copy the project tree, wheels directory, and verified tools to the air-gapped
 analysis host. On that host:

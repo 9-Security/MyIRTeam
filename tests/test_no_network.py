@@ -3,8 +3,8 @@
 Scans the Python trees that ship as stdio MCP servers (and shared libraries they
 import at runtime) for forbidden network modules, outbound PowerShell patterns,
 and offline-only external-tool argument strings. Setup utilities
-``portable_setup.py`` and ``portable_mcp.py`` are out of scope here; this script
-reports their network imports separately at the end.
+(``portable_setup.py``, ``portable_mcp.py``, and ``bootstrap_tools.py``) are out of scope
+here; this script reports their network imports separately at the end.
 
 Runs without third-party packages.
 """
@@ -33,10 +33,15 @@ ARTIFACT_OFFLINE_PATHS = (
     ROOT / "artifact-forensic-mcp" / "server.py",
     ROOT / "artifact-forensic-mcp" / "artifact_forensic",
 )
-SETUP_TOOLS = (ROOT / "portable_setup.py", ROOT / "portable_mcp.py")
+SETUP_TOOLS = (
+    ROOT / "portable_setup.py",
+    ROOT / "portable_mcp.py",
+    ROOT / "bootstrap_tools.py",
+)
 
 FORBIDDEN_IMPORT_ROOTS = frozenset(
     {
+        "bootstrap_tools",
         "socket",
         "ssl",
         "http.client",
@@ -271,7 +276,7 @@ def main() -> None:
         for line in setup_findings:
             print(f"  {line}")
     else:
-        print("NOTE: portable_setup.py and portable_mcp.py contain no forbidden network imports.")
+        print("NOTE: no setup tool in scope uses forbidden network imports.")
     print("no-network tests passed.")
 
 

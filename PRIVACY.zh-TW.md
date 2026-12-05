@@ -145,6 +145,11 @@ runtime 須以同等權限或沙箱機制實作（見 `DEPLOYMENT_CHECKLIST.md` 
 
 程式與測試可確認的事實：
 
+- **唯一會下載東西的專案元件是 `bootstrap_tools.py`**，且僅在帶 `--install` 與
+  `--accept-licenses`（且未使用 `--from-dir`）時，從 `github.com` 與 GitHub 的發行檔
+  主機下載 `External Tools/external_tools_manifest.json` 所列的釘選發行檔，並拒絕其他
+  主機。MCP 伺服器絕不下載工具。外部工具本身的連網行為（例如 Sigcheck 的撤銷檢查）
+  見下方說明。
 - **`tests/test_no_network.py` 為靜態檢查**（不觀察即時流量）。它斷言 `core-mcp/`、
   `mcp-server/`、`ir-collect-mcp/`、`artifact-forensic-mcp/`、`myirteam_common/` 與
   `packages/mcp-evidence-ledger/src/` 的 MCP runtime Python 未 import 網路 client
@@ -180,7 +185,9 @@ pip download -r core-mcp\requirements.txt -d wheels --platform win_amd64 --pytho
 ```
 
 2. 從官方來源取得外部工具，並以 `External Tools/external_tools_manifest.json`
-   驗證 SHA-256。
+   驗證 SHA-256。Hayabusa、capa、YARA-X、IR_Collect 可在準備機執行
+   `python bootstrap_tools.py --install --accept-licenses`，或下載相同 ZIP 後於任一台主機使用
+   `python bootstrap_tools.py --install --from-dir <folder> --accept-licenses`。
 
 將專案目錄、wheels 與已驗證工具複製到隔離分析主機。在該主機上：
 
