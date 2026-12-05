@@ -73,11 +73,11 @@ Get-FileHash "<path>" -Algorithm SHA256
 |---|---|---|---|---|---|
 | 3.1 | IR_Collect（實驗室也需要一份） | 0.26.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
 | 3.2 | Hayabusa | 3.10.0 | `External Tools/Hayabusa/hayabusa.exe` | `HAYABUSA_EXPECTED_SHA256` | ☐ |
-| 3.3 | EvtxECmd | 2026.5.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
-| 3.4 | PECmd | 2026.5.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |
-| 3.5 | AmcacheParser | 2026.5.0 | `External Tools/EZTools/AmcacheParser/AmcacheParser.exe` | `AMCACHEPARSER_EXPECTED_SHA256` | ☐ |
-| 3.6 | RECmd | 2026.5.0 | `External Tools/EZTools/RECmd/RECmd.exe` | `RECMD_EXPECTED_SHA256` | ☐ |
-| 3.7 | MFTECmd | 2026.5.0 | `External Tools/EZTools/MFTECmd/MFTECmd.exe` | `MFTECMD_EXPECTED_SHA256` | ☐ |
+| 3.3 | EvtxECmd | 2026.11.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
+| 3.4 | PECmd | 2026.11.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |
+| 3.5 | AmcacheParser | 2026.11.0 | `External Tools/EZTools/AmcacheParser/AmcacheParser.exe` | `AMCACHEPARSER_EXPECTED_SHA256` | ☐ |
+| 3.6 | RECmd | 2026.11.0 | `External Tools/EZTools/RECmd/RECmd.exe` | `RECMD_EXPECTED_SHA256` | ☐ |
+| 3.7 | MFTECmd | 2026.11.1 | `External Tools/EZTools/MFTECmd/MFTECmd.exe` | `MFTECMD_EXPECTED_SHA256` | ☐ |
 | 3.8 | capa | 7.1.0 | `External Tools/Malware/capa/capa.exe` | `CAPA_EXPECTED_SHA256` | ☐ |
 | 3.9 | YARA-X | 1.19.0 | `External Tools/Malware/YARA-X/yr.exe` | `YARAX_EXPECTED_SHA256` | ☐ |
 
@@ -85,6 +85,8 @@ Get-FileHash "<path>" -Algorithm SHA256
 
 - SHA-256 不符時，**不要修改 pin 遷就檔案**，先確認版本與來源。
 - 缺少工具是允許的部署狀態：對應操作會回報 limitation，不會改用未登錄的替代工具。
+- EZ Tools 2026.11 版需要 **.NET 10** 執行階段（Microsoft.NETCore.App，`net10.0`）。執行
+  EvtxECmd、PECmd、AmcacheParser、RECmd、MFTECmd 前請先安裝對應執行階段。
 - SrumECmd、舊版 YARA、KAPE、Volatility 3、WinPmem 在 manifest 中沒有 pin，不會被自動選用。
 - 實驗室分析不需要 Sysinternals；它只用於 `local-forensic` 即時調查。
 

@@ -39,6 +39,7 @@ installed from pinned GitHub release assets before or after `portable_setup.py`:
 ```powershell
 python bootstrap_tools.py --verify
 python bootstrap_tools.py --install --accept-licenses
+python bootstrap_tools.py --upgrade --accept-licenses
 ```
 
 For air-gapped hosts, place the release ZIPs in a staging folder and use

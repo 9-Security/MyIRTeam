@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_bootstrap_module() -> object:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     spec = importlib.util.spec_from_file_location("bootstrap_tools_test", ROOT / "bootstrap_tools.py")
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)

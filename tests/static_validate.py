@@ -3,7 +3,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
 import sys
@@ -23,6 +22,8 @@ EXTERNAL_TOOL_MANIFEST = ROOT / "External Tools" / "external_tools_manifest.json
 PORTABLE_LAUNCHER = ROOT / "portable_mcp.py"
 PORTABLE_SETUP = ROOT / "portable_setup.py"
 BOOTSTRAP_TOOLS = ROOT / "bootstrap_tools.py"
+BOOTSTRAP_LIB = ROOT / "bootstrap_lib.py"
+BOOTSTRAP_SIGNATURE = ROOT / "bootstrap_signature.py"
 BOOTSTRAP = ROOT / "BOOTSTRAP.md"
 GITIGNORE = ROOT / ".gitignore"
 SOURCE_CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -250,6 +251,20 @@ def mcp_audited_tools(server_path: Path) -> set[str]:
             audited.add(tool_name)
     return audited
 
+
+
+def dict_string_constant(path: Path, name: str) -> dict[str, str]:
+    """Return a module-level dict of string literals, such as BUNDLED_EZTOOLS_VERSIONS."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
+        ):
+            value = ast.literal_eval(node.value)
+            if isinstance(value, dict):
+                return {str(key): str(item) for key, item in value.items()}
+    fail(f"{path.name} must define {name} as a dict of string literals.")
+    return {}
 
 def string_constants(source_path: Path) -> dict[str, str]:
     """Module-level ``NAME = "text"`` and ``NAME: str = "text"`` constants."""
@@ -758,6 +773,18 @@ def main() -> int:
         "recmd": ("artifact-forensic", "RECMD_EXPECTED_SHA256"),
         "mftecmd": ("artifact-forensic", "MFTECMD_EXPECTED_SHA256"),
     }
+    ez_label_by_tool = {
+        "evtxecmd": "EvtxECmd",
+        "pecmd": "PECmd",
+        "amcacheparser": "AmcacheParser",
+        "recmd": "RECmd",
+        "mftecmd": "MFTECmd",
+    }
+    tested_ez_versions = dict_string_constant(ARTIFACT_MCP_SERVER, "BUNDLED_EZTOOLS_VERSIONS")
+    for tool_id, label in ez_label_by_tool.items():
+        entries = [item for item in external_manifest.get("tools", []) if item.get("id") == tool_id]
+        if len(entries) == 1 and entries[0].get("version") != tested_ez_versions.get(label):
+            fail(f"{tool_id} manifest version must equal BUNDLED_EZTOOLS_VERSIONS[{label!r}].")
     source_pin_by_tool = {
         "hayabusa": (ARTIFACT_MCP_SERVER, "BUNDLED_HAYABUSA_SHA256"),
         "capa": (ARTIFACT_MCP_SERVER, "BUNDLED_CAPA_SHA256"),
@@ -789,21 +816,37 @@ def main() -> int:
         fail("External tool policy.auto_download must remain false.")
     if external_policy.get("bootstrap_script") != "bootstrap_tools.py":
         fail("External tool policy.bootstrap_script must name bootstrap_tools.py.")
+    if not str(external_policy.get("trust_modes", "")).strip():
+        fail("External tool policy.trust_modes must document download trust models.")
     github_release_re = re.compile(
         r"^https://github\.com/[^/]+/[^/]+/releases/download/[^/]+/.+\Z"
     )
+    ez_release_re = re.compile(
+        r"^https://download\.ericzimmermanstools\.com/net/[^/]+\.zip\Z"
+    )
+    thumbprint_re = re.compile(r"^[0-9A-F]{40}$")
+
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    import bootstrap_lib as bootstrap_plain_names
 
     def validate_plain_dest_name(dest_name: str, tool_id: str) -> None:
-        if not dest_name or dest_name in {".", ".."} or any(c in dest_name for c in ("/", "\\", ":")):
-            fail(f"{tool_id} download member destinations must be plain file names.")
-        if dest_name != os.path.basename(dest_name):
-            fail(f"{tool_id} download member destinations must be plain file names.")
+        try:
+            bootstrap_plain_names.plain_dest_name(dest_name)
+        except ValueError as exc:
+            fail(f"{tool_id}: {exc}")
 
     for entry in external_tools:
-        if "download" not in entry:
-            continue
         download = entry.get("download")
         tool_id = str(entry.get("id", ""))
+        signature_trust = entry.get("signature_trust")
+        has_download = isinstance(download, dict) and bool(download)
+        has_signature = isinstance(signature_trust, dict) and bool(signature_trust)
+        has_archive_pins = has_download and "archive_sha256" in download
+        if not has_download:
+            continue
+        if has_archive_pins == has_signature:
+            fail(f"{tool_id} must declare exactly one download trust mode.")
         if not isinstance(download, dict) or not download:
             fail(f"{tool_id} download must be a non-empty object when present.")
         version = str(entry.get("version", ""))
@@ -812,46 +855,96 @@ def main() -> int:
         if not version:
             fail(f"{tool_id} download entry requires a pinned version.")
         url = str(download.get("url", ""))
-        if not github_release_re.match(url):
-            fail(f"{tool_id} download.url must be a github.com releases asset URL.")
-        tag = url.split("/releases/download/", 1)[1].split("/", 1)[0]
-        if version not in tag:
-            fail(f"{tool_id} download URL tag must contain version {version!r}.")
-        archive_sha256 = str(download.get("archive_sha256", "")).lower()
-        if not re.fullmatch(r"[0-9a-f]{64}", archive_sha256):
-            fail(f"{tool_id} download.archive_sha256 must be a 64-char hex digest.")
-        archive_size = download.get("archive_size")
-        if isinstance(archive_size, bool) or not isinstance(archive_size, int) or archive_size <= 0:
-            fail(f"{tool_id} download.archive_size must be a positive integer.")
         if not str(download.get("license", "")).strip():
             fail(f"{tool_id} download.license must be non-empty.")
-        members = download.get("members")
-        if not isinstance(members, dict) or not members:
-            fail(f"{tool_id} download.members must be a non-empty object.")
-        exe_dest_count = 0
-        dest_folded: set[str] = set()
-        for dest_name in members.values():
-            if not isinstance(dest_name, str):
-                fail(f"{tool_id} download member destinations must be plain file names.")
-            validate_plain_dest_name(dest_name, tool_id)
-            folded = dest_name.casefold()
-            if folded in dest_folded:
-                fail(f"{tool_id} download member destinations must be unique (case-insensitive).")
-            dest_folded.add(folded)
-            if dest_name.casefold() == exe_name.casefold():
-                exe_dest_count += 1
-        if exe_dest_count != 1:
-            fail(
-                f"{tool_id} download.members must map exactly one archive member to {exe_name!r}."
-            )
-    bootstrap_constants = string_constants(BOOTSTRAP_TOOLS)
-    hardcoded_bootstrap_pins = sorted(
-        name for name, value in bootstrap_constants.items() if re.fullmatch(r"[0-9a-fA-F]{64}", value)
-    )
+        if has_archive_pins:
+            if not github_release_re.match(url):
+                fail(f"{tool_id} download.url must be a github.com releases asset URL.")
+            tag = url.split("/releases/download/", 1)[1].split("/", 1)[0]
+            if version not in tag:
+                fail(f"{tool_id} download URL tag must contain version {version!r}.")
+            archive_sha256 = str(download.get("archive_sha256", "")).lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", archive_sha256):
+                fail(f"{tool_id} download.archive_sha256 must be a 64-char hex digest.")
+            archive_size = download.get("archive_size")
+            if isinstance(archive_size, bool) or not isinstance(archive_size, int) or archive_size <= 0:
+                fail(f"{tool_id} download.archive_size must be a positive integer.")
+            members = download.get("members")
+            if not isinstance(members, dict) or not members:
+                fail(f"{tool_id} download.members must be a non-empty object.")
+            exe_dest_count = 0
+            dest_folded: set[str] = set()
+            for dest_name in members.values():
+                if not isinstance(dest_name, str):
+                    fail(f"{tool_id} download member destinations must be plain file names.")
+                validate_plain_dest_name(dest_name, tool_id)
+                folded = dest_name.casefold()
+                if folded in dest_folded:
+                    fail(f"{tool_id} download member destinations must be unique (case-insensitive).")
+                dest_folded.add(folded)
+                if dest_name.casefold() == exe_name.casefold():
+                    exe_dest_count += 1
+            if exe_dest_count != 1:
+                fail(
+                    f"{tool_id} download.members must map exactly one archive member to {exe_name!r}."
+                )
+        else:
+            if not ez_release_re.match(url):
+                fail(f"{tool_id} download.url must be an EZ Tools /net/<Tool>.zip URL.")
+            max_archive_size = download.get("max_archive_size")
+            if (
+                isinstance(max_archive_size, bool)
+                or not isinstance(max_archive_size, int)
+                or max_archive_size <= 0
+            ):
+                fail(f"{tool_id} download.max_archive_size must be a positive integer.")
+            archive_root = download.get("archive_root", "")
+            if not isinstance(archive_root, str):
+                fail(f"{tool_id} download.archive_root must be a string.")
+            if archive_root and not archive_root.endswith("/"):
+                fail(f"{tool_id} download.archive_root must be empty or end with /.")
+            if not isinstance(signature_trust, dict) or not signature_trust:
+                fail(f"{tool_id} signature_trust must be present for EZ download entries.")
+            if not str(signature_trust.get("signer_subject", "")).strip():
+                fail(f"{tool_id} signature_trust.signer_subject must be non-empty.")
+            if not str(signature_trust.get("signer_issuer", "")).strip():
+                fail(f"{tool_id} signature_trust.signer_issuer must be non-empty.")
+            thumbprints = signature_trust.get("signer_thumbprints")
+            if not isinstance(thumbprints, list) or not thumbprints:
+                fail(f"{tool_id} signature_trust.signer_thumbprints must be a non-empty list.")
+            for item in thumbprints:
+                if not isinstance(item, str) or not thumbprint_re.fullmatch(item):
+                    fail(f"{tool_id} signature_trust.signer_thumbprints must be 40-char uppercase hex.")
+            revoked = signature_trust.get("revoked_thumbprints", [])
+            if not isinstance(revoked, list):
+                fail(f"{tool_id} signature_trust.revoked_thumbprints must be a list.")
+            for item in revoked:
+                if not isinstance(item, str) or not thumbprint_re.fullmatch(item):
+                    fail(f"{tool_id} signature_trust.revoked_thumbprints must be 40-char uppercase hex.")
+            tested_tree = signature_trust.get("tested_tree_sha256")
+            if not isinstance(tested_tree, str) or not re.fullmatch(r"[0-9a-f]{64}", tested_tree):
+                fail(f"{tool_id} signature_trust.tested_tree_sha256 must be 64-char lowercase hex.")
+            if not isinstance(signature_trust.get("require_timestamp"), bool):
+                fail(f"{tool_id} signature_trust.require_timestamp must be boolean.")
+            allowlist = signature_trust.get("unsigned_allowlist", {})
+            if not isinstance(allowlist, dict):
+                fail(f"{tool_id} signature_trust.unsigned_allowlist must be an object.")
+            for name, digest in allowlist.items():
+                validate_plain_dest_name(str(name), tool_id)
+                if not re.fullmatch(r"[0-9a-f]{64}", str(digest)):
+                    fail(f"{tool_id} unsigned_allowlist hashes must be 64-char lowercase hex.")
+    hardcoded_bootstrap_pins: list[str] = []
+    for bootstrap_path in (BOOTSTRAP_TOOLS, BOOTSTRAP_LIB, BOOTSTRAP_SIGNATURE):
+        bootstrap_constants = string_constants(bootstrap_path)
+        hardcoded_bootstrap_pins.extend(
+            name
+            for name, value in bootstrap_constants.items()
+            if re.fullmatch(r"[0-9a-fA-F]{64}", value)
+        )
     if hardcoded_bootstrap_pins:
         fail(
-            "bootstrap_tools.py must read SHA-256 pins from external_tools_manifest.json, "
-            f"not hard-code them: {hardcoded_bootstrap_pins}"
+            "bootstrap installer modules must read SHA-256 pins from external_tools_manifest.json, "
+            f"not hard-code them: {sorted(hardcoded_bootstrap_pins)}"
         )
     missing_optional_tools: list[str] = []
     for tool_id, (server_id, env_name) in pin_config_by_tool.items():

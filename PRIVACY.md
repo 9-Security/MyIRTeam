@@ -159,11 +159,15 @@ Facts enforced in code and tests:
 
 - **`bootstrap_tools.py` is the only project component that downloads anything**, and
   only when you pass `--install` with `--accept-licenses` (without `--from-dir`). It
-  fetches the pinned release archives named in
-  `External Tools/external_tools_manifest.json` from `github.com` and GitHub's
-  release-asset hosts, and refuses any other host. MCP servers never download tools.
-  The external tools' own network behaviour, such as Sigcheck's revocation check, is
-  described below.
+  fetches release archives named in `External Tools/external_tools_manifest.json`
+  from `github.com` and GitHub's release-asset hosts, and EZ Tools ZIPs from
+  `download.ericzimmermanstools.com` (redirects on that host only). MCP servers
+  never download tools.   `bootstrap_tools.py --verify --signatures` may contact
+  online certificate revocation services while checking Authenticode signatures.
+  MyIRTeam does not rely on that revocation status for EZ Tools install allowlisting;
+  manifest `signer_thumbprints`, `revoked_thumbprints`, and optional
+  `--trust-thumbprint` are the controls. The external tools' own network behaviour,
+  such as Sigcheck's revocation check, is described below.
 - **`tests/test_no_network.py` is a static check** (it does not observe live traffic).
   It asserts MCP runtime Python under `core-mcp/`, `mcp-server/`, `ir-collect-mcp/`,
   `artifact-forensic-mcp/`, `myirteam_common/`, and
@@ -204,7 +208,8 @@ pip download -r core-mcp\requirements.txt -d wheels --platform win_amd64 --pytho
    `python bootstrap_tools.py --install --accept-licenses` on the staging
    machine, or download the same ZIPs and use
    `python bootstrap_tools.py --install --from-dir <folder> --accept-licenses` on either
-   host.
+   host. Use the manifest URL's ZIP file name in that folder (for example
+   `EvtxECmd.zip`).
 
 Copy the project tree, wheels directory, and verified tools to the air-gapped
 analysis host. On that host:

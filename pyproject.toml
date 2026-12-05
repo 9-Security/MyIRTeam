@@ -68,6 +68,8 @@ ignore = ["E501"]
 "*/server.py" = ["E402"]
 "mcp-server/autoruns_mcp.py" = ["E402"]
 "tests/*.py" = ["E402"]
+"bootstrap_tools.py" = ["E402"]
+"bootstrap_signature.py" = ["E402"]
 "*/tests/*.py" = ["E402"]
 
 [tool.mypy]
@@ -79,6 +81,8 @@ files = [
     "portable_setup.py",
     "portable_mcp.py",
     "bootstrap_tools.py",
+    "bootstrap_lib.py",
+    "bootstrap_signature.py",
     "artifact-forensic-mcp/artifact_forensic",
     "ir-collect-mcp/ir_collect",
     "mcp-server/local_forensic",

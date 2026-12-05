@@ -150,6 +150,81 @@ def main() -> None:
         else:
             assert json.loads(rendered_client) == config
 
+    with tempfile.TemporaryDirectory() as temp_dir:
+        fake_root = Path(temp_dir)
+        (fake_root / "External Tools").mkdir(parents=True)
+        evtx = next(tool for tool in external["tools"] if tool["id"] == "evtxecmd")
+        tool_path = fake_root / evtx["stable_relative_path"]
+        tool_path.parent.mkdir(parents=True)
+        tool_path.write_bytes(b"local-evtx-build")
+        local_hash = __import__("hashlib").sha256(b"local-evtx-build").hexdigest()
+        (fake_root / "External Tools" / "external_tools_manifest.json").write_text(
+            json.dumps(external), encoding="utf-8"
+        )
+        (fake_root / "External Tools" / "local_pins.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "tools": {
+                        "evtxecmd": {
+                            "sha256": local_hash,
+                            "version": "2099.1.0",
+                            "tested": False,
+                            "signer_thumbprint": "6E4DFF698F9636009E8A072D3C147EA21DF60F21",
+                            "source_url": evtx["download"]["url"],
+                            "installed_at_utc": "2026-01-01T00:00:00+00:00",
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        with contextlib.redirect_stderr(io.StringIO()) as pin_stderr_load:
+            pins = setup.load_tool_pins(fake_root, prefer_local_pins=True)
+        assert pins["artifact-forensic"]["EVTXECMD_EXPECTED_SHA256"] == local_hash
+        assert "local_pins.json" in pin_stderr_load.getvalue()
+        stale = json.loads(
+            (fake_root / "External Tools" / "local_pins.json").read_text(encoding="utf-8")
+        )
+        stale["tools"]["evtxecmd"]["sha256"] = "0" * 64
+        (fake_root / "External Tools" / "local_pins.json").write_text(
+            json.dumps(stale), encoding="utf-8"
+        )
+        pins = setup.load_tool_pins(fake_root, prefer_local_pins=True)
+        assert pins["artifact-forensic"]["EVTXECMD_EXPECTED_SHA256"] == evtx["sha256"].lower()
+        (fake_root / "External Tools" / "local_pins.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "tools": {
+                        "evtxecmd": {
+                            "sha256": local_hash,
+                            "version": "2099.1.0",
+                            "tested": False,
+                            "signer_thumbprint": "6E4DFF698F9636009E8A072D3C147EA21DF60F21",
+                            "source_url": evtx["download"]["url"],
+                            "installed_at_utc": "2026-01-01T00:00:00+00:00",
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        shutil.copy2(ROOT / "portable_mcp.py", fake_root / "portable_mcp.py")
+        (fake_root / "evidence").mkdir()
+        (fake_root / "yara-rules").mkdir()
+        original_root = setup.PROJECT_ROOT
+        setup.PROJECT_ROOT = fake_root
+        try:
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                assert setup.main(["--stdout", "--client", "generic"]) == 0
+            payload = json.loads(stdout.getvalue())
+            assert payload["mcpServers"]["artifact-forensic"]["env"]["EVTXECMD_EXPECTED_SHA256"] == local_hash
+        finally:
+            setup.PROJECT_ROOT = original_root
+
     print("Portable config tests passed.")
 
 

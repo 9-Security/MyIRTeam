@@ -170,12 +170,26 @@ BUNDLED_YARA_SHA256 = "1c45eb279d820aba81fd41c22384428ebe44037cf5793be4b52a9d3b3
 BUNDLED_YARA_VERSION = "4.5.5"
 BUNDLED_YARAX_SHA256 = "d6a7b3e120b422c057bc958edcd09f0454ab1d607c613e7c164f9d478eabbf9f"
 BUNDLED_YARAX_VERSION = "1.19.0"
-BUNDLED_EVTXECMD_SHA256 = "de169b2ac7f6b1e54a684e0cddda30223651937b75941b21ea53a98f5a2502ee"
-BUNDLED_PECMD_SHA256 = "8ef7357917c363641af503c95ae63cf132a717e0bb86748ae01ee2584c517cbe"
-BUNDLED_AMCACHEPARSER_SHA256 = "344f5c8f289777677d2f7f93ca8525705f4670025331a56e88fdfd8bb8fa5f1a"
-BUNDLED_RECMD_SHA256 = "89b1ff3ad30d79bf919f5bfefa755b25cc067815e8e11052c2d52392122c0387"
-BUNDLED_MFTECMD_SHA256 = "2f0251ff15e5c3559967523661e2bb77dc4a1cbc7ae56aa146c9c65270a517f6"
-BUNDLED_EZTOOLS_VERSION = "2026.5.0"
+BUNDLED_EVTXECMD_SHA256 = "8d3ea1c692cca1c2c8ac84d06c669532f17ed51a552f0f48417f59647a232f91"
+BUNDLED_PECMD_SHA256 = "6a5eea1fed359143c198c5571c3ce52731f2b1ad4644c423868660e6f6b22127"
+BUNDLED_AMCACHEPARSER_SHA256 = "6faf58bac8818fc3f0be6b3043207b1ab311bc358d77f04d06e14d3c2532a053"
+BUNDLED_RECMD_SHA256 = "488dad61c256eaab650bc5b51d82ff841a856289f4135636f532bfa95839c990"
+BUNDLED_MFTECMD_SHA256 = "28f6a91643ba70a71162875c81886fa637a5e8b8dae4ad949e9d788d69488c91"
+# Tested build per EZ tool. Upstream versions each tool separately, so they can differ.
+BUNDLED_EZTOOLS_VERSIONS = {
+    "EvtxECmd": "2026.11.0",
+    "PECmd": "2026.11.0",
+    "AmcacheParser": "2026.11.0",
+    "RECmd": "2026.11.0",
+    "MFTECmd": "2026.11.1",
+}
+BUNDLED_EZTOOLS_SHA256 = {
+    "EvtxECmd": BUNDLED_EVTXECMD_SHA256,
+    "PECmd": BUNDLED_PECMD_SHA256,
+    "AmcacheParser": BUNDLED_AMCACHEPARSER_SHA256,
+    "RECmd": BUNDLED_RECMD_SHA256,
+    "MFTECmd": BUNDLED_MFTECMD_SHA256,
+}
 DEFAULT_RECMD_BATCH_DIR = PROJECT_ROOT / "External Tools" / "EZTools" / "RECmd" / "BatchExamples"
 BUNDLED_RECMD_DFIR_PROFILE_SHA256 = "6fada377d185ab48f40b89f2dfb3f2f154db7b6753ed378b55fec4c4903b38b8"
 BUNDLED_RECMD_REGISTRY_ASEPS_PROFILE_SHA256 = "d33b400502f1d386b18df73134865f2de790dfa8f8c9ff137e96483c3e3094c3"
@@ -541,7 +555,7 @@ def parse_windows_artifact_with_eztools_impl(
             ),
             "provenance": {
                 "tool_name": descriptor["label"],
-                "tool_version": BUNDLED_EZTOOLS_VERSION,
+                "tool_version": ez_tested_version(descriptor["label"], descriptor["expected_sha256"]),
                 "evidence_digest": source_digest_before,
                 "source_folder": str(source.parent),
                 "analyzed_copy": False,
@@ -598,6 +612,26 @@ def parse_archive_member_with_eztools_impl(
     )
 
 
+def ez_analyzer_descriptor(
+    path: Path,
+    expected_sha256: str | None,
+    bundled_sha256: str,
+    label: str,
+    version_args: list[str],
+) -> dict[str, Any]:
+    descriptor = analyzer_descriptor(path, expected_sha256, label, version_args)
+    descriptor["tested_build"] = (expected_sha256 or "").lower() == bundled_sha256.lower()
+    descriptor["tested_version"] = BUNDLED_EZTOOLS_VERSIONS[label]
+    return descriptor
+
+
+def ez_tested_version(label: str, expected_sha256: str | None) -> str | None:
+    """Return the tested version when the configured pin is the tested build, else None."""
+    if (expected_sha256 or "").lower() == BUNDLED_EZTOOLS_SHA256[label].lower():
+        return BUNDLED_EZTOOLS_VERSIONS[label]
+    return None
+
+
 def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
     hayabusa_integrity = integrity_status(cfg)
     hayabusa_version = None
@@ -642,33 +676,38 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
             ["--version"],
             optional=True,
         ),
-        "evtxecmd": analyzer_descriptor(
+        "evtxecmd": ez_analyzer_descriptor(
             cfg.evtxecmd_exe_path,
             cfg.evtxecmd_expected_sha256,
+            BUNDLED_EVTXECMD_SHA256,
             "EvtxECmd",
             ["--version"],
         ),
-        "pecmd": analyzer_descriptor(
+        "pecmd": ez_analyzer_descriptor(
             cfg.pecmd_exe_path,
             cfg.pecmd_expected_sha256,
+            BUNDLED_PECMD_SHA256,
             "PECmd",
             ["--version"],
         ),
-        "amcacheparser": analyzer_descriptor(
+        "amcacheparser": ez_analyzer_descriptor(
             cfg.amcacheparser_exe_path,
             cfg.amcacheparser_expected_sha256,
+            BUNDLED_AMCACHEPARSER_SHA256,
             "AmcacheParser",
             ["--version"],
         ),
-        "recmd": analyzer_descriptor(
+        "recmd": ez_analyzer_descriptor(
             cfg.recmd_exe_path,
             cfg.recmd_expected_sha256,
+            BUNDLED_RECMD_SHA256,
             "RECmd",
             ["--version"],
         ),
-        "mftecmd": analyzer_descriptor(
+        "mftecmd": ez_analyzer_descriptor(
             cfg.mftecmd_exe_path,
             cfg.mftecmd_expected_sha256,
+            BUNDLED_MFTECMD_SHA256,
             "MFTECmd",
             ["--version"],
         ),

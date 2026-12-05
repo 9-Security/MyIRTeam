@@ -36,6 +36,7 @@ python portable_setup.py
 ```powershell
 python bootstrap_tools.py --verify
 python bootstrap_tools.py --install --accept-licenses
+python bootstrap_tools.py --upgrade --accept-licenses
 ```
 
 實體隔離主機請先把發行 ZIP 放在暫存資料夾，再執行

@@ -77,11 +77,11 @@ Get-FileHash "<path>" -Algorithm SHA256
 |---|---|---|---|---|---|
 | 3.1 | IR_Collect (the lab needs a copy too) | 0.26.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
 | 3.2 | Hayabusa | 3.10.0 | `External Tools/Hayabusa/hayabusa.exe` | `HAYABUSA_EXPECTED_SHA256` | ☐ |
-| 3.3 | EvtxECmd | 2026.5.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
-| 3.4 | PECmd | 2026.5.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |
-| 3.5 | AmcacheParser | 2026.5.0 | `External Tools/EZTools/AmcacheParser/AmcacheParser.exe` | `AMCACHEPARSER_EXPECTED_SHA256` | ☐ |
-| 3.6 | RECmd | 2026.5.0 | `External Tools/EZTools/RECmd/RECmd.exe` | `RECMD_EXPECTED_SHA256` | ☐ |
-| 3.7 | MFTECmd | 2026.5.0 | `External Tools/EZTools/MFTECmd/MFTECmd.exe` | `MFTECMD_EXPECTED_SHA256` | ☐ |
+| 3.3 | EvtxECmd | 2026.11.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
+| 3.4 | PECmd | 2026.11.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |
+| 3.5 | AmcacheParser | 2026.11.0 | `External Tools/EZTools/AmcacheParser/AmcacheParser.exe` | `AMCACHEPARSER_EXPECTED_SHA256` | ☐ |
+| 3.6 | RECmd | 2026.11.0 | `External Tools/EZTools/RECmd/RECmd.exe` | `RECMD_EXPECTED_SHA256` | ☐ |
+| 3.7 | MFTECmd | 2026.11.1 | `External Tools/EZTools/MFTECmd/MFTECmd.exe` | `MFTECMD_EXPECTED_SHA256` | ☐ |
 | 3.8 | capa | 7.1.0 | `External Tools/Malware/capa/capa.exe` | `CAPA_EXPECTED_SHA256` | ☐ |
 | 3.9 | YARA-X | 1.19.0 | `External Tools/Malware/YARA-X/yr.exe` | `YARAX_EXPECTED_SHA256` | ☐ |
 
@@ -91,6 +91,9 @@ Notes:
   the version and source first.
 - A missing tool is an allowed deployment state: the affected operations report a
   limitation and never switch to an unregistered substitute.
+- EZ Tools 2026.11 builds require the **.NET 10** runtime (Microsoft.NETCore.App,
+  `net10.0`). Install the matching runtime before running EvtxECmd, PECmd,
+  AmcacheParser, RECmd, or MFTECmd.
 - SrumECmd, older YARA, KAPE, Volatility 3, and WinPmem have no pin in the
   manifest and are never selected automatically.
 - Lab analysis does not need Sysinternals; it is used only for live
