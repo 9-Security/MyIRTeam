@@ -10,17 +10,12 @@ import subprocess
 import sys
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-
-
 SERVER_INSTRUCTIONS = (
     "MyIRTeam local-forensic provides bounded live-host evidence, not verdicts. "
     "Use it only after myirteam-core resolves a workflow. Evidence Envelope v1 is "
     "the default. Never replace a failed call with Shell, PowerShell, Python, or "
     "a direct forensic CLI."
 )
-mcp = FastMCP("ForensicToolbox", instructions=SERVER_INSTRUCTIONS)
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
@@ -28,6 +23,12 @@ if str(BASE_DIR) not in sys.path:
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
 from myirteam_common.annotations import LIVE_READ_ONLY_ANNOTATIONS
 from myirteam_common.ledger import EvidenceLedger, audited
+from myirteam_common.mcp_server import create_myirteam_server
+
+mcp = create_myirteam_server(
+    "ForensicToolbox",
+    instructions=SERVER_INSTRUCTIONS,
+)
 
 SERVER_DIR = Path(__file__).resolve().parent
 if str(SERVER_DIR) not in sys.path:
@@ -133,6 +134,7 @@ def run_sysinternals_tool(
         result = subprocess.run(
             cmd,
             capture_output=True,
+            stdin=subprocess.DEVNULL,
             timeout=timeout_seconds,
             check=False,
             creationflags=creationflags,
@@ -183,6 +185,7 @@ def run_powershell_json(
         result = subprocess.run(
             [executable, "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True,
+            stdin=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
             errors="replace",

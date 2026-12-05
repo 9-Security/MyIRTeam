@@ -35,29 +35,23 @@ MODULE_PATH = ROOT / "server.py"
 NUL_PATH = "evidence\x00name"
 
 
-class FakeFastMCP:
-    def __init__(self, _name: str, **kwargs: Any) -> None:
-        self.instructions = kwargs.get("instructions")
-
-    def tool(self, **_kwargs: Any):
-        def decorator(function):
-            return function
-
-        return decorator
-
-    def run(self) -> None:
-        pass
-
-
 def load_module() -> types.ModuleType:
     os.environ["MYIRTEAM_LEDGER"] = "off"
     os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
-    fastmcp = types.ModuleType("mcp.server.fastmcp")
-    fastmcp.FastMCP = FakeFastMCP  # type: ignore[attr-defined]
-    fastmcp.Context = type("Context", (), {})  # type: ignore[attr-defined]
-    sys.modules.setdefault("mcp", types.ModuleType("mcp"))
-    sys.modules.setdefault("mcp.server", types.ModuleType("mcp.server"))
-    sys.modules.setdefault("mcp.server.fastmcp", fastmcp)
+
+    stub_root = Path(__file__).resolve()
+    for _ in range(8):
+        stub_path = stub_root / "tests" / "mcp_source_stub.py"
+        if stub_path.is_file():
+            break
+        stub_root = stub_root.parent
+    else:
+        raise RuntimeError("mcp_source_stub.py not found")
+    spec = importlib.util.spec_from_file_location("mcp_source_stub", stub_path)
+    assert spec and spec.loader
+    stub_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stub_mod)
+    stub_mod.install_mcp_source_stubs()
     spec = importlib.util.spec_from_file_location("artifact_forensic_tools_test", MODULE_PATH)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)

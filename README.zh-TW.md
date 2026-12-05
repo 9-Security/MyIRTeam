@@ -83,7 +83,8 @@ pip install -r ir-collect-mcp\requirements.txt
 pip install -r artifact-forensic-mcp\requirements.txt
 ```
 
-目前四個 server 統一鎖定 MCP Python SDK 穩定 v1 API（`mcp>=1.27,<2`）；
+目前四個 server 統一鎖定 MCP Python SDK v2 線（`mcp>=2.3,<3`），支援至 MCP 協定
+2026-07-28，並以序列化同步工具執行維持 v1 語意；
 升級到 v2 必須另行完成相容性驗證。
 
 接著依目前專案位置自動產生 MCP 設定：

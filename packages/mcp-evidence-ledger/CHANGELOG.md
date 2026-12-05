@@ -14,5 +14,8 @@ First standalone release, extracted from MyIRTeam's evidence ledger.
   `verify --anchor SEQ:PREV_RECORD_HASH`.
 - `audited` decorator for sync and async tools with `before_call` and
   `wrap_result` hooks; an exception from `before_call` is recorded.
+  Framework-injected values (an MCP `Context`, or a parameter annotated
+  `Annotated[T, Resolve(...)]` for MCP Python SDK v2 resolvers) are not
+  recorded as tool arguments. Appends are safe from concurrent threads.
 - `ResponseAdapter` protocol and `PlainResponseAdapter`.
 - `mcp-ledger` console script and `python -m mcp_evidence_ledger`.

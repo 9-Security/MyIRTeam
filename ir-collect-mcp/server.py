@@ -25,14 +25,22 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from typing import Any
+from dataclasses import dataclass
+from typing import Annotated, Any
 
-from mcp.server.fastmcp import Context, FastMCP
-
+from mcp.server.elicitation import (
+    AcceptedElicitation,
+    CancelledElicitation,
+    DeclinedElicitation,
+)
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.resolve import Elicit, Resolve
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from myirteam_common.mcp_server import create_myirteam_server
 
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
 from myirteam_common.annotations import (
@@ -129,7 +137,10 @@ SERVER_INSTRUCTIONS = (
     "myirteam-core resolves a workflow. Evidence Envelope v1 is the default; facts "
     "and Guided Hunt matches are not verdicts. Never bypass MCP with a CLI or script."
 )
-mcp = FastMCP("ir-collect", instructions=SERVER_INSTRUCTIONS)
+mcp = create_myirteam_server(
+    "ir-collect",
+    instructions=SERVER_INSTRUCTIONS,
+)
 
 BUNDLED_IRCOLLECT_SHA256 = "28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00"
 
@@ -495,6 +506,13 @@ def collect_triage_package_gates(cfg: Config, evidence_id: str = "",
         eid = safe_evidence_id(evidence_id)
     except ValueError as exc:
         return {"error": str(exc)}
+    out_dir = cfg.collect_dir or (cfg.work_dir / "collections")
+    existing = [path for path in (out_dir / f"{eid}.zip", out_dir / f"{eid}.zip.sha256") if path.exists()]
+    if existing:
+        # Never overwrite collected evidence, and never report an older ZIP as this run's output.
+        return {"error": f"evidence_id {eid!r} is already used in the collection directory; "
+                         "choose a new evidence_id. Existing evidence is left untouched.",
+                "existing": [path.name for path in existing]}
     return {"ready": True, "evidence_id": eid, "integrity": integrity}
 
 
@@ -538,6 +556,57 @@ def collection_elicitation_message(evidence_id: str, cfg: Config) -> str:
         "This is NOT zero-footprint: it writes output on this host and can overwrite "
         "unallocated space. Prefer analysing an already-collected package."
     )
+
+
+AUTO_EVIDENCE_ID_LABEL = "(auto-generated when collection starts)"
+
+
+@dataclass(frozen=True)
+class _CollectionGateFailure:
+    gates: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _ElicitationUnavailable:
+    error: str
+
+
+def _client_supports_form_elicitation(ctx: Context) -> bool:
+    capabilities = ctx.client_capabilities
+    elicitation = capabilities.elicitation if capabilities is not None else None
+    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+
+
+def resolve_collection_operator_approval(
+    ctx: Context,
+    evidence_id: str = "",
+    acknowledge_live_response: bool = False,
+) -> (
+    Elicit[Any]
+    | _CollectionGateFailure
+    | _ElicitationUnavailable
+    | AcceptedElicitation[Any]
+):
+    """Evaluate collection gates and, when required, ask the operator to approve."""
+    gates = collect_triage_package_gates(CONFIG, evidence_id, acknowledge_live_response)
+    if "error" in gates:
+        return _CollectionGateFailure(gates=gates)
+    if not CONFIG.require_elicitation:
+        return AcceptedElicitation(action="accept", data=None)
+    if not _client_supports_form_elicitation(ctx):
+        return _ElicitationUnavailable(
+            error=(
+                "Operator approval through MCP elicitation is required but unavailable "
+                "(client did not declare elicitation support). Collection was not started."
+            )
+        )
+    # The question must be identical on every round: protocol 2026-07-28 pins a
+    # recorded answer to a digest of the exact question. A blank evidence_id would
+    # get a fresh random ID on each gate evaluation, so show a fixed label instead;
+    # the tool body generates the ID once, after approval, and records it.
+    shown_id = gates["evidence_id"] if evidence_id.strip() else AUTO_EVIDENCE_ID_LABEL
+    message = collection_elicitation_message(shown_id, CONFIG)
+    return Elicit(message, collection_approval_model())
 
 
 def evaluate_collection_approval(action: str, data: Any) -> dict[str, Any]:
@@ -769,11 +838,18 @@ def expand_investigation_graph(seed_type: str, seed_value: str, max_depth: int,
 
 @mcp.tool(annotations=GATED_HOST_CHANGING_ANNOTATIONS)
 @audited(LEDGER)
-async def collect_triage_package(
-    ctx: Context,
+def collect_triage_package(
     evidence_id: str = "",
     acknowledge_live_response: bool = False,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
+    *,
+    # Filled by the SDK resolver, never by the caller (not in the input schema).
+    # A marker the resolver returns instead of asking (_CollectionGateFailure,
+    # _ElicitationUnavailable) arrives wrapped as AcceptedElicitation(data=marker).
+    operator_elicitation: Annotated[
+        AcceptedElicitation[Any] | DeclinedElicitation | CancelledElicitation,
+        Resolve(resolve_collection_operator_approval),
+    ],
 ) -> Any:
     """GATED, HIGH-IMPACT, opt-in. Run IR_Collect LIVE collection (`-c`) on THIS host,
     producing a triage ZIP plus its SHA-256. This is a live-response action: it reads
@@ -786,48 +862,49 @@ async def collect_triage_package(
     analyzing an already-collected folder with analyze_artifact_folder. evidence_id
     becomes the ZIP basename (letters/digits/dot/dash/underscore; blank auto-generates
     one). Set response_format='evidence_v1' for the common Evidence Envelope."""
-    import anyio  # MCP SDK dependency; imported lazily for source-only tests.
-
     target = evidence_id or "CURRENT_HOST"
-    # Gate evaluation hashes 9SEC_EvidW.exe and the prompt queries elevation;
-    # both block, so keep them off the MCP event loop.
-    gates = await anyio.to_thread.run_sync(
-        lambda: collect_triage_package_gates(CONFIG, evidence_id, acknowledge_live_response)
+    resolved = (
+        operator_elicitation.data
+        if isinstance(operator_elicitation, AcceptedElicitation)
+        else operator_elicitation
     )
+    if isinstance(resolved, _CollectionGateFailure):
+        return ir_response(
+            response_format,
+            "collect_triage_package",
+            resolved.gates,
+            "live_host",
+            target,
+        )
+    # Re-run non-interactive gates on every round before collection starts.
+    gates = collect_triage_package_gates(CONFIG, evidence_id, acknowledge_live_response)
     if "error" in gates:
         return ir_response(response_format, "collect_triage_package", gates, "live_host", target)
 
     approval: dict[str, Any] | None = None
     if CONFIG.require_elicitation:
-        message = await anyio.to_thread.run_sync(
-            lambda: collection_elicitation_message(gates["evidence_id"], CONFIG)
-        )
-        try:
-            elicited = await ctx.elicit(message, schema=collection_approval_model())
-        except Exception as exc:  # client lacks elicitation support or transport failed
-            refused = {
-                "error": "Operator approval through MCP elicitation is required but unavailable "
-                         f"({type(exc).__name__}: {exc}). Collection was not started.",
-                "requires_elicitation": True,
-            }
-            return ir_response(response_format, "collect_triage_package", refused, "live_host", target)
-        decision = evaluate_collection_approval(
-            str(getattr(elicited, "action", "")),
-            getattr(elicited, "data", None),
-        )
+        if isinstance(resolved, _ElicitationUnavailable):
+            return ir_response(
+                response_format,
+                "collect_triage_package",
+                {"error": resolved.error, "requires_elicitation": True},
+                "live_host",
+                target,
+            )
+        action = operator_elicitation.action
+        data = operator_elicitation.data if isinstance(operator_elicitation, AcceptedElicitation) else None
+        # Markers were handled above; anything that is not a real approval form fails
+        # closed in evaluate_collection_approval (approve_live_collection must be True).
+        decision = evaluate_collection_approval(action, data)
         if not decision.get("approved"):
             return ir_response(response_format, "collect_triage_package", decision, "live_host", target)
         approval = decision["operator_approval"]
 
-    result = await anyio.to_thread.run_sync(
-        lambda: collect_triage_package_impl(
-            CONFIG,
-            # Reuse the ID the operator approved; a blank input would otherwise
-            # auto-generate a different ID on the second gate evaluation.
-            gates["evidence_id"],
-            acknowledge_live_response,
-            operator_approval=approval,
-        )
+    result = collect_triage_package_impl(
+        CONFIG,
+        gates["evidence_id"],
+        acknowledge_live_response,
+        operator_approval=approval,
     )
     return ir_response(response_format, "collect_triage_package", result, "live_host", target)
 

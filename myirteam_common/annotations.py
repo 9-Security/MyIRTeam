@@ -30,47 +30,47 @@ except ImportError:
     class ToolAnnotations:  # type: ignore[no-redef]
         """Field-compatible stand-in used when the MCP SDK is stubbed out."""
 
-        readOnlyHint: bool | None = None
-        destructiveHint: bool | None = None
-        idempotentHint: bool | None = None
-        openWorldHint: bool | None = None
+        read_only_hint: bool | None = None
+        destructive_hint: bool | None = None
+        idempotent_hint: bool | None = None
+        open_world_hint: bool | None = None
         title: str | None = None
 
 
 # Contract/discovery tools: read fixed project files or transform caller-supplied
 # data (export_iocs); they never touch a host or evidence.
 CORE_CONTRACT_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 
 # Live host triage: read-only, but repeated calls observe changing host state.
 LIVE_READ_ONLY_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=False,
-    openWorldHint=False,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=False,
 )
 
 # Offline analysis of already-collected, allowlisted evidence. Source evidence
 # is never modified; derived output is written only to private work dirs.
 OFFLINE_READ_ONLY_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 
 # Host-changing live collection. destructiveHint is True on purpose: writing
 # output on a suspect host can overwrite unallocated space and slack, which is
 # forensically destructive even when no existing file is deleted.
 GATED_HOST_CHANGING_ANNOTATIONS = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=False,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=False,
 )
 
 READ_ONLY_PROFILE_NAMES = (

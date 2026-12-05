@@ -15,8 +15,9 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
-from typing import Any
+from typing import Annotated, Any
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -330,6 +331,57 @@ def test_verify_errors_and_cli(root: Path) -> None:
     assert json.loads(module_run.stdout)["status"] == "VALID"
 
 
+def test_concurrent_appends(root: Path) -> None:
+    ledger = mel.Ledger("threads", root=root, adapter=DictAdapter())
+
+    def append_once(index: int) -> None:
+        ledger.seal(
+            tool=f"t{index}",
+            arguments={"index": index},
+            started_at_utc="2026-01-01T00:00:00+00:00",
+            duration_ms=1,
+            response={"status": "SUCCESS", "index": index},
+        )
+
+    threads = [threading.Thread(target=append_once, args=(index,)) for index in range(50)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    path = ledger.path
+    assert path is not None
+    verdict = mel.verify_ledger_file(path)
+    assert verdict["status"] == "VALID", verdict
+    assert verdict["records"] == 51, verdict  # genesis + 50 tool calls
+
+
+class Resolve:
+    """Stands in for mcp.server.mcpserver.resolve.Resolve (matched by type name)."""
+
+    def __init__(self, fn: Any) -> None:
+        self.fn = fn
+
+
+def test_injected_parameters_are_not_recorded(root: Path) -> None:
+    ledger = mel.Ledger("injected", root=root, adapter=DictAdapter())
+
+    @mel.audited(ledger)
+    def tool(
+        value: str,
+        approval_elicitation: str = "kept",
+        *,
+        resolved: Annotated[Any, Resolve(lambda: None)] = None,
+    ) -> dict[str, Any]:
+        return {"status": "SUCCESS", "value": value}
+
+    tool("x", resolved=object())
+    path = ledger.path
+    assert path is not None
+    record = json.loads(path.read_text(encoding="utf-8").splitlines()[-1])
+    assert record["arguments"] == {"value": "x", "approval_elicitation": "kept"}, record
+
+
 def main() -> None:
     test_metadata()
     test_format_v1_fixture()
@@ -339,6 +391,8 @@ def main() -> None:
         test_failure_handling,
         test_plain_adapter_and_bounds,
         test_verify_errors_and_cli,
+        test_concurrent_appends,
+        test_injected_parameters_are_not_recorded,
     ]
     for case in cases:
         with tempfile.TemporaryDirectory() as temp_dir:

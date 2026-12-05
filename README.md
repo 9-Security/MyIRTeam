@@ -134,7 +134,9 @@ pip install -r ir-collect-mcp\requirements.txt
 pip install -r artifact-forensic-mcp\requirements.txt
 ```
 
-All four servers pin the stable v1 API of the MCP Python SDK (`mcp>=1.27,<2`);
+All four servers pin the MCP Python SDK v2 line (`mcp>=2.3,<3`) and support MCP
+protocol revisions through 2026-07-28, with serialized synchronous tool execution
+preserving v1 semantics;
 moving to v2 requires a separate compatibility review.
 
 Then generate MCP configuration for the current project location:

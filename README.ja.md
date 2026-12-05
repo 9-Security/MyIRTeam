@@ -126,7 +126,8 @@ pip install -r ir-collect-mcp\requirements.txt
 pip install -r artifact-forensic-mcp\requirements.txt
 ```
 
-4 つのサーバーはすべて MCP Python SDK の安定版 v1 API（`mcp>=1.27,<2`）に固定されています。
+4 つのサーバーはすべて MCP Python SDK v2 系（`mcp>=2.3,<3`）に固定され、MCP プロトコル
+2026-07-28 までをサポートし、同期ツールの直列実行で v1 相当の意味論を保ちます。
 v2 への移行には別途互換性の確認が必要です。
 
 次に、現在のプロジェクト位置に合わせて MCP 設定を生成します。

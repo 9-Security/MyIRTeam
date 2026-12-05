@@ -23,6 +23,29 @@ The MCP evidence allowlists, SHA-256 checks, read-only analysis contract, and ga
 collection controls are security boundaries. Changes to those controls require focused
 tests and explicit review.
 
+`collect_triage_package` evaluates deployment gates on every call, asks the operator
+through MCP elicitation when required, and works on both legacy mid-call elicitation and
+2026-07-28 `InputRequiredResult` retries. On 2026-07-28 the server returns the question
+with a `request_state` token, and the client retries the call with that token and the
+operator's answer in `input_responses`.
+
+- The token is sealed with AES-256-GCM under a per-process key, bound to the ir-collect
+  server, the tool name, and a digest of its arguments, and expires after 10 minutes.
+  Forged, tampered, expired, or foreign tokens are rejected before collection starts. On
+  stdio there is no authenticated caller, so the token is not bound to one; one server
+  process serves one client.
+- Each token is accepted once (`myirteam_common/mcp_server.py`). A client that retries
+  the final round, for example after a timeout during a long collection, gets an error
+  instead of a second collection; one operator approval starts at most one collection.
+- The answer itself (`input_responses`) is not sealed. As in v1, the approval gate trusts
+  the MCP client to relay the operator's answer.
+- An `evidence_id` that already has a ZIP or `.sha256` sidecar in the collection
+  directory is refused before the operator is asked, so a collection never overwrites
+  earlier evidence.
+- Ledger coverage: every call that reaches the tool body is sealed, including refusals.
+  A call that ends before the body is not: the first round that only asks the question,
+  and an answer the SDK rejects as not matching the approval form.
+
 ## EZ Tools trust model
 
 EZ Tools installers trust Authenticode signatures from a pinned ZimTech LLC subject,

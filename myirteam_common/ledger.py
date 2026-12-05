@@ -194,7 +194,7 @@ def audited(ledger: Ledger) -> Callable[[Callable[..., Any]], Callable[..., Any]
     other call. An unknown ``response_format`` is refused the same way, with
     ``UNSUPPORTED_RESPONSE_FORMAT``.
 
-    Apply it below ``@mcp.tool(...)`` so FastMCP registers the audited wrapper.
+    Apply it below ``@mcp.tool(...)`` so the MCP server registers the audited wrapper.
     """
     return _core_audited(ledger, before_call=_response_format_refusal, wrap_result=to_tool_result)
 
