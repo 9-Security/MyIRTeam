@@ -114,7 +114,9 @@ legacy 出力が削除されるまでの間、移行が済んでいない連携�
 任意のツールは [`External Tools/README.md`](External%20Tools/README.md) に従って
 ローカルにインストールしてください。期待されるバージョン、固定パス、SHA-256 は
 [`external_tools_manifest.json`](External%20Tools/external_tools_manifest.json) に
-機械可読な形で記録されています。ソースのみの検証はこれらのツールなしで動作し、ツールを使う
+機械可読な形で記録されています。`python bootstrap_tools.py --install --accept-licenses` は
+Hayabusa、capa、YARA-X、IR_Collect、EZ Tools（.NET 10 ランタイムが必要）をダウンロードして
+検証します。明示的に実行したときだけ動作し、MCP サーバーは何もダウンロードしません。ソースのみの検証はこれらのツールなしで動作し、ツールを使う
 E2E テストは固定されたツールがインストールされるまで `SKIP` を報告します。
 
 ## エージェントへのクイック登録
@@ -127,8 +129,8 @@ pip install -r artifact-forensic-mcp\requirements.txt
 ```
 
 4 つのサーバーはすべて MCP Python SDK v2 系（`mcp>=2.3,<3`）に固定され、MCP プロトコル
-2026-07-28 までをサポートし、同期ツールの直列実行で v1 相当の意味論を保ちます。
-v2 への移行には別途互換性の確認が必要です。
+2025-11-25 と 2026-07-28 に対応します。各サーバーはツール呼び出しを一度に 1 つずつ実行します。
+SDK v3 への移行には別途互換性の確認が必要です。
 
 次に、現在のプロジェクト位置に合わせて MCP 設定を生成します。
 

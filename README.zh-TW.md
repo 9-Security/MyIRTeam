@@ -57,22 +57,24 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 
 所有 `local-forensic`、`ir-collect` 與 `artifact-forensic` 工具預設回傳 `response_format="evidence_v1"`,取得統一的 evidence ID、snapshot、狀態、errors、limitations 與 provenance。`response_format="legacy"` 已預設關閉：未經 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 時，legacy 請求在工具執行前即被拒絕並回傳 `LEGACY_RESPONSE_FORMAT_DISABLED`；此開關僅供尚未遷移的整合在移除前暫時使用。
 
-## Source-only repository
+## 只含原始碼的儲存庫
 
-The public repository contains the MCP source, workflows, schemas, runtime adapters,
-documentation, and anonymous test fixtures. It intentionally excludes:
+公開儲存庫包含 MCP 原始碼、工作流程、schema、執行環境轉接層、文件與匿名化的測試資料，
+並刻意不包含：
 
-- real endpoint evidence, collected ZIP files, sidecars, and forensic reports;
-- machine-specific MCP or agent configuration;
-- third-party executables, DLLs, parser maps/plugins, and rule bundles;
-- the separately built or distributed `9SEC_EvidW.exe` field collector.
+- 真實端點證據、蒐證 ZIP、sidecar 與鑑識報告；
+- 個別機器專屬的 MCP 或 agent 設定；
+- 第三方執行檔、DLL、解析器 map／plugin 與規則包；
+- 另外建置或散布的現場蒐證工具 `9SEC_EvidW.exe`。
 
-Install optional tools locally according to
-[`External Tools/README.md`](External%20Tools/README.md). Their expected versions,
-stable paths, and SHA-256 values remain machine-readable in
-[`external_tools_manifest.json`](External%20Tools/external_tools_manifest.json).
-Source-only validation works without these tools; tool-backed E2E tests report `SKIP`
-until the pinned tools are installed.
+選用工具請依 [`External Tools/README.md`](External%20Tools/README.md) 安裝在本機。
+預期版本、固定路徑與 SHA-256 以機器可讀的形式記錄在
+[`external_tools_manifest.json`](External%20Tools/external_tools_manifest.json)。
+`python bootstrap_tools.py --install --accept-licenses` 會下載並驗證 Hayabusa、capa、
+YARA-X、IR_Collect 與 EZ Tools（EZ Tools 需要 .NET 10 執行環境）；它只在你明確執行時
+才會運作，MCP server 從不下載任何東西。
+沒有這些工具時，source-only 驗證照常可跑；需要工具的 E2E 測試在固定版本的工具安裝前會回報
+`SKIP`。
 
 ## 通用 Agent 快速註冊
 
@@ -83,9 +85,9 @@ pip install -r ir-collect-mcp\requirements.txt
 pip install -r artifact-forensic-mcp\requirements.txt
 ```
 
-目前四個 server 統一鎖定 MCP Python SDK v2 線（`mcp>=2.3,<3`），支援至 MCP 協定
-2026-07-28，並以序列化同步工具執行維持 v1 語意；
-升級到 v2 必須另行完成相容性驗證。
+目前四個 server 統一鎖定 MCP Python SDK v2 線（`mcp>=2.3,<3`），支援 MCP 協定
+2025-11-25 與 2026-07-28。每個 server 一次只執行一個工具呼叫。升級到 SDK v3 必須另行
+完成相容性驗證。
 
 接著依目前專案位置自動產生 MCP 設定：
 

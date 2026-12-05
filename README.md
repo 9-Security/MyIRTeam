@@ -122,6 +122,9 @@ Install optional tools locally according to
 [`External Tools/README.md`](External%20Tools/README.md). Their expected versions,
 stable paths, and SHA-256 values remain machine-readable in
 [`external_tools_manifest.json`](External%20Tools/external_tools_manifest.json).
+`python bootstrap_tools.py --install --accept-licenses` downloads and verifies Hayabusa,
+capa, YARA-X, IR_Collect, and EZ Tools (EZ Tools need the .NET 10 runtime); it runs only
+when you invoke it, and the MCP servers never download anything.
 Source-only validation works without these tools; tool-backed E2E tests report `SKIP`
 until the pinned tools are installed.
 
@@ -134,10 +137,9 @@ pip install -r ir-collect-mcp\requirements.txt
 pip install -r artifact-forensic-mcp\requirements.txt
 ```
 
-All four servers pin the MCP Python SDK v2 line (`mcp>=2.3,<3`) and support MCP
-protocol revisions through 2026-07-28, with serialized synchronous tool execution
-preserving v1 semantics;
-moving to v2 requires a separate compatibility review.
+All four servers pin the MCP Python SDK v2 line (`mcp>=2.3,<3`) and speak MCP protocol
+2025-11-25 and 2026-07-28. Each server runs one tool call at a time. Moving to SDK v3
+requires a separate compatibility review.
 
 Then generate MCP configuration for the current project location:
 
