@@ -69,7 +69,7 @@ v0.24.2 帶 `tool_version` 與 `evidence_digest`）。兩個 repo 保持解耦:s
   任一 MCP client (Claude Code / Codex / Cursor / AGY)
         │  MCP (stdio, JSON-RPC)
         ▼
-  ir-collect MCP server  (Python, FastMCP)   ← 本文件的產物
+  ir-collect MCP server  (Python, MCP SDK v2)   ← 本文件的產物
         │  subprocess（沿用 autoruns_mcp.py 既有 run/decode 機制）
         ▼
   9SEC_EvidW.exe  -analyze/-correlate/-graph  <work_dir>\out.json

@@ -162,7 +162,7 @@ Facts enforced in code and tests:
   fetches release archives named in `External Tools/external_tools_manifest.json`
   from `github.com` and GitHub's release-asset hosts, and EZ Tools ZIPs from
   `download.ericzimmermanstools.com` (redirects on that host only). MCP servers
-  never download tools.   `bootstrap_tools.py --verify --signatures` may contact
+  never download tools. `bootstrap_tools.py --verify --signatures` may contact
   online certificate revocation services while checking Authenticode signatures.
   MyIRTeam does not rely on that revocation status for EZ Tools install allowlisting;
   manifest `signer_thumbprints`, `revoked_thumbprints`, and optional

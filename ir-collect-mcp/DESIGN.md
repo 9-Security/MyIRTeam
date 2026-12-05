@@ -69,7 +69,7 @@ and never touches the C# source.
   Any MCP client (Claude Code / Codex / Cursor / AGY)
         │  MCP (stdio, JSON-RPC)
         ▼
-  ir-collect MCP server  (Python, FastMCP)   ← what this document produces
+  ir-collect MCP server  (Python, MCP SDK v2)   ← what this document produces
         │  subprocess (reusing the existing run/decode mechanism of autoruns_mcp.py)
         ▼
   9SEC_EvidW.exe  -analyze/-correlate/-graph  <work_dir>\out.json
