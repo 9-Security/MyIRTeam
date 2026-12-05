@@ -9,7 +9,7 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
-## Unreleased
+## 1.7.0 — 2026-12-05
 
 ### Added
 
@@ -20,6 +20,15 @@ Changes to the standalone ledger package are listed in
   IR_Collect from GitHub release assets when you run it with `--install` and
   `--accept-licenses`; MCP servers still never download tools. The manifest `download`
   entries and `--verify` / `--from-dir` support offline staging.
+- [`PRIVACY.md`](PRIVACY.md) and [`PRIVACY.zh-TW.md`](PRIVACY.zh-TW.md) document
+  evidence flow, per-server bounds on model-visible tool output, network behaviour,
+  air-gapped deployment, and local models, including initial local-model runs of the demo
+  case (two models, four runs; not an accuracy validation) and a client compatibility
+  note for Codex CLI with llama.cpp.
+- [`tests/test_no_network.py`](tests/test_no_network.py) statically checks that
+  the MCP runtime code imports no network client library, that the `local-forensic`
+  PowerShell scripts call no network cmdlet, and that external tools run with
+  offline arguments only.
 
 ### Changed
 
@@ -43,22 +52,18 @@ Changes to the standalone ledger package are listed in
     `serverInfo.version` (previously the SDK's version).
 - EZ Tools reference pins updated to the 2026.11 builds (EvtxECmd, PECmd, AmcacheParser, and
   RECmd 2026.11.0; MFTECmd 2026.11.1), which require the .NET 10 runtime (`net10.0`).
-- [`PRIVACY.md`](PRIVACY.md) and [`PRIVACY.zh-TW.md`](PRIVACY.zh-TW.md) document
-  evidence flow, per-server bounds on model-visible tool output, network behaviour,
-  air-gapped deployment, and local models, including initial local-model runs of the demo
-  case (two models, four runs; not an accuracy validation) and a client compatibility
-  note for Codex CLI with llama.cpp.
-- [`tests/test_no_network.py`](tests/test_no_network.py) statically checks that
-  the MCP runtime code imports no network client library, that the `local-forensic`
-  PowerShell scripts call no network cmdlet, and that external tools run with
-  offline arguments only.
 
 ### Upgrade
 
 - Update each server's dependencies to the MCP Python SDK v2
   (`pip install -U -r core-mcp\requirements.txt`, and the same for `mcp-server`,
-  `ir-collect-mcp`, and `artifact-forensic-mcp`; or rebuild the portable environment),
-  then restart the MCP clients.
+  `ir-collect-mcp`, and `artifact-forensic-mcp`; or rebuild the portable environment).
+- Install the .NET 10 runtime (Microsoft.NETCore.App) for the EZ Tools 2026.11 builds.
+- Move existing EZ Tools 2026.5.0 installs to the tested builds with
+  `python bootstrap_tools.py --install evtxecmd pecmd amcacheparser recmd mftecmd
+  --accept-licenses --force`, then rerun `python portable_setup.py` (or update the five
+  EZ Tools `*_EXPECTED_SHA256` values in hand-maintained client configs).
+- Restart the MCP clients.
 
 ## 1.6.0 — 2026-12-05
 
