@@ -61,7 +61,7 @@ pip install -r artifact-forensic-mcp\requirements.txt
 | # | Check | Expected result | ☐ |
 |---|---|---|---|
 | 2.1 | All four requirements files install | No errors | ☐ |
-| 2.2 | The MCP SDK version satisfies `mcp>=1.27,<2` | `pip show mcp` | ☐ |
+| 2.2 | The MCP SDK version satisfies `mcp>=2.3,<3` | `pip show mcp` | ☐ |
 
 ## 3. External tools
 

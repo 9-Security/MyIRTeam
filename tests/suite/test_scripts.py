@@ -59,6 +59,7 @@ SOURCE_SCRIPTS = (
 SDK_SCRIPTS = (
     "ir-collect-mcp/tests/test_elicitation_sdk.py",
     "tests/test_mcp_sdk_contract.py",
+    "tests/test_mcp_tool_serialization.py",
     "tests/test_contract_schemas.py",
     "tests/test_ioc_export_stix2.py",
 )

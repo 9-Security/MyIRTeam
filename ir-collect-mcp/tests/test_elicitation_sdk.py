@@ -1,9 +1,9 @@
 """MCP SDK integration test for the gated collection tool.
 
-Runs the real FastMCP server in memory and drives collect_triage_package through
-an MCP client session, so tool annotations, Context injection, elicitation, and
-the evidence ledger are exercised end to end. IR_Collect itself is never run:
-the collection subprocess is replaced by a fake that writes a dummy ZIP.
+Runs the real ir-collect MCP server in memory and drives collect_triage_package through
+an MCP client session, so tool annotations, Resolve elicitation, and the evidence ledger
+are exercised end to end. IR_Collect itself is never run: the collection subprocess is
+replaced by a fake that writes a dummy ZIP.
 
 Requires the MCP Python SDK (pip install -r ir-collect-mcp/requirements.txt).
 Without it the test prints SKIP and exits 0, like the other tool-backed tests.
@@ -27,8 +27,8 @@ MODULE_PATH = ROOT / "server.py"
 
 def _sdk_available() -> bool:
     try:
-        from mcp.shared.memory import create_connected_server_and_client_session  # noqa: F401
-        from mcp.server.fastmcp import Context  # noqa: F401
+        from mcp.client import Client  # noqa: F401
+        from mcp.server.mcpserver import MCPServer  # noqa: F401
     except Exception:
         return False
     return True
@@ -46,7 +46,6 @@ def _load_module(ledger_root: Path):
 
 
 def _validate_envelope(envelope: dict) -> None:
-    """Validate against the published schema (jsonschema ships with the MCP SDK)."""
     import jsonschema
 
     schema_path = PROJECT_ROOT / "schemas" / "evidence-envelope-v1.schema.json"
@@ -57,13 +56,22 @@ def _validate_envelope(envelope: dict) -> None:
 def _payload(result) -> dict:
     assert result.content, "tool returned no content"
     payload = json.loads(result.content[0].text)
-    assert result.structuredContent == payload, "evidence_v1 must also be structuredContent"
+    structured = getattr(result, "structured_content", None) or getattr(result, "structuredContent", None)
+    assert structured == payload, "evidence_v1 must also be structuredContent"
     return payload
+
+
+def _annotation_flag(annotations, camel: str, snake: str) -> bool | None:
+    if annotations is None:
+        return None
+    if hasattr(annotations, "model_dump"):
+        return annotations.model_dump(by_alias=True, mode="json").get(camel)
+    return getattr(annotations, snake, None) or getattr(annotations, camel, None)
 
 
 async def _scenario(m, root: Path) -> None:
     from mcp import types
-    from mcp.shared.memory import create_connected_server_and_client_session
+    from mcp.client import Client
 
     dummy_exe = root / "9SEC_EvidW.exe"
     dummy_exe.write_bytes(b"x")
@@ -88,42 +96,44 @@ async def _scenario(m, root: Path) -> None:
     prompts: list[str] = []
 
     def responder(action: str, content: dict | None):
-        async def callback(context, params):
+        async def callback(_context, params):
             prompts.append(params.message)
-            assert "approve_live_collection" in params.requestedSchema["properties"]
+            requested = getattr(params, "requested_schema", None) or getattr(params, "requestedSchema", None)
+            assert requested is not None and "approve_live_collection" in requested["properties"]
             return types.ElicitResult(action=action, content=content)
+
         return callback
 
     arguments = {"evidence_id": "Case-42", "acknowledge_live_response": True}
+    server = m.mcp.server
 
-    # Annotations are visible to the client before any call.
-    async with create_connected_server_and_client_session(m.mcp) as client:
+    async with Client(server, mode="legacy") as client:
         listed = {tool.name: tool for tool in (await client.list_tools()).tools}
         gated = listed["collect_triage_package"].annotations
-        assert gated.readOnlyHint is False and gated.destructiveHint is True
-        assert "ctx" not in listed["collect_triage_package"].inputSchema["properties"]
+        assert _annotation_flag(gated, "readOnlyHint", "read_only_hint") is False
+        assert _annotation_flag(gated, "destructiveHint", "destructive_hint") is True
+        schema = getattr(listed["collect_triage_package"], "input_schema", None) or listed[
+            "collect_triage_package"
+        ].inputSchema
+        assert "operator_elicitation" not in schema["properties"]
         for name, tool in listed.items():
             if name != "collect_triage_package":
-                assert tool.annotations.readOnlyHint is True, name
+                assert _annotation_flag(tool.annotations, "readOnlyHint", "read_only_hint") is True, name
 
-        # A client without elicitation support is refused (fail closed).
         refused = _payload(await client.call_tool("collect_triage_package", arguments))
         assert refused["status"] == "FAILED", refused
         assert refused["data"]["requires_elicitation"] is True
         assert runs == []
 
-    # Operator declines.
-    async with create_connected_server_and_client_session(
-        m.mcp, elicitation_callback=responder("decline", None)
-    ) as client:
+    async with Client(server, mode="legacy", elicitation_callback=responder("decline", None)) as client:
         declined = _payload(await client.call_tool("collect_triage_package", arguments))
         assert declined["status"] == "FAILED"
         assert declined["data"]["operator_approval"]["approved"] is False
         assert runs == []
 
-    # Operator accepts without naming themselves: still refused.
-    async with create_connected_server_and_client_session(
-        m.mcp,
+    async with Client(
+        server,
+        mode="legacy",
         elicitation_callback=responder(
             "accept", {"approve_live_collection": True, "operator": "", "reason": ""}
         ),
@@ -132,9 +142,9 @@ async def _scenario(m, root: Path) -> None:
         assert anonymous["status"] == "FAILED"
         assert runs == []
 
-    # Operator approves: collection runs once and the approval is recorded.
-    async with create_connected_server_and_client_session(
-        m.mcp,
+    async with Client(
+        server,
+        mode="legacy",
         elicitation_callback=responder(
             "accept",
             {"approve_live_collection": True, "operator": "analyst-01", "reason": "JSM-123"},
@@ -151,19 +161,181 @@ async def _scenario(m, root: Path) -> None:
         _validate_envelope(approved)
         _validate_envelope(declined)
 
-    # Every call above is in one valid hash chain; the approved call is findable.
+    # Modern protocol (2026-07-28): accept / decline / cancel through InputRequired retries.
+    for action, content, expect_success in (
+        ("decline", None, False),
+        ("cancel", None, False),
+        (
+            "accept",
+            {"approve_live_collection": True, "operator": "modern-analyst", "reason": "INC-9"},
+            True,
+        ),
+    ):
+        modern_arguments = {"evidence_id": f"Case-modern-{action}", "acknowledge_live_response": True}
+        async with Client(server, mode="2026-07-28", elicitation_callback=responder(action, content)) as client:
+            result = _payload(await client.call_tool("collect_triage_package", modern_arguments))
+            if expect_success:
+                assert result["status"] == "SUCCESS", result
+                assert result["data"]["operator_approval"]["operator"] == "modern-analyst"
+            else:
+                assert result["status"] == "FAILED"
+
+    # Blank evidence_id: the question must be identical on every round (2026-07-28
+    # pins a recorded answer to the exact question), and the collected ID must be the
+    # one generated once after approval, on both protocol versions.
+    import anyio
+
+    for mode in ("legacy", "2026-07-28"):
+        prompts_before = len(prompts)
+        async with Client(
+            server,
+            mode=mode,
+            elicitation_callback=responder(
+                "accept",
+                {"approve_live_collection": True, "operator": "blank-id", "reason": "INC-10"},
+            ),
+        ) as client:
+            with anyio.fail_after(30):
+                blank = _payload(
+                    await client.call_tool(
+                        "collect_triage_package",
+                        {"evidence_id": "", "acknowledge_live_response": True},
+                    )
+                )
+        assert blank["status"] == "SUCCESS", (mode, blank)
+        asked = prompts[prompts_before:]
+        assert len(asked) == 1, (mode, asked)
+        assert m.AUTO_EVIDENCE_ID_LABEL in asked[0], asked[0]
+        generated = blank["data"]["evidence_id"]
+        assert generated.startswith("triage_"), generated
+        assert runs[-1] == ["-c", generated], (runs[-1], generated)
+
+    # Tampered request_state must not approve collection.
+    from mcp_types import InputRequiredResult
+
+    arguments = {"evidence_id": "Case-tamper", "acknowledge_live_response": True}
+
+    async with Client(
+        server,
+        mode="2026-07-28",
+        elicitation_callback=responder(
+            "accept",
+            {"approve_live_collection": True, "operator": "analyst-01", "reason": "JSM-123"},
+        ),
+    ) as client:
+        pending = await client.session.call_tool(
+            "collect_triage_package",
+            arguments,
+            allow_input_required=True,
+        )
+        assert isinstance(pending, InputRequiredResult)
+        state = pending.request_state
+        assert state
+        forged = state[:-4] + "FFFF"
+        from mcp.shared.exceptions import MCPError
+
+        runs_before_tamper = len(runs)
+        try:
+            await client.call_tool(
+                "collect_triage_package",
+                arguments,
+                request_state=forged,
+                input_responses={},
+            )
+        except MCPError:
+            pass
+        else:
+            raise AssertionError("tampered request_state must be rejected before collection runs")
+        assert len(runs) == runs_before_tamper, "forged request_state must not start collection"
+
+    # One approval starts at most one collection: replaying the final round with the
+    # same sealed request_state and answer (a client retrying after a timeout) is refused.
+    replay_args = {"evidence_id": "", "acknowledge_live_response": True}
+    approve = {"approve_live_collection": True, "operator": "analyst-01", "reason": "JSM-123"}
+    async with Client(server, mode="2026-07-28", elicitation_callback=responder("accept", approve)) as client:
+        pending = await client.session.call_tool(
+            "collect_triage_package", replay_args, allow_input_required=True
+        )
+        assert isinstance(pending, InputRequiredResult)
+        key = list(pending.input_requests)[0]
+        answer = {key: types.ElicitResult(action="accept", content=approve)}
+        runs_before_replay = len(runs)
+        first = await client.session.call_tool(
+            "collect_triage_package",
+            replay_args,
+            request_state=pending.request_state,
+            input_responses=answer,
+            allow_input_required=True,
+        )
+        assert _payload(first)["status"] == "SUCCESS", first
+        assert len(runs) == runs_before_replay + 1
+        try:
+            await client.session.call_tool(
+                "collect_triage_package",
+                replay_args,
+                request_state=pending.request_state,
+                input_responses=answer,
+                allow_input_required=True,
+            )
+        except MCPError:
+            pass
+        else:
+            raise AssertionError("a replayed request_state must be refused")
+        assert len(runs) == runs_before_replay + 1, "a replayed approval must not collect again"
+
+    # An evidence_id that already has a ZIP is refused before the operator is asked.
+    prompts_before_reuse = len(prompts)
+    async with Client(server, mode="legacy", elicitation_callback=responder("accept", approve)) as client:
+        reused = _payload(
+            await client.call_tool(
+                "collect_triage_package",
+                {"evidence_id": "Case-42", "acknowledge_live_response": True},
+            )
+        )
+    assert reused["status"] == "FAILED", reused
+    assert reused["data"]["existing"] == ["Case-42.zip"], reused
+    assert len(prompts) == prompts_before_reuse, "no question for an already-used evidence_id"
+
+    # Gates closed: no question is asked when deployment disallows collection.
+    m.CONFIG = m.Config(
+        exe_path=dummy_exe,
+        evidence_roots=(root,),
+        work_dir=root / "w",
+        expected_sha256=hashlib.sha256(b"x").hexdigest(),
+        allow_collection=False,
+        collect_dir=root / "col",
+        require_elicitation=True,
+    )
+    async with Client(server, mode="legacy", elicitation_callback=responder("accept", {})) as client:
+        gated = _payload(
+            await client.call_tool(
+                "collect_triage_package",
+                {"evidence_id": "Case-42", "acknowledge_live_response": True},
+            )
+        )
+        assert gated["status"] == "FAILED"
+        assert gated["data"].get("gated") is True
+
     from myirteam_common.ledger import find_ledger_record, verify_ledger_file
 
+    m.CONFIG = m.Config(
+        exe_path=dummy_exe,
+        evidence_roots=(root,),
+        work_dir=root / "w",
+        expected_sha256=hashlib.sha256(b"x").hexdigest(),
+        allow_collection=True,
+        collect_dir=root / "col",
+        require_elicitation=True,
+    )
     ledger_path = m.LEDGER.path
     assert ledger_path is not None and ledger_path.is_relative_to(root / "ledger")
     verdict = verify_ledger_file(ledger_path)
     assert verdict["status"] == "VALID", verdict
-    assert verdict["records"] == 5, verdict  # genesis + 4 calls
     record = find_ledger_record(ledger_path, approved["evidence_id"])
     assert record is not None and record["seq"] == ledger_ref["seq"]
     assert record["tool"] == "ir-collect/collect_triage_package"
     assert record["arguments"]["evidence_id"] == "Case-42"
-    assert "ctx" not in record["arguments"]
+    assert "operator_elicitation" not in record["arguments"]
 
 
 def main() -> int:

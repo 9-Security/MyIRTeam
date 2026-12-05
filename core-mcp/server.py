@@ -15,14 +15,13 @@ import re
 import sys
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from myirteam_common.annotations import CORE_CONTRACT_ANNOTATIONS  # noqa: E402
 from myirteam_common import ioc_export  # noqa: E402
+from myirteam_common.mcp_server import create_myirteam_server  # noqa: E402
 
 
 CORE_SERVER_INSTRUCTIONS = (
@@ -32,9 +31,12 @@ CORE_SERVER_INSTRUCTIONS = (
     "loaded, use get_bootstrap_instructions. Never access evidence through Shell, "
     "PowerShell, Python, or a direct forensic CLI."
 )
-mcp = FastMCP("myirteam-core", instructions=CORE_SERVER_INSTRUCTIONS)
 
 CORE_VERSION = "1.6.0"
+mcp = create_myirteam_server(
+    "myirteam-core",
+    instructions=CORE_SERVER_INSTRUCTIONS,
+)
 SERVER_SCHEMA_VERSION = "1.0"
 MANIFEST_PATH = ROOT / "agent-manifest.json"
 BOOTSTRAP_PATH = ROOT / "BOOTSTRAP.md"
@@ -741,7 +743,7 @@ def register_workflow_prompts(server: Any) -> list[str]:
     """Register one MCP prompt per declared workflow. Returns registered names."""
     if not hasattr(server, "add_prompt"):
         return []  # source-only tests use a stub server without prompt support
-    from mcp.server.fastmcp.prompts.base import Prompt, PromptArgument
+    from mcp.server.mcpserver.prompts.base import Prompt, PromptArgument
 
     manifest = read_json_object(MANIFEST_PATH)
     names: list[str] = []

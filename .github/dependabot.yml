@@ -11,8 +11,8 @@ updates:
       interval: weekly
     # Change a requirement only when a new version falls outside its range.
     # tests/static_validate.py requires every server to keep exactly
-    # mcp>=1.27,<2, and CI already installs the newest version in that range,
-    # so raising the lower bound (PR #27) only breaks the pin check.
+    # mcp>=2.3,<3, and CI already installs the newest version in that range,
+    # so raising the lower bound would only break the pin check.
     versioning-strategy: increase-if-necessary
     groups:
       mcp-sdk:
@@ -20,13 +20,10 @@ updates:
       dev-tools:
         patterns: ["pytest", "ruff", "mypy", "jsonschema"]
     ignore:
-      # The servers are pinned to the stable MCP Python SDK v1 line and
-      # tests/static_validate.py enforces it. Moving to a new major version is
-      # a planned migration, not an automatic update. Ignore by version range:
-      # with a ranged requirement (mcp>=1.27,<2) Dependabot widens the upper
-      # bound, which the semver-major update type did not catch (PR #24).
+      # The servers pin mcp>=2.3,<3 and tests/static_validate.py enforces it.
+      # A major SDK bump needs a reviewed migration (as v2 did), not an automatic update.
       - dependency-name: "mcp"
-        versions: [">=2"]
+        versions: [">=3"]
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions

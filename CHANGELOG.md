@@ -23,6 +23,24 @@ Changes to the standalone ledger package are listed in
 
 ### Changed
 
+- Migrated all four MCP servers to the MCP Python SDK v2 (`mcp>=2.3,<3`), targeting
+  `MCPServer` instead of the removed FastMCP API. The servers speak MCP protocol
+  2025-11-25 (and older) and 2026-07-28. Tool names, parameters, input schemas,
+  annotations, prompts, resources, and server instructions are unchanged.
+  - `collect_triage_package` asks for operator approval mid-call on 2025-11-25 clients
+    and through an `InputRequiredResult` retry with sealed `request_state` on 2026-07-28
+    clients. When `evidence_id` is blank, the approval question now shows
+    "(auto-generated when collection starts)" and the ID is generated once, after
+    approval; the result and the ledger record the generated ID.
+  - Each sealed `request_state` token is accepted once, so a client retrying the final
+    round cannot start a second collection from one approval, and an `evidence_id` that
+    already has a ZIP in the collection directory is refused before the operator is
+    asked instead of being overwritten or reported as new output.
+  - SDK v2 runs synchronous tools on worker threads; each server now serializes its tool
+    bodies explicitly, so tools still run one at a time as before. Ledger appends are
+    also safe under concurrent threads.
+  - Every server reports the release version from `pyproject.toml` as
+    `serverInfo.version` (previously the SDK's version).
 - EZ Tools reference pins updated to the 2026.11 builds (EvtxECmd, PECmd, AmcacheParser, and
   RECmd 2026.11.0; MFTECmd 2026.11.1), which require the .NET 10 runtime (`net10.0`).
 - [`PRIVACY.md`](PRIVACY.md) and [`PRIVACY.zh-TW.md`](PRIVACY.zh-TW.md) document
@@ -34,6 +52,13 @@ Changes to the standalone ledger package are listed in
   the MCP runtime code imports no network client library, that the `local-forensic`
   PowerShell scripts call no network cmdlet, and that external tools run with
   offline arguments only.
+
+### Upgrade
+
+- Update each server's dependencies to the MCP Python SDK v2
+  (`pip install -U -r core-mcp\requirements.txt`, and the same for `mcp-server`,
+  `ir-collect-mcp`, and `artifact-forensic-mcp`; or rebuild the portable environment),
+  then restart the MCP clients.
 
 ## 1.6.0 — 2026-12-05
 

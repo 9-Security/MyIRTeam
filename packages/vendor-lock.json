@@ -7,7 +7,7 @@
         ".github/workflows/ci.yml": "677f093cba418a462698bc29644ab5cf260362e2b7b4c2bff771b95a71bdf72f",
         ".github/workflows/release.yml": "6b977144b3e8151be99450dc685f8adde1cb750856fb24ed101a091041b2b14e",
         ".gitignore": "322a2bdf92b0f877eb27efefcc4e889a5c126da40154fbc354607a9965338594",
-        "CHANGELOG.md": "a0aebf314c65193e6c367bc8fdee80ed5362087cdcd43abedf226656af636d43",
+        "CHANGELOG.md": "89b2ea4a6b721b25e293ff3079ec08264e7060a7be45259f1f7066999a6b752c",
         "LICENSE": "b494ab12a49f69a8e961d61dc45adc2962f4b0c51ea8f772ae53ad6d6f6cb1c5",
         "README.md": "ee0a363dec3ce9f3c0f75e1db0fb5b2ee733f8a7a48e48d12290d8c9d3666971",
         "SPEC.md": "91b615e1f8cd44ea13b4ec8a5e24efa1aa8aaaf45b4dc46209654be49c5a8966",
@@ -17,15 +17,15 @@
         "src/mcp_evidence_ledger/adapters.py": "3cbd8baed4a259d8e9c79429379bc1505c0da7891afeb321e661c80868b685b2",
         "src/mcp_evidence_ledger/canonical.py": "8925c1f28654467cd16a1d6583ec85063beb4e674c3265c72752193429980efe",
         "src/mcp_evidence_ledger/cli.py": "95056d2cb2728e09ae13356139034ee6a48a6ca36ed0629bb01b9b0157d786ad",
-        "src/mcp_evidence_ledger/decorator.py": "482a3e45b5daf2dae62ccfedc68bd6730cc1868a7b085d937c1966c97cca3847",
+        "src/mcp_evidence_ledger/decorator.py": "5c3cda737b7392093889aa9bcaa699d4097dee5a256a75c6c7ab9645ed933c6d",
         "src/mcp_evidence_ledger/ledger.py": "bc5375ad332055c3408d1b3fcea2bffffbee66a1e80068ddb8740069da7d5e8c",
         "src/mcp_evidence_ledger/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         "src/mcp_evidence_ledger/verify.py": "fbf4293841bc9885dd08d086e51c57fc39a243f9b443d133fbdf3f51550cf164",
         "tests/conftest.py": "c42987d467019417272d83ab719444cd793e88e45c93dd01ea1252791dd65332",
         "tests/fixtures/ledger-v1.jsonl": "c2d86033f2304134d3acefcbeaa1af076cc2ef6df3bb10b232405e5dcbc8d110",
-        "tests/test_ledger.py": "b5db6e37123fb41e535f685922b038ec4a931467bd4b9fb2dac0735597978938"
+        "tests/test_ledger.py": "b4eeeed05e38cb6ae29a9387ab86854e538e36c59fdc181dd5549b623c64c3b7"
       },
-      "tree_sha256": "563f354ca674f0a9b13b6b9787b3dd3015c0a3cd00797ca29893bfe0c1367c20",
+      "tree_sha256": "d4ebe7ed5774d0c47176b4bf3b73492627d0c93e19f52a4e5c1c392a0de98811",
       "upstream_ref": null,
       "upstream_repository": "https://github.com/9-Security/mcp-evidence-ledger",
       "version": "0.1.0"

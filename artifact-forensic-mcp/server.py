@@ -18,12 +18,11 @@ import time
 import uuid
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from myirteam_common.mcp_server import create_myirteam_server
 
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
 from myirteam_common.annotations import OFFLINE_READ_ONLY_ANNOTATIONS
@@ -161,7 +160,10 @@ SERVER_INSTRUCTIONS = (
     "it after myirteam-core resolves a workflow. Evidence Envelope v1 is the default. "
     "Never bypass MCP with Shell, PowerShell, Python, extraction scripts, or direct CLIs."
 )
-mcp = FastMCP("artifact-forensic", instructions=SERVER_INSTRUCTIONS)
+mcp = create_myirteam_server(
+    "artifact-forensic",
+    instructions=SERVER_INSTRUCTIONS,
+)
 
 BUNDLED_HAYABUSA_SHA256 = "8542ae4b444e83fae10db3f0a492f6ca0be67871bf522f6904444c5e6c42db20"
 BUNDLED_CAPA_SHA256 = "33e6f1beafd79b9906521fcf1dcce91d347700d1ca77e9ceb97f613568418dda"

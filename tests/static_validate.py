@@ -246,7 +246,7 @@ def mcp_audited_tools(server_path: Path) -> set[str]:
             and isinstance(decorator.func, ast.Name)
             and decorator.func.id == "audited"
         )
-        # Decorators apply bottom-up: FastMCP must register the audited wrapper.
+        # Decorators apply bottom-up: the MCP server must register the audited wrapper.
         if audited_index > tool_index:
             audited.add(tool_name)
     return audited
@@ -515,8 +515,8 @@ def main() -> int:
         declared_entrypoint = ROOT / server_manifest.get("entrypoint", "")
         if declared_entrypoint.resolve() != source_path.resolve():
             fail(f"Agent manifest entrypoint mismatch for {server_id}.")
-        if requirements_by_server[server_id].read_text(encoding="utf-8").strip() != "mcp>=1.27,<2":
-            fail(f"{server_id} must pin the stable MCP Python SDK v1 line.")
+        if requirements_by_server[server_id].read_text(encoding="utf-8").strip() != "mcp>=2.3,<3":
+            fail(f"{server_id} must pin the MCP Python SDK v2 line (mcp>=2.3,<3).")
         source_text = source_path.read_text(encoding="utf-8")
         if "instructions=" not in source_text:
             fail(f"{server_id} must expose runtime-neutral MCP server instructions.")

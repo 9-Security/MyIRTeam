@@ -12,7 +12,7 @@ structured results that violate a declared schema. The envelope schema is
 published as the resource ``myirteam://schemas/evidence-envelope-v1`` instead.
 Declaring ``outputSchema`` is planned once the legacy format is retired.
 
-Legacy responses are returned unchanged, so FastMCP serialises them exactly as
+Legacy responses are returned unchanged, so the MCP server serialises them exactly as
 before. When the MCP SDK is stubbed out (source-only tests), envelopes are also
 returned unchanged.
 """
@@ -49,6 +49,6 @@ def to_tool_result(response: Any) -> Any:
     structured = json.loads(json.dumps(response, ensure_ascii=False, default=str))
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
-        structuredContent=structured,
-        isError=False,
+        structured_content=structured,
+        is_error=False,
     )

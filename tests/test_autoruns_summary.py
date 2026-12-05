@@ -7,7 +7,6 @@ import importlib.util
 import os
 from pathlib import Path
 import sys
-import types
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "autorunsc-ct-sample.tsv"
@@ -17,29 +16,22 @@ sys.path.insert(0, str(ROOT))
 from myirteam_common import autoruns  # noqa: E402
 
 
-class FakeFastMCP:
-    def __init__(self, _name: str, **kwargs) -> None:
-        self.instructions = kwargs.get("instructions")
-
-    def tool(self, **_kwargs):
-        def decorator(function):
-            return function
-        return decorator
-
-    def run(self) -> None:
-        pass
-
-
 def load_server():
     os.environ.setdefault("MYIRTEAM_LEDGER", "off")
-    mcp_package = types.ModuleType("mcp")
-    mcp_server = types.ModuleType("mcp.server")
-    mcp_fastmcp = types.ModuleType("mcp.server.fastmcp")
-    mcp_fastmcp.FastMCP = FakeFastMCP
-    mcp_fastmcp.Context = type("Context", (), {})
-    sys.modules.setdefault("mcp", mcp_package)
-    sys.modules.setdefault("mcp.server", mcp_server)
-    sys.modules.setdefault("mcp.server.fastmcp", mcp_fastmcp)
+
+    stub_root = Path(__file__).resolve()
+    for _ in range(8):
+        stub_path = stub_root / "tests" / "mcp_source_stub.py"
+        if stub_path.is_file():
+            break
+        stub_root = stub_root.parent
+    else:
+        raise RuntimeError("mcp_source_stub.py not found")
+    spec = importlib.util.spec_from_file_location("mcp_source_stub", stub_path)
+    assert spec and spec.loader
+    stub_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stub_mod)
+    stub_mod.install_mcp_source_stubs()
     spec = importlib.util.spec_from_file_location("autoruns_summary_server_test", MODULE_PATH)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
