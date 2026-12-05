@@ -78,6 +78,7 @@ files = [
     "packages/vendor_lock.py",
     "portable_setup.py",
     "portable_mcp.py",
+    "bootstrap_tools.py",
     "artifact-forensic-mcp/artifact_forensic",
     "ir-collect-mcp/ir_collect",
     "mcp-server/local_forensic",

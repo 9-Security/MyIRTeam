@@ -33,6 +33,18 @@ It generates by default:
 - `mcp-config.agy.generated.json`: AGY JSON.
 - `mcp-config.codex.generated.toml`: tables to merge into the Codex `config.toml`.
 
+Optional external tools (Hayabusa, capa, YARA-X, IR_Collect) can be verified or
+installed from pinned GitHub release assets before or after `portable_setup.py`:
+
+```powershell
+python bootstrap_tools.py --verify
+python bootstrap_tools.py --install --accept-licenses
+```
+
+For air-gapped hosts, place the release ZIPs in a staging folder and use
+`python bootstrap_tools.py --install --from-dir <folder> --accept-licenses`.
+See `External Tools/README.md` for licenses and scope.
+
 These files never overwrite a client's global configuration automatically.
 Import or merge the matching file and reload MCP; if a client's schema differs,
 map each server keeping the meaning of its `command`, `args`, and `env`.

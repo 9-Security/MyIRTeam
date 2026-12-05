@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 import sys
@@ -21,6 +22,7 @@ GENERIC_MCP_CONFIG = ROOT / "mcp-config.example.json"
 EXTERNAL_TOOL_MANIFEST = ROOT / "External Tools" / "external_tools_manifest.json"
 PORTABLE_LAUNCHER = ROOT / "portable_mcp.py"
 PORTABLE_SETUP = ROOT / "portable_setup.py"
+BOOTSTRAP_TOOLS = ROOT / "bootstrap_tools.py"
 BOOTSTRAP = ROOT / "BOOTSTRAP.md"
 GITIGNORE = ROOT / ".gitignore"
 SOURCE_CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -783,6 +785,74 @@ def main() -> int:
         fail("The public source repository must not claim to include external binaries.")
     if external_policy.get("missing_tools_are_supported") is not True:
         fail("Source-only checkouts must support missing optional external tools.")
+    if external_policy.get("auto_download") is not False:
+        fail("External tool policy.auto_download must remain false.")
+    if external_policy.get("bootstrap_script") != "bootstrap_tools.py":
+        fail("External tool policy.bootstrap_script must name bootstrap_tools.py.")
+    github_release_re = re.compile(
+        r"^https://github\.com/[^/]+/[^/]+/releases/download/[^/]+/.+\Z"
+    )
+
+    def validate_plain_dest_name(dest_name: str, tool_id: str) -> None:
+        if not dest_name or dest_name in {".", ".."} or any(c in dest_name for c in ("/", "\\", ":")):
+            fail(f"{tool_id} download member destinations must be plain file names.")
+        if dest_name != os.path.basename(dest_name):
+            fail(f"{tool_id} download member destinations must be plain file names.")
+
+    for entry in external_tools:
+        if "download" not in entry:
+            continue
+        download = entry.get("download")
+        tool_id = str(entry.get("id", ""))
+        if not isinstance(download, dict) or not download:
+            fail(f"{tool_id} download must be a non-empty object when present.")
+        version = str(entry.get("version", ""))
+        stable = str(entry.get("stable_relative_path", ""))
+        exe_name = Path(stable).name
+        if not version:
+            fail(f"{tool_id} download entry requires a pinned version.")
+        url = str(download.get("url", ""))
+        if not github_release_re.match(url):
+            fail(f"{tool_id} download.url must be a github.com releases asset URL.")
+        tag = url.split("/releases/download/", 1)[1].split("/", 1)[0]
+        if version not in tag:
+            fail(f"{tool_id} download URL tag must contain version {version!r}.")
+        archive_sha256 = str(download.get("archive_sha256", "")).lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", archive_sha256):
+            fail(f"{tool_id} download.archive_sha256 must be a 64-char hex digest.")
+        archive_size = download.get("archive_size")
+        if isinstance(archive_size, bool) or not isinstance(archive_size, int) or archive_size <= 0:
+            fail(f"{tool_id} download.archive_size must be a positive integer.")
+        if not str(download.get("license", "")).strip():
+            fail(f"{tool_id} download.license must be non-empty.")
+        members = download.get("members")
+        if not isinstance(members, dict) or not members:
+            fail(f"{tool_id} download.members must be a non-empty object.")
+        exe_dest_count = 0
+        dest_folded: set[str] = set()
+        for dest_name in members.values():
+            if not isinstance(dest_name, str):
+                fail(f"{tool_id} download member destinations must be plain file names.")
+            validate_plain_dest_name(dest_name, tool_id)
+            folded = dest_name.casefold()
+            if folded in dest_folded:
+                fail(f"{tool_id} download member destinations must be unique (case-insensitive).")
+            dest_folded.add(folded)
+            if dest_name.casefold() == exe_name.casefold():
+                exe_dest_count += 1
+        if exe_dest_count != 1:
+            fail(
+                f"{tool_id} download.members must map exactly one archive member to {exe_name!r}."
+            )
+    bootstrap_constants = string_constants(BOOTSTRAP_TOOLS)
+    hardcoded_bootstrap_pins = sorted(
+        name for name, value in bootstrap_constants.items() if re.fullmatch(r"[0-9a-fA-F]{64}", value)
+    )
+    if hardcoded_bootstrap_pins:
+        fail(
+            "bootstrap_tools.py must read SHA-256 pins from external_tools_manifest.json, "
+            f"not hard-code them: {hardcoded_bootstrap_pins}"
+        )
     missing_optional_tools: list[str] = []
     for tool_id, (server_id, env_name) in pin_config_by_tool.items():
         entries = [item for item in external_tools if item.get("id") == tool_id]
@@ -883,6 +953,7 @@ def main() -> int:
                 fail(f"{package_name}/config.py must derive PROJECT_ROOT from its own location.")
     compile(PORTABLE_LAUNCHER.read_text(encoding="utf-8"), str(PORTABLE_LAUNCHER), "exec")
     compile(PORTABLE_SETUP.read_text(encoding="utf-8"), str(PORTABLE_SETUP), "exec")
+    compile(BOOTSTRAP_TOOLS.read_text(encoding="utf-8"), str(BOOTSTRAP_TOOLS), "exec")
 
     print("Static validation passed.")
     if missing_optional_tools:

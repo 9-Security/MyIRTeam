@@ -30,6 +30,18 @@ python portable_setup.py
 - `mcp-config.agy.generated.json`：AGY JSON。
 - `mcp-config.codex.generated.toml`：可合併進 Codex `config.toml` 的表格。
 
+可選外部工具（Hayabusa、capa、YARA-X、IR_Collect）可在執行 `portable_setup.py`
+前後，以釘選的 GitHub 發行檔驗證或安裝：
+
+```powershell
+python bootstrap_tools.py --verify
+python bootstrap_tools.py --install --accept-licenses
+```
+
+實體隔離主機請先把發行 ZIP 放在暫存資料夾，再執行
+`python bootstrap_tools.py --install --from-dir <folder> --accept-licenses`。
+授權與範圍見 `External Tools/README.md`。
+
 這些檔案不會自動覆寫 client 的全域設定。把對應檔案匯入或合併後重新載入
 MCP；若 client schema 另有差異，保留每個 server 的 `command`、`args`、`env`
 語意進行映射。

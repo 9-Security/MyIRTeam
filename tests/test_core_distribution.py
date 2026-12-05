@@ -21,6 +21,7 @@ CORE_FILES = (
     "mcp-config.example.json",
     "portable_mcp.py",
     "portable_setup.py",
+    "bootstrap_tools.py",
     ".github/workflows/ci.yml",
     "External Tools/external_tools_manifest.json",
     "core-mcp/server.py",
