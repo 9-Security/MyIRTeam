@@ -239,8 +239,12 @@ def test_powershell_invocation_uses_env_and_absolute_exe() -> None:
     paths = [Path("C:/temp/sample.exe")]
     previous = sig.subprocess.run
     previous_platform = sig.sys.platform
+    previous_exe = sig.powershell_executable
     sig.subprocess.run = fake_run
     sig.sys.platform = "win32"
+    sig.powershell_executable = lambda: Path(
+        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    )
     try:
         try:
             sig.run_powershell_signature_check(paths)
@@ -252,11 +256,13 @@ def test_powershell_invocation_uses_env_and_absolute_exe() -> None:
         env = captured["kwargs"]["env"]
         assert sig.SIGNATURE_PATHS_ENV in env
         assert json.loads(env[sig.SIGNATURE_PATHS_ENV]) == [str(paths[0].resolve())]
-        assert "PSModulePath" not in env
+        assert env["PSModulePath"].endswith("Modules")
+        assert "WindowsPowerShell" in env["PSModulePath"]
         assert captured["kwargs"]["text"] is False
     finally:
         sig.subprocess.run = previous
         sig.sys.platform = previous_platform
+        sig.powershell_executable = previous_exe
 
 
 def test_parse_modes_and_rejections() -> None:

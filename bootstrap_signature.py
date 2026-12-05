@@ -109,14 +109,12 @@ def set_signature_checker(checker: SignatureChecker | None) -> None:
     _signature_checker = checker
 
 
+def windows_powershell_home() -> Path:
+    return Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0"
+
+
 def powershell_executable() -> Path:
-    path = (
-        Path(os.environ.get("SystemRoot", r"C:\Windows"))
-        / "System32"
-        / "WindowsPowerShell"
-        / "v1.0"
-        / "powershell.exe"
-    )
+    path = windows_powershell_home() / "powershell.exe"
     if not path.is_file():
         raise RuntimeError(f"PowerShell not found: {path}")
     return path
@@ -161,7 +159,10 @@ def run_powershell_signature_check(paths: list[Path]) -> dict[Path, SignatureInf
     if not paths:
         return {}
     env = os.environ.copy()
-    env.pop("PSModulePath", None)
+    # Load modules only from Windows PowerShell's own module folder: an inherited
+    # PowerShell 7 path breaks module autoloading, and user module folders could
+    # shadow Microsoft.PowerShell.Security.
+    env["PSModulePath"] = str(windows_powershell_home() / "Modules")
     env[SIGNATURE_PATHS_ENV] = json.dumps(
         [str(path.resolve()) for path in paths],
         ensure_ascii=False,
@@ -914,7 +915,7 @@ def signature_installed_state(
         return "MISMATCH"
     if check_sigs:
         try:
-            if sys.platform != "win32":
+            if _signature_checker is None and sys.platform != "win32":
                 return f"{state}; signatures require Windows"
             verify_staging_signatures(
                 tool_dir,
