@@ -22,3 +22,22 @@ incident evidence, even when the repository is private.
 The MCP evidence allowlists, SHA-256 checks, read-only analysis contract, and gated live
 collection controls are security boundaries. Changes to those controls require focused
 tests and explicit review.
+
+## EZ Tools trust model
+
+EZ Tools installers trust Authenticode signatures from a pinned ZimTech LLC subject,
+issuer, and certificate thumbprint, because upstream serves only the newest build.
+`Get-AuthenticodeSignature` may contact online revocation or chain-building services;
+MyIRTeam does not rely on revocation status for install decisions. If a signing
+certificate is compromised or mis-issued, remove it from `signer_thumbprints` and add
+it to `revoked_thumbprints` in `external_tools_manifest.json`. Users may add a reviewed
+thumbprint with `--trust-thumbprint`; the installer stores those in
+`local_pins.json` under `user_trusted_thumbprints` (the recorded `signer_thumbprint` is
+informational only).
+
+A **tested build** is the whole tool folder whose digest matches the manifest
+`tested_tree_sha256` value maintainers recorded after review. The artifact-forensic MCP
+server still checks only the configured executable SHA-256 pin (`tested_build` in server
+info means that exe pin matches the tested build's main executable). Run
+`python bootstrap_tools.py --verify` to hash the entire installed tree and compare it to
+the local pin or manifest `tested_tree_sha256`.

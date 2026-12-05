@@ -8,7 +8,7 @@ plugins, rule bundles, or runtime files.
 ## Installation policy
 
 1. Obtain each tool separately from its official project source, or use
-   `bootstrap_tools.py` for the four GitHub release tools listed below.
+   `bootstrap_tools.py` for the GitHub release tools and EZ Tools listed below.
 2. Review and accept that project's license or EULA yourself.
 3. Place the complete distribution at the manifest's `stable_relative_path`, or let
    the bootstrap script install there after verification.
@@ -21,7 +21,26 @@ names the MCP server and environment variable that receive its SHA-256;
 `portable_setup.py` generates MCP configs from it (`--check-reference` detects
 drift in the committed reference configs).
 
-### Bootstrap installer (GitHub release tools only)
+### Trust models
+
+- **GitHub release tools** (Hayabusa, capa, YARA-X, IR_Collect): trusted by reviewed
+  archive SHA-256 and executable SHA-256 pins in this manifest.
+- **EZ Tools** (EvtxECmd, PECmd, AmcacheParser, RECmd, MFTECmd): trusted by
+  Authenticode signer (ZimTech LLC / Sectigo), because Eric Zimmerman's distribution
+  serves only the newest build at a stable URL. `Get-AuthenticodeSignature` may contact
+  online revocation or chain-building services; MyIRTeam does not rely on revocation for
+  install decisions—use manifest `signer_thumbprints` / `revoked_thumbprints` and optional
+  `--trust-thumbprint` instead. The installer records the installed executable SHA-256 and
+  whole-folder `tree_sha256` in `local_pins.json`. `portable_setup.py` prefers the exe pin
+  when it matches the installed file. The manifest exe pin is the **tested build's main
+  executable** MyIRTeam validated; `tested_tree_sha256` is the reviewed whole-folder digest.
+  MCP servers check only the exe pin. `bootstrap_tools.py --verify` checks the entire tree.
+  Other signed builds may work but are flagged as not yet tested until the manifest is
+  updated. During an upgrade the previous tool folder is renamed to `<ToolDir>.previous`
+  only until the new build passes verification; if verification fails, the previous folder
+  is restored and `.previous` is removed.
+
+### Bootstrap installer
 
 MCP servers never download tools. From the project root, after you review each
 license (Hayabusa is AGPL-3.0):
@@ -31,18 +50,26 @@ python bootstrap_tools.py --verify
 python bootstrap_tools.py --install --accept-licenses
 ```
 
-Install only selected tools: `python bootstrap_tools.py --install hayabusa capa --accept-licenses`.
+Install only selected tools: `python bootstrap_tools.py --install hayabusa evtxecmd --accept-licenses`.
+
+Fetch newer signed EZ Tools without changing the tested manifest pin:
+`python bootstrap_tools.py --upgrade --accept-licenses` (or name specific EZ tool IDs).
+
+If ZimTech ships a build signed with a new certificate you have reviewed, add
+`--trust-thumbprint <THUMBPRINT>` with `--install` or `--upgrade`.
+
+Re-check Authenticode on installed EZ binaries (may contact revocation services online):
+`python bootstrap_tools.py --verify --signatures`.
 
 Air-gapped: download the release ZIPs on a connected machine, copy them into a
-folder using each manifest URL's file name, then:
+folder using each manifest URL's file name (for example `EvtxECmd.zip`), then:
 
 ```powershell
 python bootstrap_tools.py --install --from-dir C:\staging\archives --accept-licenses
 ```
 
-The bootstrap script covers Hayabusa, capa, YARA-X, and IR_Collect only. EZ Tools,
-Sysinternals, and other entries still require manual installation from their official
-sources.
+EZ Tools 2026.11 builds require the **.NET 10** runtime (Microsoft.NETCore.App). Sysinternals and other
+unlisted entries still require manual installation from their official sources.
 
 MyIRTeam MCP servers never download or update external tools automatically.
 `bootstrap_tools.py` runs only when you invoke it explicitly. A missing tool is a

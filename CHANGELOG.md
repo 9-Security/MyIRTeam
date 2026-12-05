@@ -13,10 +13,18 @@ Changes to the standalone ledger package are listed in
 
 ### Added
 
+- Signature-trust installation of EZ Tools via [`bootstrap_tools.py`](bootstrap_tools.py)
+  (Authenticode signer pinning, `External Tools/local_pins.json`, `--upgrade`,
+  `--trust-thumbprint`, and `--verify --signatures`).
 - [`bootstrap_tools.py`](bootstrap_tools.py) installs pinned Hayabusa, capa, YARA-X, and
   IR_Collect from GitHub release assets when you run it with `--install` and
   `--accept-licenses`; MCP servers still never download tools. The manifest `download`
   entries and `--verify` / `--from-dir` support offline staging.
+
+### Changed
+
+- EZ Tools reference pins updated to the 2026.11 builds (EvtxECmd, PECmd, AmcacheParser, and
+  RECmd 2026.11.0; MFTECmd 2026.11.1), which require the .NET 10 runtime (`net10.0`).
 - [`PRIVACY.md`](PRIVACY.md) and [`PRIVACY.zh-TW.md`](PRIVACY.zh-TW.md) document
   evidence flow, per-server bounds on model-visible tool output, network behaviour,
   air-gapped deployment, and local models, including initial local-model runs of the demo

@@ -37,11 +37,15 @@ SETUP_TOOLS = (
     ROOT / "portable_setup.py",
     ROOT / "portable_mcp.py",
     ROOT / "bootstrap_tools.py",
+    ROOT / "bootstrap_lib.py",
+    ROOT / "bootstrap_signature.py",
 )
 
 FORBIDDEN_IMPORT_ROOTS = frozenset(
     {
         "bootstrap_tools",
+        "bootstrap_lib",
+        "bootstrap_signature",
         "socket",
         "ssl",
         "http.client",

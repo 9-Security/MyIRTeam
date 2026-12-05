@@ -8,7 +8,8 @@
     "require_sha256": true,
     "require_version": true,
     "bootstrap_script": "bootstrap_tools.py",
-    "instructions": "MCP servers never download tools. Run bootstrap_tools.py to install only tools with a download entry, after you accept their licenses; it verifies archive SHA-256 and executable SHA-256 against this manifest. Obtain other tools manually from their official sources, record version and SHA-256, then place at stable_relative_path. Executables, rule packs, maps, plugins, and runtime files are intentionally excluded from the source repository.",
+    "instructions": "MCP servers never download tools. Run bootstrap_tools.py to install only tools with a download entry, after you accept their licenses. Obtain other tools manually from their official sources, record version and SHA-256, then place at stable_relative_path. Executables, rule packs, maps, plugins, and runtime files are intentionally excluded from the source repository.",
+    "trust_modes": "GitHub release tools are trusted by reviewed archive SHA-256 and executable SHA-256. EZ Tools are trusted by Authenticode signer (Eric Zimmerman's distribution serves only the newest build). The installer records the installed executable SHA-256 in External Tools/local_pins.json; portable_setup.py uses that pin in generated MCP configs when it matches the installed file, while server BUNDLED_* constants remain the tested-build fallback.",
     "pin_source_of_truth": "This manifest. portable_setup.py reads mcp_env_pin entries to generate MCP configs; server BUNDLED_* constants are runtime fallbacks that static validation keeps equal."
   },
   "tools": [
@@ -39,60 +40,147 @@
       "id": "evtxecmd",
       "stable_relative_path": "External Tools/EZTools/EvtxECmd/EvtxECmd.exe",
       "risk": "LOW",
-      "sha256": "de169b2ac7f6b1e54a684e0cddda30223651937b75941b21ea53a98f5a2502ee",
+      "sha256": "8d3ea1c692cca1c2c8ac84d06c669532f17ed51a552f0f48417f59647a232f91",
       "purpose": "EVTX parsing and normalization.",
-      "version": "2026.5.0",
+      "version": "2026.11.0",
       "mcp_env_pin": {
         "server": "artifact-forensic",
         "env": "EVTXECMD_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.ericzimmermanstools.com/net/EvtxECmd.zip",
+        "license": "MIT",
+        "max_archive_size": 67108864,
+        "archive_root": "EvtxeCmd/"
+      },
+      "signature_trust": {
+        "signer_subject": "CN=ZimTech LLC, O=ZimTech LLC, S=Indiana, C=US",
+        "signer_issuer": "CN=Sectigo Public Code Signing CA R36, O=Sectigo Limited, C=GB",
+        "signer_thumbprints": [
+          "6E4DFF698F9636009E8A072D3C147EA21DF60F21"
+        ],
+        "require_timestamp": true,
+        "unsigned_allowlist": {},
+        "tested_tree_sha256": "3122a80180df2b32a71132dd9f93005b3cc080a9956caf7c87a2e91612bd6e57",
+        "revoked_thumbprints": []
       }
     },
     {
       "id": "pecmd",
       "stable_relative_path": "External Tools/EZTools/PECmd/PECmd.exe",
       "risk": "LOW",
-      "sha256": "8ef7357917c363641af503c95ae63cf132a717e0bb86748ae01ee2584c517cbe",
+      "sha256": "6a5eea1fed359143c198c5571c3ce52731f2b1ad4644c423868660e6f6b22127",
       "purpose": "Windows Prefetch parsing.",
-      "version": "2026.5.0",
+      "version": "2026.11.0",
       "mcp_env_pin": {
         "server": "artifact-forensic",
         "env": "PECMD_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.ericzimmermanstools.com/net/PECmd.zip",
+        "license": "MIT",
+        "max_archive_size": 67108864,
+        "archive_root": ""
+      },
+      "signature_trust": {
+        "signer_subject": "CN=ZimTech LLC, O=ZimTech LLC, S=Indiana, C=US",
+        "signer_issuer": "CN=Sectigo Public Code Signing CA R36, O=Sectigo Limited, C=GB",
+        "signer_thumbprints": [
+          "6E4DFF698F9636009E8A072D3C147EA21DF60F21"
+        ],
+        "require_timestamp": true,
+        "unsigned_allowlist": {},
+        "tested_tree_sha256": "4484d4c810396a0e6ebd04e200dc4bbca6481f1d13cfad1a7eb4379a7103d5ea",
+        "revoked_thumbprints": []
       }
     },
     {
       "id": "amcacheparser",
       "stable_relative_path": "External Tools/EZTools/AmcacheParser/AmcacheParser.exe",
       "risk": "LOW",
-      "sha256": "344f5c8f289777677d2f7f93ca8525705f4670025331a56e88fdfd8bb8fa5f1a",
+      "sha256": "6faf58bac8818fc3f0be6b3043207b1ab311bc358d77f04d06e14d3c2532a053",
       "purpose": "Amcache parsing.",
-      "version": "2026.5.0",
+      "version": "2026.11.0",
       "mcp_env_pin": {
         "server": "artifact-forensic",
         "env": "AMCACHEPARSER_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.ericzimmermanstools.com/net/AmcacheParser.zip",
+        "license": "MIT",
+        "max_archive_size": 67108864,
+        "archive_root": ""
+      },
+      "signature_trust": {
+        "signer_subject": "CN=ZimTech LLC, O=ZimTech LLC, S=Indiana, C=US",
+        "signer_issuer": "CN=Sectigo Public Code Signing CA R36, O=Sectigo Limited, C=GB",
+        "signer_thumbprints": [
+          "6E4DFF698F9636009E8A072D3C147EA21DF60F21"
+        ],
+        "require_timestamp": true,
+        "unsigned_allowlist": {
+          "e_sqlite3.dll": "b7385d722c83fb52142a00477a726723745916d22a555711ee89834c1111fb2e"
+        },
+        "tested_tree_sha256": "e48e735cc53015c62e5141020aab7c8208e1ae89455914e2819a9e76e9334295",
+        "revoked_thumbprints": []
       }
     },
     {
       "id": "recmd",
       "stable_relative_path": "External Tools/EZTools/RECmd/RECmd.exe",
       "risk": "LOW",
-      "sha256": "89b1ff3ad30d79bf919f5bfefa755b25cc067815e8e11052c2d52392122c0387",
+      "sha256": "488dad61c256eaab650bc5b51d82ff841a856289f4135636f532bfa95839c990",
       "purpose": "Registry artifact parsing.",
-      "version": "2026.5.0",
+      "version": "2026.11.0",
       "mcp_env_pin": {
         "server": "artifact-forensic",
         "env": "RECMD_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.ericzimmermanstools.com/net/RECmd.zip",
+        "license": "MIT",
+        "max_archive_size": 67108864,
+        "archive_root": "RECmd/"
+      },
+      "signature_trust": {
+        "signer_subject": "CN=ZimTech LLC, O=ZimTech LLC, S=Indiana, C=US",
+        "signer_issuer": "CN=Sectigo Public Code Signing CA R36, O=Sectigo Limited, C=GB",
+        "signer_thumbprints": [
+          "6E4DFF698F9636009E8A072D3C147EA21DF60F21"
+        ],
+        "require_timestamp": true,
+        "unsigned_allowlist": {},
+        "tested_tree_sha256": "86367f68380d2a9d26bc40fbc7ce5fd7f5fe010b1515852f8277eb6e44a94267",
+        "revoked_thumbprints": []
       }
     },
     {
       "id": "mftecmd",
       "stable_relative_path": "External Tools/EZTools/MFTECmd/MFTECmd.exe",
       "risk": "LOW",
-      "sha256": "2f0251ff15e5c3559967523661e2bb77dc4a1cbc7ae56aa146c9c65270a517f6",
+      "sha256": "28f6a91643ba70a71162875c81886fa637a5e8b8dae4ad949e9d788d69488c91",
       "purpose": "MFT and USN artifact parsing.",
-      "version": "2026.5.0",
+      "version": "2026.11.1",
       "mcp_env_pin": {
         "server": "artifact-forensic",
         "env": "MFTECMD_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.ericzimmermanstools.com/net/MFTECmd.zip",
+        "license": "MIT",
+        "max_archive_size": 67108864,
+        "archive_root": ""
+      },
+      "signature_trust": {
+        "signer_subject": "CN=ZimTech LLC, O=ZimTech LLC, S=Indiana, C=US",
+        "signer_issuer": "CN=Sectigo Public Code Signing CA R36, O=Sectigo Limited, C=GB",
+        "signer_thumbprints": [
+          "6E4DFF698F9636009E8A072D3C147EA21DF60F21"
+        ],
+        "require_timestamp": true,
+        "unsigned_allowlist": {},
+        "tested_tree_sha256": "e2ea55a84a45bf574e58a9635c600f2f871d7d7eaddaaf84e9bfcdb5ed7d16b7",
+        "revoked_thumbprints": []
       }
     },
     {

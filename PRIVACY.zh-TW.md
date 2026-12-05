@@ -147,9 +147,12 @@ runtime 須以同等權限或沙箱機制實作（見 `DEPLOYMENT_CHECKLIST.md` 
 
 - **唯一會下載東西的專案元件是 `bootstrap_tools.py`**，且僅在帶 `--install` 與
   `--accept-licenses`（且未使用 `--from-dir`）時，從 `github.com` 與 GitHub 的發行檔
-  主機下載 `External Tools/external_tools_manifest.json` 所列的釘選發行檔，並拒絕其他
-  主機。MCP 伺服器絕不下載工具。外部工具本身的連網行為（例如 Sigcheck 的撤銷檢查）
-  見下方說明。
+  主機，以及 EZ Tools 的 `download.ericzimmermanstools.com`（僅允許該主機的重新導向）
+  下載 `External Tools/external_tools_manifest.json` 所列的 ZIP。MCP 伺服器從不下載工具。
+  `bootstrap_tools.py --verify --signatures` 在檢查 Authenticode 時可能連線至線上憑證撤銷
+  服務。MyIRTeam 不依賴該撤銷狀態決定 EZ Tools 安裝允許清單；請以 manifest 的
+  `signer_thumbprints`、`revoked_thumbprints` 與選用的 `--trust-thumbprint` 為控制手段。
+  外部工具本身的連網行為（例如 Sigcheck 的撤銷檢查）見下方說明。
 - **`tests/test_no_network.py` 為靜態檢查**（不觀察即時流量）。它斷言 `core-mcp/`、
   `mcp-server/`、`ir-collect-mcp/`、`artifact-forensic-mcp/`、`myirteam_common/` 與
   `packages/mcp-evidence-ledger/src/` 的 MCP runtime Python 未 import 網路 client
@@ -187,7 +190,8 @@ pip download -r core-mcp\requirements.txt -d wheels --platform win_amd64 --pytho
 2. 從官方來源取得外部工具，並以 `External Tools/external_tools_manifest.json`
    驗證 SHA-256。Hayabusa、capa、YARA-X、IR_Collect 可在準備機執行
    `python bootstrap_tools.py --install --accept-licenses`，或下載相同 ZIP 後於任一台主機使用
-   `python bootstrap_tools.py --install --from-dir <folder> --accept-licenses`。
+   `python bootstrap_tools.py --install --from-dir <folder> --accept-licenses`。資料夾內
+   ZIP 檔名須與 manifest URL 一致（例如 `EvtxECmd.zip`）。
 
 將專案目錄、wheels 與已驗證工具複製到隔離分析主機。在該主機上：
 

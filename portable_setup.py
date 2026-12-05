@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,8 @@ CLIENT_OUTPUTS = {
     "codex": "mcp-config.codex.generated.toml",
 }
 EXTERNAL_TOOL_MANIFEST = Path("External Tools") / "external_tools_manifest.json"
+LOCAL_PINS_MANIFEST = Path("External Tools") / "local_pins.json"
+READ_CHUNK = 256 * 1024
 # Committed reference configs: relative launcher path, generated from the same data.
 REFERENCE_OUTPUTS = {
     "generic": Path("mcp-config.example.json"),
@@ -44,11 +47,37 @@ def resolve_portable_path(root: Path, value: str | Path) -> Path:
     return expanded.resolve()
 
 
-def load_tool_pins(root: Path) -> dict[str, dict[str, str]]:
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(READ_CHUNK), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _read_local_pins(root: Path) -> dict[str, dict[str, object]] | None:
+    path = root / LOCAL_PINS_MANIFEST
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict) or doc.get("schema_version") != "1.0":
+        return None
+    tools = doc.get("tools")
+    if not isinstance(tools, dict):
+        return None
+    return {str(key): value for key, value in tools.items() if isinstance(value, dict)}
+
+
+def load_tool_pins(root: Path, *, prefer_local_pins: bool = True) -> dict[str, dict[str, str]]:
     """Read SHA-256 pins per MCP server from the external tool manifest.
 
     The manifest is the single source of truth: each pinned tool declares
     ``mcp_env_pin: {"server": ..., "env": ...}`` next to its ``sha256``.
+    Signature-trust tools may override the env pin from ``local_pins.json`` when
+    the installed executable matches the recorded pin.
     """
     manifest_path = root / EXTERNAL_TOOL_MANIFEST
     try:
@@ -58,17 +87,39 @@ def load_tool_pins(root: Path) -> dict[str, dict[str, str]]:
     tools = manifest.get("tools") if isinstance(manifest, dict) else None
     if not isinstance(tools, list):
         raise ValueError(f"External tool manifest has no tools list: {manifest_path}")
+    local_pins = _read_local_pins(root) if prefer_local_pins else None
     pins: dict[str, dict[str, str]] = {server_id: {} for server_id in SERVER_IDS}
     for tool in tools:
         if not isinstance(tool, dict) or "mcp_env_pin" not in tool:
             continue
         pin = tool["mcp_env_pin"]
-        tool_id = tool.get("id", "?")
+        tool_id = str(tool.get("id", "?"))
         if not isinstance(pin, dict):
             raise ValueError(f"Invalid mcp_env_pin for {tool_id}")
         server_id = str(pin.get("server", ""))
         env_name = str(pin.get("env", ""))
         digest = str(tool.get("sha256", "")).lower()
+        manifest_digest = digest
+        if tool.get("signature_trust") and prefer_local_pins and local_pins is not None:
+            stable = str(tool.get("stable_relative_path", ""))
+            tool_path = root / stable
+            if stable and tool_path.is_file():
+                installed = _sha256_file(tool_path)
+                entry = local_pins.get(tool_id)
+                recorded = str(entry.get("sha256", "")).lower() if entry else ""
+                if (
+                    entry
+                    and len(recorded) == SHA256_HEX_LENGTH
+                    and all(c in "0123456789abcdef" for c in recorded)
+                    and recorded == installed
+                ):
+                    digest = recorded
+                    tested = bool(entry.get("tested")) or digest == manifest_digest
+                    label = "tested build" if tested else "signed local pin"
+                    print(
+                        f"Using local_pins.json SHA-256 for {tool_id} ({label}) in generated MCP config.",
+                        file=sys.stderr,
+                    )
         if server_id not in pins or not env_name.endswith("_EXPECTED_SHA256"):
             raise ValueError(f"Invalid mcp_env_pin target for {tool_id}: {pin}")
         if len(digest) != SHA256_HEX_LENGTH or any(c not in "0123456789abcdef" for c in digest):
@@ -130,7 +181,7 @@ def build_mcp_config(
         common_env,
         os.pathsep.join(evidence),
         os.pathsep.join(rules),
-        load_tool_pins(resolved_root),
+        load_tool_pins(resolved_root, prefer_local_pins=True),
     )
 
 
@@ -148,7 +199,7 @@ def build_reference_config(root: Path) -> dict[str, object]:
         common_env,
         REFERENCE_EVIDENCE_ROOT,
         REFERENCE_RULE_ROOT,
-        load_tool_pins(root.resolve()),
+        load_tool_pins(root.resolve(), prefer_local_pins=False),
     )
 
 

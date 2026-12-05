@@ -7,38 +7,51 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
 import http.client
-import json
 import os
-import re
 import shutil
 import sys
 import tempfile
 import zipfile
 import zlib
-from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 import urllib.request
 
-MANIFEST_REL = Path("External Tools") / "external_tools_manifest.json"
-USER_AGENT = "MyIRTeam-bootstrap"
-READ_CHUNK = 256 * 1024
-MEMBER_MAX_BYTES = 64 * 1024 * 1024
-HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
-GITHUB_RELEASE_PREFIX = re.compile(
-    r"^https://github\.com/[^/]+/[^/]+/releases/download/[^/]+/.+\Z"
-)
+_ROOT = Path(__file__).resolve().parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
-# GitHub answers a release-asset URL with a redirect to one of these hosts.
-REDIRECT_HOSTS = frozenset(
-    {"objects.githubusercontent.com", "release-assets.githubusercontent.com"}
-)
+import bootstrap_lib as lib
+import bootstrap_signature as sig
 
-Fetcher = Callable[[str, Path, int], Path]
+MANIFEST_REL = lib.MANIFEST_REL
+USER_AGENT = lib.USER_AGENT
+READ_CHUNK = lib.READ_CHUNK
+MEMBER_MAX_BYTES = lib.MEMBER_MAX_BYTES
+HEX64 = lib.HEX64
+GITHUB_RELEASE_PREFIX = lib.GITHUB_RELEASE_PREFIX
+REDIRECT_HOSTS = lib.REDIRECT_HOSTS
+
+Fetcher = lib.Fetcher
+
+manifest_path = lib.manifest_path
+load_manifest = lib.load_manifest
+text_field = lib.text_field
+reject_url_endpoint = lib.reject_url_endpoint
+plain_dest_name = lib.plain_dest_name
+validate_stable_relative_path = lib.validate_stable_relative_path
+external_tools_root = lib.external_tools_root
+resolved_tool_path = lib.resolved_tool_path
+sha256_file = lib.sha256_file
+sha256_bytes = lib.sha256_bytes
+download_member_name = lib.download_member_name
+read_zip_member = lib.read_zip_member
+
+set_signature_checker = sig.set_signature_checker
+check_signatures = sig.check_signatures
 
 
 @dataclass(frozen=True)
@@ -54,80 +67,11 @@ class DownloadSpec:
     members: dict[str, str]
 
 
-def manifest_path(root: Path) -> Path:
-    return root / MANIFEST_REL
-
-
-def load_manifest(root: Path) -> dict[str, Any]:
-    path = manifest_path(root)
-    with open(path, encoding="utf-8") as handle:
-        manifest = json.load(handle)
-    if not isinstance(manifest, dict) or not isinstance(manifest.get("tools"), list):
-        raise ValueError(f"manifest must be an object with a tools list: {path}")
-    return manifest
-
-
-def text_field(entry: dict[str, Any], key: str) -> str:
-    """Return a manifest string field; a missing or non-string value reads as empty."""
-    value = entry.get(key)
-    return value.strip() if isinstance(value, str) else ""
-
-
-def reject_url_endpoint(parsed: Any, *, label: str) -> None:
-    if parsed.port is not None:
-        raise ValueError(f"{label} must not specify an explicit port")
-    if "@" in parsed.netloc:
-        raise ValueError(f"{label} must not include userinfo")
-
-
-def plain_dest_name(name: str) -> None:
-    if not name or name in {".", ".."} or any(c in name for c in ("/", "\\", ":")):
-        raise ValueError(f"invalid member destination name: {name!r}")
-    if name != name.rstrip(". "):
-        raise ValueError(f"invalid member destination name: {name!r}")
-    if name != os.path.basename(name):
-        raise ValueError(f"invalid member destination name: {name!r}")
-    if ".." in PureWindowsPath(name).parts:
-        raise ValueError(f"invalid member destination name: {name!r}")
-    if PureWindowsPath(name).drive:
-        raise ValueError(f"invalid member destination name: {name!r}")
-
-
-def validate_stable_relative_path(stable: str, tool_id: str) -> None:
-    if not stable.strip():
-        raise ValueError(f"{tool_id}: stable_relative_path is required")
-    if stable.startswith("/") or stable.startswith("\\"):
-        raise ValueError(f"{tool_id}: stable_relative_path must be relative")
-    if len(stable) >= 2 and stable[1] == ":":
-        raise ValueError(f"{tool_id}: stable_relative_path must not be absolute")
-    if "\\" in stable:
-        raise ValueError(f"{tool_id}: stable_relative_path must use forward slashes")
-    parts = PurePosixPath(stable).parts
-    if len(parts) < 3 or parts[0] != "External Tools" or ".." in parts or "." in parts:
-        raise ValueError(f"{tool_id}: stable_relative_path must stay under External Tools")
-
-
-def external_tools_root(root: Path) -> Path:
-    return (root / "External Tools").resolve()
-
-
-def resolved_tool_path(root: Path, stable_relative_path: str) -> Path:
-    validate_stable_relative_path(stable_relative_path, "tool")
-    target = root / stable_relative_path
-    if target.is_symlink():
-        raise ValueError(f"refusing a symbolic link at {stable_relative_path}")
-    # Resolve the folder only, so a link at the executable cannot move the destination.
-    tool_dir = target.parent.resolve()
-    if not tool_dir.is_relative_to(external_tools_root(root)) or tool_dir == external_tools_root(root):
-        raise ValueError("stable_relative_path resolves outside a tool folder in External Tools")
-    return tool_dir / target.name
-
-
 def validate_download_url(url: str) -> None:
     parsed = urlparse(url)
     if parsed.scheme != "https":
         raise ValueError(f"download URL must use https: {url}")
-    reject_url_endpoint(parsed, label="download URL")
+    lib.reject_url_endpoint(parsed, label="download URL")
     if parsed.hostname != "github.com":
         raise ValueError(f"download URL host must be github.com: {url}")
     if not GITHUB_RELEASE_PREFIX.match(url):
@@ -135,26 +79,16 @@ def validate_download_url(url: str) -> None:
 
 
 def validate_redirect_url(url: str) -> None:
-    """Allow GitHub's release-asset redirect targets; the pinned hashes do the rest."""
     parsed = urlparse(url)
     host = parsed.hostname or ""
     if parsed.scheme != "https":
         raise ValueError(f"redirect must use https: {host}")
-    reject_url_endpoint(parsed, label="redirect URL")
+    lib.reject_url_endpoint(parsed, label="redirect URL")
     if host != "github.com" and host not in REDIRECT_HOSTS:
         raise ValueError(f"redirect to an unexpected host: {host}")
 
 
-def download_member_name(url: str) -> str:
-    segment = unquote(urlparse(url).path.rsplit("/", 1)[-1])
-    if not segment:
-        raise ValueError(f"cannot derive archive name from URL: {url}")
-    plain_dest_name(segment)
-    return segment
-
-
 def parse_members(raw_members: Any, tool_id: str) -> dict[str, str]:
-    """Validate the archive-member to destination-name map of one download entry."""
     if not isinstance(raw_members, dict) or not raw_members:
         raise ValueError(f"{tool_id}: members must be a non-empty object")
     members: dict[str, str] = {}
@@ -175,6 +109,8 @@ def parse_download_spec(entry: dict[str, Any]) -> DownloadSpec:
     tool_id = text_field(entry, "id")
     if not tool_id:
         raise ValueError("tool entry missing id")
+    if entry.get("signature_trust"):
+        raise ValueError(f"{tool_id}: use parse_signature_spec for signature-trust tools")
     download = entry.get("download")
     if not isinstance(download, dict) or not download:
         raise ValueError(f"{tool_id}: missing download object")
@@ -225,23 +161,13 @@ def load_download_specs(root: Path) -> dict[str, DownloadSpec]:
             continue
         if "download" not in entry:
             continue
+        if entry.get("signature_trust"):
+            continue
         spec = parse_download_spec(entry)
         if spec.tool_id in specs:
             raise ValueError(f"duplicate tool id: {spec.tool_id}")
         specs[spec.tool_id] = spec
     return specs
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(READ_CHUNK), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def executable_dest_for(spec: DownloadSpec) -> str:
@@ -285,24 +211,9 @@ def network_fetcher(url: str, dest_path: Path, archive_size: int) -> Path:
     return dest_path
 
 
-def verify_installed(root: Path) -> int:
-    try:
-        manifest = load_manifest(root)
-    except (OSError, ValueError) as exc:
-        print(f"cannot read manifest: {exc}")
-        return 2
-    mismatch = False
-    for entry in manifest["tools"]:
-        if not isinstance(entry, dict):
-            continue
-        state = installed_state(root, entry)
-        print(f"{text_field(entry, 'id') or 'unknown'}: {state}")
-        mismatch = mismatch or state not in {"OK", "MISSING", "UNPINNED"}
-    return 1 if mismatch else 0
-
-
 def installed_state(root: Path, entry: dict[str, Any]) -> str:
-    """Return OK, MISSING, UNPINNED, MISMATCH, or an ERROR line for one manifest entry."""
+    if entry.get("signature_trust"):
+        return sig.signature_installed_state(root, entry)
     pin = text_field(entry, "sha256").lower()
     if not pin:
         return "UNPINNED"
@@ -315,31 +226,50 @@ def installed_state(root: Path, entry: dict[str, Any]) -> str:
         return f"ERROR ({exc})"
 
 
-def read_zip_member(zf: zipfile.ZipFile, name: str) -> bytes:
+def verify_installed(
+    root: Path,
+    *,
+    check_signatures: bool = False,
+    trust_thumbprint: str | None = None,
+) -> int:
     try:
-        info = zf.getinfo(name)
-    except KeyError as exc:
-        raise ValueError(f"archive missing member: {name}") from exc
-    if info.is_dir():
-        raise ValueError(f"archive member is a directory: {name}")
-    if info.file_size > MEMBER_MAX_BYTES:
-        raise ValueError(f"archive member too large: {name}")
-    chunks: list[bytes] = []
-    total = 0
-    with zf.open(info, "r") as handle:
-        while True:
-            chunk = handle.read(READ_CHUNK)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > MEMBER_MAX_BYTES:
-                raise ValueError(f"archive member too large: {name}")
-            chunks.append(chunk)
-    return b"".join(chunks)
+        manifest = load_manifest(root)
+    except (OSError, ValueError) as exc:
+        print(f"cannot read manifest: {exc}")
+        return 2
+    pins_warning: str | None = None
+    try:
+        sig.read_local_pins(root)
+    except ValueError as exc:
+        pins_warning = str(exc)
+        print(f"local_pins.json: {pins_warning}")
+    mismatch = False
+    for entry in manifest["tools"]:
+        if not isinstance(entry, dict):
+            continue
+        tool_id = text_field(entry, "id") or "unknown"
+        if entry.get("signature_trust") and check_signatures:
+            state = sig.signature_installed_state(
+                root,
+                entry,
+                check_sigs=True,
+                extra_thumbprint=trust_thumbprint,
+            )
+        else:
+            state = installed_state(root, entry)
+        print(f"{tool_id}: {state}")
+        if entry.get("signature_trust"):
+            if state in {"OK (tested build)", "MISSING"} or state.startswith("OK (signed build "):
+                continue
+            mismatch = True
+            continue
+        mismatch = mismatch or state not in {"OK", "MISSING", "UNPINNED"}
+    if check_signatures:
+        print("Note: --verify --signatures may contact certificate revocation services online.")
+    return 1 if mismatch else 0
 
 
 def fetch_member_payloads(spec: DownloadSpec, source: Fetcher, temp_dir: Path) -> dict[str, bytes]:
-    """Fetch the archive, verify it, and return the verified member payloads by destination."""
     archive_path = source(spec.url, temp_dir / download_member_name(spec.url), spec.archive_size)
     if not archive_path.is_file():
         raise ValueError("fetcher did not produce an archive file")
@@ -359,7 +289,6 @@ def fetch_member_payloads(spec: DownloadSpec, source: Fetcher, temp_dir: Path) -
 
 
 def differing_existing_file(tool_dir: Path, payloads: dict[str, bytes]) -> str | None:
-    """Return the first existing destination whose content differs from its payload."""
     for dest_name, payload in payloads.items():
         final_path = tool_dir / dest_name
         if final_path.is_file() and sha256_file(final_path) != sha256_bytes(payload):
@@ -368,7 +297,6 @@ def differing_existing_file(tool_dir: Path, payloads: dict[str, bytes]) -> str |
 
 
 def write_payloads(tool_dir: Path, payloads: dict[str, bytes], exe_name: str) -> None:
-    """Stage every payload in tool_dir, then move companions first and the executable last."""
     tool_dir.mkdir(parents=True, exist_ok=True)
     order = sorted(payloads, key=lambda name: name.casefold() == exe_name.casefold())
     staged: list[tuple[Path, Path]] = []
@@ -397,7 +325,6 @@ def install_tool(
     *,
     force: bool = False,
 ) -> bool:
-    """Install one tool. Returns True on success."""
     try:
         exe_path = resolved_tool_path(root, spec.stable_relative_path)
         tool_dir = exe_path.parent
@@ -443,6 +370,25 @@ def print_next_steps() -> None:
     )
 
 
+def _resolve_source(
+    from_dir: Path | None,
+    fetcher: Fetcher,
+    *,
+    signature: bool,
+) -> Fetcher:
+    def resolve(url: str, dest_path: Path, size_or_cap: int) -> Path:
+        if from_dir is not None:
+            local = from_dir / dest_path.name
+            if not local.is_file():
+                raise ValueError(f"archive not found in --from-dir: {local.name}")
+            return local
+        if signature:
+            return sig.ez_network_fetcher(url, dest_path, size_or_cap)
+        return fetcher(url, dest_path, size_or_cap)
+
+    return resolve
+
+
 def install_tools(
     root: Path,
     tool_ids: list[str] | None,
@@ -450,41 +396,74 @@ def install_tools(
     accept_licenses: bool,
     from_dir: Path | None,
     force: bool,
+    upgrade: bool,
     fetcher: Fetcher,
+    trust_thumbprint: str | None,
 ) -> int:
     try:
-        all_specs = load_download_specs(root)
+        archive_specs = load_download_specs(root)
+        signature_specs = sig.load_signature_specs(root)
     except (OSError, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 2
+    all_specs: dict[str, tuple[str, object]] = {}
+    for archive_spec in archive_specs.values():
+        all_specs[archive_spec.tool_id] = ("archive", archive_spec)
+    for signature_spec in signature_specs.values():
+        all_specs[signature_spec.tool_id] = ("signature", signature_spec)
+
     if tool_ids is None or len(tool_ids) == 0:
-        selected = list(all_specs.values())
+        # --upgrade only applies to signature-trust tools; archive-pinned tools are
+        # always the pinned build, so an implicit selection leaves them out.
+        selected = [
+            item for item in all_specs.items() if not upgrade or item[1][0] == "signature"
+        ]
     else:
         selected = []
         for tool_id in tool_ids:
-            spec = all_specs.get(tool_id)
-            if spec is None:
-                print(f"unknown or non-downloadable tool id: {tool_id}", file=sys.stderr)
+            item = all_specs.get(tool_id)
+            if item is None:
+                print(f"unknown or non-installable tool id: {tool_id}", file=sys.stderr)
                 return 2
-            selected.append(spec)
+            selected.append((tool_id, item))
+
     if not accept_licenses:
-        for spec in selected:
-            print(f"{spec.tool_id} {spec.version} {spec.license} {spec.url}")
+        for _tool_id, (kind, spec) in selected:
+            if kind == "archive":
+                assert isinstance(spec, DownloadSpec)
+                print(f"{spec.tool_id} {spec.version} {spec.license} {spec.url}")
+            else:
+                assert isinstance(spec, sig.SignatureSpec)
+                print(f"{spec.tool_id} {spec.version} {spec.license} {spec.url}")
         print("Review each license, then re-run with --accept-licenses.")
         return 2
 
-    def resolve_source(url: str, dest_path: Path, archive_size: int) -> Path:
-        if from_dir is not None:
-            local = from_dir / dest_path.name
-            if not local.is_file():
-                raise ValueError(f"archive not found in --from-dir: {local.name}")
-            return local
-        return fetcher(url, dest_path, archive_size)
+    extra_thumb: str | None = None
+    if trust_thumbprint:
+        extra_thumb = lib.validate_thumbprint(trust_thumbprint, label="--trust-thumbprint")
 
+    source = _resolve_source(from_dir, fetcher, signature=False)
     any_failed = False
     any_success = False
-    for spec in selected:
-        ok = install_tool(root, spec, resolve_source, force=force)
+    for tool_id, (kind, spec) in selected:
+        if kind == "archive":
+            assert isinstance(spec, DownloadSpec)
+            if upgrade:
+                print(f"{tool_id}: --upgrade applies only to signature-trust EZ Tools")
+                any_failed = True
+                continue
+            ok = install_tool(root, spec, source, force=force)
+        else:
+            assert isinstance(spec, sig.SignatureSpec)
+            sig_source = _resolve_source(from_dir, fetcher, signature=True)
+            ok = sig.install_signature_tool(
+                root,
+                spec,
+                sig_source,
+                force=force,
+                upgrade=upgrade,
+                extra_thumbprint=extra_thumb,
+            )
         if ok:
             any_success = True
         else:
@@ -509,9 +488,15 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="install tools with manifest download entries (default: all)",
     )
     parser.add_argument(
+        "--upgrade",
+        nargs="*",
+        metavar="TOOL_ID",
+        help="fetch the latest signed EZ Tools build (implies install)",
+    )
+    parser.add_argument(
         "--accept-licenses",
         action="store_true",
-        help="required for --install; confirms you reviewed each tool license",
+        help="required for --install/--upgrade; confirms you reviewed each tool license",
     )
     parser.add_argument(
         "--from-dir",
@@ -524,27 +509,56 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         action="store_true",
         help="replace an installed executable that does not match the pin",
     )
+    parser.add_argument(
+        "--trust-thumbprint",
+        metavar="THUMBPRINT",
+        help="additionally trust this Authenticode certificate thumbprint",
+    )
+    parser.add_argument(
+        "--signatures",
+        action="store_true",
+        help="with --verify, re-check Authenticode signatures (may use the network)",
+    )
     args = parser.parse_args(argv)
-    if args.install is None and (
-        args.accept_licenses or args.from_dir is not None or args.force
+    installing = args.install is not None or args.upgrade is not None
+    if not installing and (
+        args.accept_licenses or args.from_dir is not None or args.force or args.trust_thumbprint
     ):
-        parser.error("--accept-licenses, --from-dir, and --force require --install")
+        parser.error(
+            "--accept-licenses, --from-dir, --force, and --trust-thumbprint require --install or --upgrade"
+        )
+    if args.signatures and not args.verify:
+        parser.error("--signatures requires --verify")
+    if args.trust_thumbprint and not installing:
+        parser.error("--trust-thumbprint requires --install or --upgrade")
+    if args.upgrade is not None and args.install is not None:
+        parser.error("--install and --upgrade cannot be combined")
     return args
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     root = Path(__file__).resolve().parent
-    if args.install is not None:
+    install_list = args.install if args.install is not None else args.upgrade
+    if install_list is not None:
         return install_tools(
             root,
-            args.install,
+            install_list,
             accept_licenses=args.accept_licenses,
             from_dir=args.from_dir,
             force=args.force,
+            upgrade=args.upgrade is not None,
             fetcher=network_fetcher,
+            trust_thumbprint=args.trust_thumbprint,
         )
-    return verify_installed(root)
+    trust_thumb: str | None = None
+    if args.trust_thumbprint:
+        trust_thumb = lib.validate_thumbprint(args.trust_thumbprint, label="--trust-thumbprint")
+    return verify_installed(
+        root,
+        check_signatures=args.signatures,
+        trust_thumbprint=trust_thumb,
+    )
 
 
 if __name__ == "__main__":

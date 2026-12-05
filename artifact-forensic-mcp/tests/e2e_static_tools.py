@@ -227,9 +227,18 @@ def main() -> None:
     assert info["analyzers"]["capa"]["version"] == "7.1.0", info
     assert info["analyzers"]["yara_x"]["version"] == "1.19.0", info
     assert info["analyzers"]["yara_x"]["integrity"]["verified"] is True
-    for analyzer in ("evtxecmd", "pecmd", "amcacheparser", "recmd", "mftecmd"):
-        assert info["analyzers"][analyzer]["version"] == "2026.5.0", info
-        assert info["analyzers"][analyzer]["integrity"]["verified"] is True
+    for analyzer, label in (
+        ("evtxecmd", "EvtxECmd"),
+        ("pecmd", "PECmd"),
+        ("amcacheparser", "AmcacheParser"),
+        ("recmd", "RECmd"),
+        ("mftecmd", "MFTECmd"),
+    ):
+        row = info["analyzers"][analyzer]
+        assert row["version"] == server.BUNDLED_EZTOOLS_VERSIONS[label], info
+        assert row["tested_version"] == server.BUNDLED_EZTOOLS_VERSIONS[label], info
+        assert row["tested_build"] is True, info
+        assert row["integrity"]["verified"] is True
     assert info["limits"]["sample_execution_exposed"] is False
     assert inspection["detected_format"] == "windows_pe", inspection
     assert inspection["pe"]["is_pe"] is True, inspection
