@@ -26,7 +26,7 @@ from validation.dataset_files import iter_dataset_evtx  # noqa: E402
 from validation.evtx_header import evtx_header_dict  # noqa: E402
 from validation.label_grammar import normalize_alert_level, summarize_rule_titles  # noqa: E402
 from validation.repo_paths import repo_root_from_validation, resolve_work_dir  # noqa: E402
-from validation.score_tool_level import build_summary  # noqa: E402
+from validation.score_tool_level import build_summary, hayabusa_failed  # noqa: E402
 
 MODULE_PATH = ROOT / "artifact-forensic-mcp" / "server.py"
 HAYABUSA_LEVEL_ORDER = ("low", "medium", "high", "critical")
@@ -262,7 +262,7 @@ def _derive_level_counts_from_record_counts(
 def run_hayabusa_with_exact_counts(module: Any, cfg: Any, path: Path, max_records: int) -> dict[str, Any]:
     levels = ("low", "medium", "high", "critical")
     base = module.analyze_evtx_with_hayabusa_impl(cfg, str(path), "low", max_records)
-    if base.get("error") or str(base.get("status") or "").upper() == "DEGRADED":
+    if hayabusa_failed(base):
         base["counts_exact"] = {level: False for level in levels}
         return base
 
@@ -285,7 +285,7 @@ def run_hayabusa_with_exact_counts(module: Any, cfg: Any, path: Path, max_record
             rerun_medium = rerun
         rerun_failure = rerun.get("error") or (
             "; ".join(str(w) for w in rerun.get("warnings") or []) or "DEGRADED"
-            if str(rerun.get("status") or "").upper() == "DEGRADED"
+            if hayabusa_failed(rerun)
             else None
         )
         if rerun_failure:
@@ -313,7 +313,7 @@ def run_hayabusa_with_exact_counts(module: Any, cfg: Any, path: Path, max_record
             combined["error"] = supplemental_error
 
     if rerun_medium is not None and not rerun_medium.get("error"):
-        if str(rerun_medium.get("status") or "").upper() != "DEGRADED":
+        if not hayabusa_failed(rerun_medium):
             combined["medium_records"] = rerun_medium.get("records")
             combined["medium_truncated"] = bool(rerun_medium.get("truncated"))
 

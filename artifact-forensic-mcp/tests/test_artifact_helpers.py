@@ -483,7 +483,7 @@ def main() -> None:
         static_args: list[tuple[str, list[str]]] = []
         registry_companion_observations: list[tuple[bool, bool]] = []
 
-        def fake_static_run(path, args, run_dir, timeout):
+        def fake_static_run(path, args, run_dir, timeout, **_kwargs):
             static_args.append((path.name, list(args)))
             if path.name == "PECmd.exe":
                 run_dir.mkdir(parents=True, exist_ok=False)

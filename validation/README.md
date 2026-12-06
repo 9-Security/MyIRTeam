@@ -109,7 +109,8 @@ detection from retained low-run rows when that error is set.
 
 A Hayabusa result with `status: DEGRADED` (non-zero exit code, JSONL rows that could not be
 parsed, or a source file that changed during the run) is also a tool error, never a clean run
-with zero detections. The runner stores Hayabusa `warnings` per file so the reason is visible.
+with zero detections. A result that is `DEGRADED` only because its rows were cut off at
+`max_records` (a paging warning) is not an error: it is handled as truncated. The runner stores Hayabusa `warnings` per file so the reason is visible.
 The runner discovers `.evtx` files with `validation/dataset_files.py`: case-insensitive extension,
 no symlink/junction directories or files, and paths must stay inside the resolved dataset root.
 Oversized files are skipped **before** any header read or SHA-256; skipped entries record
@@ -131,7 +132,8 @@ Per-file rows missing from the answer key are not scored (listed in
 rows when present; indeterminate files apply only when those medium rows were truncated without a
 hit. `detected_on_expected_id_medium_lower_bound` treats indeterminate files as misses.
 EvtxECmd hard failures include selected warnings (exit code, timeout, unparseable output, source
-changed); byte-limit and max-records truncation are not tool errors.
+changed, CSV reading stopped at the time budget); byte-limit and max-records truncation are not
+tool errors.
 A metric with `n == 0` has `rate` and `wilson95` set to `null`. Each labeled summary repeats
 these definitions under `metric_definitions` and lists answer-key mismatches under
 `key_coverage`. The scorer refuses to score the labeled set without a non-empty answer key

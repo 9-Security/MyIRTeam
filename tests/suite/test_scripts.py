@@ -40,6 +40,7 @@ SOURCE_SCRIPTS = (
     "ir-collect-mcp/tests/test_real_triage_fixture.py",
     "artifact-forensic-mcp/tests/test_artifact_helpers.py",
     "artifact-forensic-mcp/tests/test_artifact_tools.py",
+    "artifact-forensic-mcp/tests/test_artifact_selection.py",
     "tests/test_portable_config.py",
     "tests/test_evidence_ledger.py",
     "tests/test_mcp_evidence_ledger.py",

@@ -11,7 +11,7 @@ description: 對 allowlisted EVTX、Prefetch、Amcache、Registry 或 NTFS artif
 
 1. 以 `get_artifact_forensic_info` 驗證工具與 SHA-256。
 2. Standalone artifact 以 `inventory_evidence_path` 記錄來源 metadata 與 SHA-256；ZIP member 以 `inventory_archive_members` 確認精確、唯一且可解析的 member，並記錄各 artifact coverage。
-3. Standalone 以 `parse_windows_artifact_with_eztools`；ZIP member 以 `parse_archive_member_with_eztools` 做 bounded CSV 解析。Registry companion 只限同目錄、同 hive 名稱的 `.LOG1/.LOG2`。
+3. Standalone 以 `parse_windows_artifact_with_eztools`；ZIP member 以 `parse_archive_member_with_eztools` 做 bounded CSV 解析。Registry 與 Amcache companion 只限同目錄、同 hive 名稱的 `.LOG1/.LOG2`。
 4. 只有會改變判讀時，才對 EVTX 補 Hayabusa，或對程式檔補 binary inspection／capa／YARA；standalone 與 ZIP member 必須使用各自對應工具。
 5. 主 AI agent 完成因果、反證、限制與報告；工具命中不是惡意判決。
 

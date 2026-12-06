@@ -39,6 +39,7 @@ from validation.score_tool_level import (  # noqa: E402
     accumulate_labeled,
     build_summary,
     evtx_ecmd_failed,
+    hayabusa_failed,
     metric,
     resolve_event_denominator,
     score_baseline,
@@ -643,6 +644,14 @@ def test_evtx_ecmd_failed_hard_warnings() -> None:
     assert not evtx_ecmd_failed(soft)
     hard = {"warnings": ["EvtxECmd returned exit code 2"], "event_ids": []}
     assert evtx_ecmd_failed(hard)
+    stopped = (
+        "Reading the CSV output stopped after 180 seconds; counts are lower bounds. "
+        "Narrow the request with contains_any."
+    )
+    assert evtx_ecmd_failed({"record_count": 5, "warnings": [stopped], "event_ids": ["1"]})
+    assert evtx_ecmd_failed(
+        {"record_count": 5, "warnings": ["Derived output reached the configured byte limit.", stopped]}
+    )
     labeled = accumulate_labeled(
         [
             {
@@ -824,6 +833,37 @@ def test_hayabusa_degraded_skips_supplemental_reruns() -> None:
     result = run_hayabusa_with_exact_counts(_DegradedModule(), None, Path("x.evtx"), 1000)
     assert result.get("supplemental_runs") is None
     assert result["counts_exact"] == {"low": False, "medium": False, "high": False, "critical": False}
+
+
+def test_hayabusa_paging_warning_is_not_a_failure() -> None:
+    paging = "Returned records were truncated at max_records=1; continue with record_offset=1."
+    truncated = {"status": "DEGRADED", "truncated": True, "warnings": [paging]}
+    assert hayabusa_failed(truncated) is False
+    assert hayabusa_failed({"status": "DEGRADED", "warnings": [paging, "Hayabusa returned non-zero exit code 1."]})
+    assert hayabusa_failed({"status": "DEGRADED", "warnings": []})
+    assert hayabusa_failed({"error": "boom"})
+
+    class _TruncatingModule:
+        def analyze_evtx_with_hayabusa_impl(
+            self,
+            _cfg: Any,
+            _path: str,
+            level: str,
+            _max_records: int,
+        ) -> dict[str, Any]:
+            counts = {"low": 9, "medium": 5, "high": 2, "critical": 0}
+            return {
+                "status": "DEGRADED" if counts[level] > 1 else "SUCCESS",
+                "truncated": counts[level] > 1,
+                "record_count": counts[level],
+                "warnings": [paging] if counts[level] > 1 else [],
+                "records": [{"Level": level}],
+            }
+
+    result = run_hayabusa_with_exact_counts(_TruncatingModule(), None, Path("x.evtx"), 1)
+    assert result["counts_exact"] == {"low": True, "medium": True, "high": True, "critical": True}, result
+    assert "error" not in result
+    assert result["medium_records"] == [{"Level": "medium"}] and result["medium_truncated"] is True
 
 
 def test_review_round5_fixes() -> None:
@@ -1087,6 +1127,7 @@ def main() -> None:
     test_label_description_unconsumed_remainder()
     test_evtx_header_round6_behaviors()
     test_hayabusa_degraded_skips_supplemental_reruns()
+    test_hayabusa_paging_warning_is_not_a_failure()
     print("OK: validation scoring tests passed")
 
 

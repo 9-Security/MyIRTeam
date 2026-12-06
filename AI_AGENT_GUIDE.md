@@ -123,8 +123,8 @@ Shell, PowerShell, Python, or a tool's CLI.
   sections/overlay, and bounded strings; `parse_windows_artifact_with_eztools`
   parses standalone EVTX, Prefetch, Amcache, Registry, and MFT/USN;
   `parse_archive_member_with_eztools` runs the same parsing on an internal
-  temporary copy of a single safe ZIP member, and for Registry can also take the
-  hive's `.LOG1/.LOG2` from the same directory. Hayabusa, capa, and YARA each have
+  temporary copy of a single safe ZIP member, and for Registry and Amcache can also
+  take the hive's `.LOG1/.LOG2` from the same directory. Hayabusa, capa, and YARA each have
   standalone and ZIP-member tools for targeted corroboration.
 - YARA backend: `auto` prefers the bundled, SHA-256-pinned YARA-X 1.19.0
   `yr.exe`; classic YARA is a fallback only if the deployment configures and pins
@@ -323,7 +323,10 @@ packages to `artifact-forensic`.
    exact file at a time through `parse_windows_artifact_with_eztools`,
    `analyze_evtx_with_hayabusa`, or `inspect_binary_file`,
    `analyze_file_with_capa`, and `scan_file_with_yara`. Analyze at most 12 items
-   per input and report the rest as a gap. For `mixed`, keep the engine result
+   per input and report the rest as a gap. Narrow a large result with
+   `contains_any` and `fields` first; up to 5 follow-up calls per item may
+   change `contains_any` or page with `record_offset`, do not count as a new
+   item, and rows still left (`next_record_offset` not null) are a gap. For `mixed`, keep the engine result
    and do this for its `unmarked_subtrees`; record a `uac` collection without
    facts as a limitation, because these parsers are for Windows.
 6. (Verified engine only.) Use `correlate_hosts` for two or more hosts, and
@@ -347,10 +350,10 @@ Prefetch, Amcache, Registry, or NTFS artifact under the allowlist.
    ZIP digest, safety status, and artifact coverage.
 3. Use `parse_windows_artifact_with_eztools` for a standalone artifact and
    `parse_archive_member_with_eztools` for a ZIP member, choosing EvtxECmd, PECmd,
-   AmcacheParser, RECmd, or MFTECmd by `artifact_type`. Registry may additionally
-   take only `.LOG1/.LOG2` files from the same directory with the same hive name;
-   RECmd enables transaction-log replay only when companions are given
-   explicitly, and marks it in the provenance.
+   AmcacheParser, RECmd, or MFTECmd by `artifact_type`. Registry and Amcache may
+   additionally take only `.LOG1/.LOG2` files from the same directory with the
+   same hive name; RECmd and AmcacheParser replay transaction logs only when
+   companions are given explicitly, and mark it in the provenance.
 4. Registry may use only the fixed `dfir`, `registry_aseps`, `system_aseps`,
    `software_aseps`, and `user_activity` profiles.
 5. Add Hayabusa, capa, or allowlisted YARA only when they would change the

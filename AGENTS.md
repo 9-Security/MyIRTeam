@@ -97,8 +97,8 @@ Available workflow IDs (the AGY adapter also provides slash aliases):
   allowlisted standalone artifact with `artifact-forensic`. If the source is in a
   ZIP, give the ZIP path, the exact member path, and the type instead; the
   archive-member tools then safely parse EVTX, Prefetch, Amcache, Registry
-  (optionally with the hive's `.LOG1/.LOG2` from the same directory, given
-  explicitly), or NTFS artifacts, and the ZIP-member Hayabusa, capa, and YARA
+  (Amcache and Registry optionally with the hive's `.LOG1/.LOG2` from the same
+  directory, given explicitly), or NTFS artifacts, and the ZIP-member Hayabusa, capa, and YARA
   tools provide corroboration.
 - `/offline-file-investigation <path>`: static investigation of a single
   allowlisted offline file: hashes, format, entropy, PE/overlay/strings, capa,

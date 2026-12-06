@@ -42,7 +42,7 @@ def validate_archive_companion_paths(
     primary_member: str,
     companion_member_paths: list[str] | None,
 ) -> list[str]:
-    """Allow only adjacent Registry transaction logs for one selected hive."""
+    """Allow only adjacent transaction logs for one selected Registry hive or Amcache.hve."""
     companions = list(companion_member_paths or [])
     if len(companions) > MAX_ARCHIVE_COMPANION_MEMBERS:
         raise ValueError(
@@ -60,7 +60,8 @@ def validate_archive_companion_paths(
         pure = PurePosixPath(candidate)
         if pure.parent != primary.parent or pure.name.casefold() not in allowed_names:
             raise ValueError(
-                "Registry companions must be the selected hive's same-directory .LOG1/.LOG2 files."
+                "Companions must be the selected Registry hive's or Amcache.hve's "
+                "same-directory .LOG1/.LOG2 files."
             )
         folded = candidate.casefold()
         if folded in seen:
@@ -115,7 +116,7 @@ def extract_archive_member_copies(
     member_path: str,
     companion_member_paths: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Create bounded private copies of one member and optional Registry logs."""
+    """Create bounded private copies of one member and optional hive transaction logs."""
     work = cfg.work_dir / ("archive_member_" + uuid.uuid4().hex)
     member_root = work / "member"
     try:

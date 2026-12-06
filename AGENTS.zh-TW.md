@@ -46,7 +46,7 @@
 - `/event-investigation`：Windows Event Log 與帳號／程序／持久化事件調查。
 - `/file-investigation <path>`：明確可疑檔案定向調查。
 - `/deep-analysis <folder-or-zip>`：對「已採集的 artifact 資料夾或 triage ZIP」（解壓後的 IR_Collect case 或 UAC 收集結果）以 `ir-collect` 做離線深度分析。引擎不可用時，資料夾與 ZIP 改以 `artifact-forensic` 分析原始證物（ZIP 仍須先通過 sidecar 檢查）。ZIP 有實質 raw-artifact 覆蓋缺口時，以 `artifact-forensic` 盤點並定向解析精確 member。KAPE、Velociraptor 等其他收集工具的封包不會產生引擎 facts，會依 `input_layout` 改由 `artifact-forensic` 分析原始證物（read-only，不碰 live 主機）。
-- `/offline-artifact-investigation <path> <type>`：以 `artifact-forensic` 盤點並解析單一 allowlisted standalone artifact；若來源位於 ZIP，改提供 ZIP path、精確 member path 與 type，由 archive member 工具安全解析 EVTX、Prefetch、Amcache、Registry（可明確加帶同目錄 hive `.LOG1/.LOG2`）或 NTFS artifact，並使用 ZIP-member 專用 Hayabusa／capa／YARA 補證工具。
+- `/offline-artifact-investigation <path> <type>`：以 `artifact-forensic` 盤點並解析單一 allowlisted standalone artifact；若來源位於 ZIP，改提供 ZIP path、精確 member path 與 type，由 archive member 工具安全解析 EVTX、Prefetch、Amcache、Registry（Amcache 與 Registry 可明確加帶同目錄 hive `.LOG1/.LOG2`）或 NTFS artifact，並使用 ZIP-member 專用 Hayabusa／capa／YARA 補證工具。
 - `/offline-file-investigation <path>`：對單一 allowlisted 離線檔案做雜湊、格式、entropy、PE／overlay／strings、capa 與選用 YARA 靜態調查，不執行樣本。
 
 使用者只問「我電腦有中毒嗎？」或「幫我分析電腦有沒有異常」時，resolver 固定回傳 `infection-investigation`，預設調查目前執行 `local-forensic` MCP 的 Windows 主機，不先追問目標。這是唯讀 live-host triage；`default_live_collection=false` 仍禁止自動建立蒐證 ZIP。`deep-analysis` 需要使用者提供資料夾路徑，不預設以 live 主機蒐證替代。
