@@ -254,7 +254,7 @@ def check_capa_and_yara(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -
     plan: dict[str, Any] = {}
     seen: list[tuple[str, list[str]]] = []
 
-    def fake_static(path, args, run_dir, timeout):
+    def fake_static(path, args, run_dir, timeout, **_kwargs):
         seen.append((path.name, list(args)))
         if "raise" in plan:
             raise plan["raise"]
@@ -348,7 +348,7 @@ def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None
     plan: dict[str, Any] = {}
     seen: list[tuple[str, list[str]]] = []
 
-    def fake_static(path, args, run_dir, timeout):
+    def fake_static(path, args, run_dir, timeout, **_kwargs):
         seen.append((path.name, list(args)))
         run_dir.mkdir(parents=True, exist_ok=False)
         if plan.get("csv", True):
@@ -466,7 +466,7 @@ def check_tool_layer(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> N
         Path(args[args.index("-o") + 1]).write_text('{"RuleTitle": "Lead"}\n', encoding="utf-8")
         return 0, "", ""
 
-    def fake_static(path, args, run_dir, timeout):
+    def fake_static(path, args, run_dir, timeout, **_kwargs):
         if path.name == "capa.exe":
             return static_result(stdout=json.dumps({"rules": {}}))
         if path.name == "yr.exe":

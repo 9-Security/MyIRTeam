@@ -65,6 +65,7 @@ from artifact_forensic.limits import (  # noqa: F401
     MAX_RECORDS_LIMIT,
     MAX_RULE_FILES,
     MAX_STATIC_OUTPUT_BYTES,
+    MAX_EZTOOL_OUTPUT_BYTES,
     MAX_TEXT_FIELD,
     MAX_YARA_MATCHES_LIMIT,
     MIN_LEVELS,
@@ -94,6 +95,7 @@ from artifact_forensic.common import (  # noqa: F401
     read_jsonl,
     utc_now,
 )
+from artifact_forensic.selection import validate_row_selection  # noqa: F401
 from artifact_forensic.paths import (  # noqa: F401
     archive_member_candidate_types,
     is_under_roots,
@@ -364,12 +366,17 @@ def run_static_tool(
     args: list[str],
     run_dir: Path,
     timeout: int,
+    output_limit: int | None = None,
 ) -> dict[str, Any]:
     """Run a static analyzer with bounded stdout/stderr files.
 
     Polling the files lets the server stop a tool before untrusted rules or an
     unusual sample can produce unbounded output in memory or on disk.
+    ``output_limit`` bounds everything written under run_dir (default
+    MAX_STATIC_OUTPUT_BYTES); stdout and stderr are always read back within
+    MAX_STATIC_OUTPUT_BYTES.
     """
+    disk_limit = MAX_STATIC_OUTPUT_BYTES if output_limit is None else output_limit
     run_dir.mkdir(parents=True, exist_ok=False)
     stdout_path = run_dir / "stdout.bin"
     stderr_path = run_dir / "stderr.bin"
@@ -394,7 +401,7 @@ def run_static_tool(
                 )
             except OSError:
                 output_size = 0
-            if output_size > MAX_STATIC_OUTPUT_BYTES:
+            if output_size > disk_limit:
                 output_limited = True
                 process.kill()
                 break
@@ -448,11 +455,15 @@ def parse_windows_artifact_with_eztools_impl(
     profile: str = "dfir",
     max_records: int = 500,
     use_registry_transaction_logs: bool = False,
+    record_offset: int = 0,
+    contains_any: list[str] | None = None,
+    fields: list[str] | None = None,
 ) -> dict[str, Any]:
     """Parse one allowlisted Windows artifact with a pinned EZ Tools backend."""
     try:
         source = validate_artifact_file(input_path, cfg)
         record_limit = validate_max_records(max_records)
+        selection = validate_row_selection(record_offset, contains_any, fields)
         descriptor = eztool_descriptor(cfg, artifact_type)
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
@@ -500,6 +511,10 @@ def parse_windows_artifact_with_eztools_impl(
         args.extend(["--bn", str(batch_path)])
         if not use_registry_transaction_logs:
             args.append("--nl")
+    if normalized == "amcache" and not use_registry_transaction_logs:
+        # Without its .LOG1/.LOG2 files a dirty Amcache.hve fails to parse; --nl reads
+        # the hive as it is on disk instead.
+        args.append("--nl")
     args.extend(["--csv", str(run_dir), "--csvf", "result.csv"])
 
     try:
@@ -508,8 +523,9 @@ def parse_windows_artifact_with_eztools_impl(
             args,
             run_dir,
             cfg.static_timeout,
+            output_limit=MAX_EZTOOL_OUTPUT_BYTES,
         )
-        parsed = read_csv_outputs(run_dir, record_limit)
+        parsed = read_csv_outputs(run_dir, record_limit, selection)
         source_digest_after = sha256_file(source)
         if not parsed["output_files"]:
             detail = (execution["stderr"] or execution["stdout"]).strip()[:4000]
@@ -529,7 +545,10 @@ def parse_windows_artifact_with_eztools_impl(
         if parsed["parse_errors"]:
             warnings.append("One or more CSV outputs could not be fully parsed.")
         if parsed["truncated"]:
-            warnings.append(f"Returned records were truncated at max_records={record_limit}.")
+            warnings.append(
+                f"Returned records were truncated at max_records={record_limit}; "
+                f"continue with record_offset={parsed['next_record_offset']}."
+            )
         if source_digest_before != source_digest_after:
             warnings.append("The source artifact changed during analysis.")
         return {
@@ -540,7 +559,9 @@ def parse_windows_artifact_with_eztools_impl(
             "artifact_type": normalized,
             "profile": normalized_profile,
             "registry_transaction_logs_requested": (
-                bool(use_registry_transaction_logs) if normalized == "registry" else None
+                bool(use_registry_transaction_logs)
+                if normalized in ("registry", "amcache")
+                else None
             ),
             "input": {
                 "path": str(source),
@@ -567,7 +588,9 @@ def parse_windows_artifact_with_eztools_impl(
                 "profile": normalized_profile,
                 "profile_sha256": actual_batch_sha256,
                 "registry_transaction_logs_requested": (
-                    bool(use_registry_transaction_logs) if normalized == "registry" else None
+                    bool(use_registry_transaction_logs)
+                    if normalized in ("registry", "amcache")
+                    else None
                 ),
             },
         }
@@ -586,14 +609,20 @@ def parse_archive_member_with_eztools_impl(
     profile: str = "dfir",
     max_records: int = 500,
     companion_member_paths: list[str] | None = None,
+    record_offset: int = 0,
+    contains_any: list[str] | None = None,
+    fields: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Parse one exact ZIP member and optional Registry logs with EZ Tools."""
+    """Parse one exact ZIP member and optional hive transaction logs with EZ Tools."""
     try:
         record_limit = validate_max_records(max_records)
+        selection = validate_row_selection(record_offset, contains_any, fields)
         descriptor = eztool_descriptor(cfg, artifact_type)
         normalized_type = descriptor["artifact_type"]
-        if companion_member_paths and normalized_type != "registry":
-            raise ValueError("companion_member_paths is supported only for artifact_type=registry.")
+        if companion_member_paths and normalized_type not in ("registry", "amcache"):
+            raise ValueError(
+                "companion_member_paths is supported only for artifact_type=registry or amcache."
+            )
     except ValueError as exc:
         return {"error": str(exc)}
     return run_archive_member_analysis_impl(
@@ -607,6 +636,9 @@ def parse_archive_member_with_eztools_impl(
             profile,
             record_limit,
             bool(companion_member_paths),
+            record_offset=selection.offset,
+            contains_any=list(selection.terms) or None,
+            fields=list(selection.fields) or None,
         ),
         analysis_mode="offline_zip_member_windows_artifact_parser",
         coverage_type=normalized_type,
@@ -742,6 +774,7 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
             "max_archive_companion_members": MAX_ARCHIVE_COMPANION_MEMBERS,
             "archive_coverage_types": list(ARCHIVE_COVERAGE_TYPES),
             "max_static_output_bytes": MAX_STATIC_OUTPUT_BYTES,
+            "max_eztool_output_bytes": MAX_EZTOOL_OUTPUT_BYTES,
             "max_rule_files": MAX_RULE_FILES,
             "max_inventory_files": MAX_INVENTORY_FILES,
             "max_inventory_hash_bytes": MAX_INVENTORY_HASH_BYTES,
@@ -771,11 +804,15 @@ def analyze_evtx_with_hayabusa_impl(
     input_path: str,
     min_level: str = "medium",
     max_records: int = 500,
+    record_offset: int = 0,
+    contains_any: list[str] | None = None,
+    fields: list[str] | None = None,
 ) -> dict[str, Any]:
     try:
         source, source_kind = validate_input_path(input_path, cfg)
         level = validate_min_level(min_level)
         record_limit = validate_max_records(max_records)
+        selection = validate_row_selection(record_offset, contains_any, fields)
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
 
@@ -826,7 +863,7 @@ def analyze_evtx_with_hayabusa_impl(
                 },
             }
 
-        parsed = read_jsonl(output_path, record_limit)
+        parsed = read_jsonl(output_path, record_limit, selection)
         source_digest_after = sha256_file(source) if source_kind == "file" else None
         warnings: list[str] = []
         if exit_code != 0:
@@ -1134,8 +1171,15 @@ def analyze_evtx_archive_member_with_hayabusa_impl(
     member_path: str,
     min_level: str = "medium",
     max_records: int = 500,
+    record_offset: int = 0,
+    contains_any: list[str] | None = None,
+    fields: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run Hayabusa against one exact EVTX member from a private copy."""
+    try:
+        validate_row_selection(record_offset, contains_any, fields)
+    except ValueError as exc:
+        return {"error": str(exc)}
     return run_archive_member_analysis_impl(
         cfg,
         archive_path,
@@ -1145,6 +1189,9 @@ def analyze_evtx_archive_member_with_hayabusa_impl(
             extracted_path,
             min_level,
             max_records,
+            record_offset,
+            contains_any,
+            fields,
         ),
         analysis_mode="offline_zip_member_evtx_hayabusa",
         coverage_type="evtx",
@@ -1267,18 +1314,28 @@ def inventory_archive_members(
     max_members: int = 1000,
     include_sha256: bool = True,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
+    member_offset: int = 0,
+    name_contains_any: list[str] | None = None,
+    candidate_type: str | None = None,
 ) -> Any:
     """Inventory one allowlisted ZIP without extracting member contents.
 
     Returns bounded member metadata and name-based candidate artifact types.
     Unsafe, encrypted, duplicate, or oversized entries remain non-executable
-    metadata and are never extracted by this tool.
+    metadata and are never extracted by this tool. Counts and coverage always
+    describe the whole archive. The member list can be narrowed with
+    name_contains_any (case-insensitive substrings of the member path) and
+    candidate_type (for example prefetch or ntfs), and paged with member_offset;
+    matched_member_count and next_member_offset say how to request the next page.
     """
     data = inventory_archive_members_impl(
         CONFIG,
         archive_path,
         max_members,
         include_sha256,
+        member_offset=member_offset,
+        name_contains_any=name_contains_any,
+        candidate_type=candidate_type,
     )
     return artifact_response(
         response_format,
@@ -1370,6 +1427,9 @@ def parse_windows_artifact_with_eztools(
     profile: str = "dfir",
     max_records: int = 500,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
+    record_offset: int = 0,
+    contains_any: list[str] | None = None,
+    fields: list[str] | None = None,
 ) -> Any:
     """Parse one allowlisted EVTX, Prefetch, Amcache, Registry, or NTFS artifact.
 
@@ -1377,6 +1437,10 @@ def parse_windows_artifact_with_eztools(
     parsing uses a fixed bundled RECmd profile: dfir, registry_aseps,
     system_aseps, software_aseps, or user_activity. Source artifacts are never
     executed or modified; bounded derived CSV output is deleted after return.
+    Paging and filtering: record_offset skips that many matching rows; contains_any keeps
+    rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
+    columns. The response's matched_record_count and next_record_offset say how to
+    request the next page.
     """
     data = parse_windows_artifact_with_eztools_impl(
         CONFIG,
@@ -1384,6 +1448,9 @@ def parse_windows_artifact_with_eztools(
         artifact_type,
         profile,
         max_records,
+        record_offset=record_offset,
+        contains_any=contains_any,
+        fields=fields,
     )
     return artifact_response(
         response_format,
@@ -1404,6 +1471,9 @@ def parse_archive_member_with_eztools(
     max_records: int = 500,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
     companion_member_paths: list[str] | None = None,
+    record_offset: int = 0,
+    contains_any: list[str] | None = None,
+    fields: list[str] | None = None,
 ) -> Any:
     """Parse one exact Windows artifact member from an allowlisted ZIP.
 
@@ -1412,8 +1482,13 @@ def parse_archive_member_with_eztools(
     temporary copy, parsed with the pinned EZ Tools backend, and deleted before
     return. The source ZIP is hashed before and after and is never modified.
     artifact_type and Registry profile semantics match
-    parse_windows_artifact_with_eztools. For Registry hives, companion_member_paths
-    may contain only the same-directory hive.LOG1 and hive.LOG2 members.
+    parse_windows_artifact_with_eztools. For Registry hives and Amcache.hve,
+    companion_member_paths may contain only the same-directory hive.LOG1 and
+    hive.LOG2 members; without them a dirty Amcache.hve is read as it is on disk.
+    Paging and filtering: record_offset skips that many matching rows; contains_any keeps
+    rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
+    columns. The response's matched_record_count and next_record_offset say how to
+    request the next page.
     """
     data = parse_archive_member_with_eztools_impl(
         CONFIG,
@@ -1423,6 +1498,9 @@ def parse_archive_member_with_eztools(
         profile,
         max_records,
         companion_member_paths,
+        record_offset=record_offset,
+        contains_any=contains_any,
+        fields=fields,
     )
     return artifact_response(
         response_format,
@@ -1440,9 +1518,26 @@ def analyze_evtx_with_hayabusa(
     min_level: str = "medium",
     max_records: int = 500,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
+    record_offset: int = 0,
+    contains_any: list[str] | None = None,
+    fields: list[str] | None = None,
 ) -> Any:
-    """Analyze an allowlisted offline EVTX file/folder and return bounded leads."""
-    data = analyze_evtx_with_hayabusa_impl(CONFIG, input_path, min_level, max_records)
+    """Analyze an allowlisted offline EVTX file/folder and return bounded leads.
+
+    Paging and filtering: record_offset skips that many matching rows; contains_any keeps
+    rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
+    top-level keys. The response's matched_record_count and next_record_offset say how to
+    request the next page.
+    """
+    data = analyze_evtx_with_hayabusa_impl(
+        CONFIG,
+        input_path,
+        min_level,
+        max_records,
+        record_offset,
+        contains_any,
+        fields,
+    )
     target_type = "artifact_file" if str(input_path).lower().endswith(".evtx") else "artifact_folder"
     return artifact_response(
         response_format,
@@ -1461,14 +1556,26 @@ def analyze_evtx_archive_member_with_hayabusa(
     min_level: str = "medium",
     max_records: int = 500,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
+    record_offset: int = 0,
+    contains_any: list[str] | None = None,
+    fields: list[str] | None = None,
 ) -> Any:
-    """Analyze one exact EVTX ZIP member through a deleted private copy."""
+    """Analyze one exact EVTX ZIP member through a deleted private copy.
+
+    Paging and filtering: record_offset skips that many matching rows; contains_any keeps
+    rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
+    top-level keys. The response's matched_record_count and next_record_offset say how to
+    request the next page.
+    """
     data = analyze_evtx_archive_member_with_hayabusa_impl(
         CONFIG,
         archive_path,
         member_path,
         min_level,
         max_records,
+        record_offset,
+        contains_any,
+        fields,
     )
     return artifact_response(
         response_format,

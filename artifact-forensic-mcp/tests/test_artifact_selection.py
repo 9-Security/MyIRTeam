@@ -1,0 +1,267 @@
+"""Row selection tests: filter, field projection, and paging for parser output and ZIP inventory.
+
+No analyzer is executed; the EZ Tools and Hayabusa runners are replaced by fakes that write
+CSV or JSONL output. Fixtures come from test_artifact_tools.py.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import types
+from typing import Any
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def load_tools_test() -> types.ModuleType:
+    spec = importlib.util.spec_from_file_location("artifact_tools_fixtures", HERE / "test_artifact_tools.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def expect_error(result: dict[str, Any], text: str) -> None:
+    assert text in result.get("error", ""), result
+
+
+def check_validation(m: types.ModuleType) -> None:
+    validate = m.validate_row_selection
+    assert validate().describe() == {"record_offset": 0, "contains_any": None, "fields": None}
+    selection = validate(5, ["4625", " Admin ", "admin"], ["Name", "Name"])
+    assert selection.offset == 5 and selection.terms == ("4625", "admin") and selection.fields == ("Name",)
+    for args in (
+        (-1, None, None),
+        ("x", None, None),
+        (10**9, None, None),
+        (0, "4625", None),
+        (0, [""], None),
+        (0, ["a\x00"], None),
+        (0, ["x"] * 11, None),
+        (0, None, [1]),
+    ):
+        try:
+            validate(*args)
+        except ValueError:
+            continue
+        raise AssertionError(f"expected ValueError for {args!r}")
+
+
+def check_readers(m: types.ModuleType, root: Path) -> None:
+    run_dir = root / "csv"
+    run_dir.mkdir()
+    (run_dir / "a.csv").write_text(
+        "Name,Path,Size\nsvc1,C:\\Windows\\coreupdater.exe,1\nsvc2,C:\\Program Files\\x.exe,2\n",
+        encoding="utf-8",
+    )
+    (run_dir / "b.csv").write_text("Name,Path,Size\nsvc3,C:\\Temp\\CoreUpdater.exe,3\n", encoding="utf-8")
+
+    full = m.read_csv_outputs(run_dir, 1)
+    assert full["record_count"] == 3 and full["matched_record_count"] == 3
+    assert full["returned_record_count"] == 1 and full["next_record_offset"] == 1 and full["truncated"]
+
+    selection = m.validate_row_selection(0, ["COREUPDATER"], ["name", "Missing"])
+    filtered = m.read_csv_outputs(run_dir, 1, selection)
+    assert filtered["record_count"] == 3 and filtered["matched_record_count"] == 2
+    assert filtered["records"] == [{"source_csv": "a.csv", "Name": "svc1"}], filtered["records"]
+    assert filtered["next_record_offset"] == 1 and filtered["unknown_fields"] == ["Missing"]
+
+    second = m.read_csv_outputs(run_dir, 1, m.validate_row_selection(1, ["coreupdater"], None))
+    assert [row["Name"] for row in second["records"]] == ["svc3"]
+    assert second["next_record_offset"] is None and second["truncated"] is False
+
+    beyond = m.read_csv_outputs(run_dir, 5, m.validate_row_selection(10, None, None))
+    assert beyond["returned_record_count"] == 0 and beyond["next_record_offset"] is None
+
+    # A term spanning two values must not match: each value is tested on its own.
+    split = m.read_csv_outputs(run_dir, 5, m.validate_row_selection(0, ["svc1C:"], None))
+    assert split["matched_record_count"] == 0
+
+    jsonl = root / "timeline.jsonl"
+    rows = [{"EventID": 4625, "RuleTitle": "Logon Failure", "Details": {"IP": "194.61.24.102"}}] * 3
+    rows.append({"EventID": 4624, "RuleTitle": "Logon", "Details": {"IP": "10.42.85.10"}})
+    jsonl.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    page = m.read_jsonl(jsonl, 2, m.validate_row_selection(1, ["194.61.24.102"], ["EventID"]))
+    assert page["record_count"] == 4 and page["matched_record_count"] == 3
+    assert page["records"] == [{"EventID": 4625}, {"EventID": 4625}]
+    assert page["next_record_offset"] is None
+    all_rows = m.read_jsonl(jsonl, 2)
+    assert all_rows["next_record_offset"] == 2 and all_rows["truncated"]
+
+
+def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    seen: list[list[str]] = []
+    limits: list[Any] = []
+
+    def fake_static(path, args, run_dir, timeout, **kwargs):
+        seen.append(list(args))
+        limits.append(kwargs.get("output_limit"))
+        run_dir.mkdir(parents=True, exist_ok=False)
+        (run_dir / "result.csv").write_text("A,B\nrdp,1\nsmb,2\nrdp,3\n", encoding="utf-8")
+        return t.static_result()
+
+    original = m.run_static_tool
+    m.run_static_tool = fake_static
+    try:
+        result = m.parse_windows_artifact_with_eztools_impl(
+            cfg, str(files["evtx"]), "evtx", max_records=1, contains_any=["RDP"], fields=["B"]
+        )
+        assert result["status"] == "DEGRADED" and "record_offset=1" in result["note"], result
+        assert result["records"] == [{"source_csv": "result.csv", "B": "1"}]
+        assert result["matched_record_count"] == 2 and result["record_count"] == 3
+        assert limits[-1] == m.MAX_EZTOOL_OUTPUT_BYTES > m.MAX_STATIC_OUTPUT_BYTES
+
+        rest = m.parse_windows_artifact_with_eztools_impl(
+            cfg, str(files["evtx"]), "evtx", max_records=1, record_offset=1, contains_any=["rdp"]
+        )
+        assert rest["status"] == "SUCCESS" and rest["records"][0]["B"] == "3", rest
+
+        expect_error(
+            m.parse_windows_artifact_with_eztools_impl(cfg, str(files["evtx"]), "evtx", record_offset=-1),
+            "record_offset",
+        )
+
+        amcache = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
+        assert amcache["status"] == "SUCCESS" and "--nl" in seen[-1], seen[-1]
+        assert amcache["registry_transaction_logs_requested"] is False
+        with_logs = m.parse_windows_artifact_with_eztools_impl(
+            cfg, str(files["amcache"]), "amcache", use_registry_transaction_logs=True
+        )
+        assert "--nl" not in seen[-1] and with_logs["registry_transaction_logs_requested"] is True
+        prefetch = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["pf"]), "prefetch")
+        assert "--nl" not in seen[-1] and prefetch["registry_transaction_logs_requested"] is None
+
+        archive = files["zip"].parent / "amcache.zip"
+        with zipfile.ZipFile(archive, "w") as handle:
+            handle.writestr("C/Windows/AppCompat/Programs/Amcache.hve", b"regf")
+            handle.writestr("C/Windows/AppCompat/Programs/Amcache.hve.LOG1", b"HvLE")
+            handle.writestr("C/Windows/AppCompat/Programs/Amcache.hve.LOG2", b"HvLE")
+            handle.writestr("C/Windows/Prefetch/APP.EXE-11111111.pf", b"SCCA")
+        member = "C/Windows/AppCompat/Programs/Amcache.hve"
+        logs = [member + ".LOG1", member + ".LOG2"]
+        replayed = m.parse_archive_member_with_eztools_impl(
+            cfg, str(archive), member, "amcache", companion_member_paths=logs, contains_any=["smb"]
+        )
+        assert replayed["status"] == "SUCCESS", replayed
+        assert "--nl" not in seen[-1] and replayed["matched_record_count"] == 1
+        expect_error(
+            m.parse_archive_member_with_eztools_impl(
+                cfg,
+                str(archive),
+                "C/Windows/Prefetch/APP.EXE-11111111.pf",
+                "prefetch",
+                companion_member_paths=logs,
+            ),
+            "registry or amcache",
+        )
+        expect_error(
+            m.parse_archive_member_with_eztools_impl(cfg, str(archive), member, "amcache", fields="Name"),
+            "fields",
+        )
+    finally:
+        m.run_static_tool = original
+    t.assert_no_run_dirs(cfg)
+
+
+def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    def fake_hayabusa(config, args):
+        output = Path(args[args.index("-o") + 1])
+        lines = [{"EventID": 4625, "Level": "low", "n": n} for n in range(3)]
+        lines.append({"EventID": 7045, "Level": "high", "n": 3})
+        output.write_text("\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8")
+        return 0, "", ""
+
+    original = m.run_hayabusa
+    m.run_hayabusa = fake_hayabusa
+    try:
+        page = m.analyze_evtx_with_hayabusa_impl(
+            cfg, str(files["evtx"]), "low", 2, record_offset=1, contains_any=['"EventID": 4625'], fields=["n"]
+        )
+        assert page["records"] == [{"n": 1}, {"n": 2}] and page["next_record_offset"] is None, page
+        member = m.analyze_evtx_archive_member_with_hayabusa_impl(
+            cfg, str(files["zip"]), "HOST/Security.evtx", "low", 1, contains_any=["7045"]
+        )
+        assert member["status"] == "SUCCESS" and member["matched_record_count"] == 1, member
+        expect_error(
+            m.analyze_evtx_archive_member_with_hayabusa_impl(
+                cfg, str(files["zip"]), "HOST/Security.evtx", "low", 1, contains_any="7045"
+            ),
+            "contains_any",
+        )
+        envelope = m.analyze_evtx_with_hayabusa(
+            str(files["evtx"]), "low", 1, response_format="evidence_v1", contains_any=["7045"]
+        )
+        assert envelope["status"] == "SUCCESS", envelope
+    finally:
+        m.run_hayabusa = original
+    m.CONFIG = cfg
+
+
+def check_inventory(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    archive = files["zip"].parent / "many.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for index in range(5):
+            handle.writestr(f"C/Windows/Prefetch/APP{index}.EXE-11111111.pf", b"SCCA")
+        handle.writestr("C/$MFT", b"FILE0")
+        handle.writestr("C/Windows/System32/winevt/Logs/Security.evtx", b"ElfFile\x00")
+
+    first = m.inventory_archive_members_impl(cfg, str(archive), 2, False, candidate_type="prefetch")
+    assert first["member_count"] == 7 and first["matched_member_count"] == 5
+    assert first["returned_member_count"] == 2 and first["next_member_offset"] == 2
+    assert first["status"] == "DEGRADED" and "member_offset=2" in first["note"]
+    assert first["artifact_candidate_counts"]["prefetch"] == 5 and first["artifact_candidate_counts"]["ntfs"] == 1
+
+    last = m.inventory_archive_members_impl(cfg, str(archive), 2, False, member_offset=4, candidate_type="Prefetch")
+    assert [row["member_path"] for row in last["members"]] == ["C/Windows/Prefetch/APP4.EXE-11111111.pf"]
+    assert last["next_member_offset"] is None and last["truncated"] is False and last["status"] == "SUCCESS"
+
+    named = m.inventory_archive_members_impl(cfg, str(archive), 10, False, name_contains_any=["$mft", "SECURITY"])
+    assert sorted(row["member_path"] for row in named["members"]) == [
+        "C/$MFT",
+        "C/Windows/System32/winevt/Logs/Security.evtx",
+    ]
+    assert named["member_filter"] == {"name_contains_any": ["$mft", "security"], "candidate_type": None}
+
+    expect_error(m.inventory_archive_members_impl(cfg, str(archive), 10, False, candidate_type="pagefile"), "candidate_type")
+    expect_error(m.inventory_archive_members_impl(cfg, str(archive), 10, False, member_offset=-1), "record_offset")
+
+    m.CONFIG = cfg
+    envelope = m.inventory_archive_members(str(archive), 2, False, "evidence_v1", 0, None, "ntfs")
+    assert envelope["status"] == "SUCCESS", envelope
+
+
+def check_output_limit(m: types.ModuleType, root: Path) -> None:
+    """An explicit output_limit stops a tool once files under run_dir pass it."""
+    script = "import sys, time\nwhile True:\n    sys.stdout.write('x' * 65536); sys.stdout.flush(); time.sleep(0.01)"
+    small = m.run_static_tool(Path(sys.executable), ["-c", script], root / "limited", 30, output_limit=4096)
+    assert small["output_limited"] is True and small["timed_out"] is False, small["exit_code"]
+
+
+def main() -> None:
+    t = load_tools_test()
+    m = t.load_module()
+    check_validation(m)
+    with tempfile.TemporaryDirectory() as temp_dir:
+        root = Path(temp_dir).resolve()
+        check_readers(m, root)
+        check_output_limit(m, root)
+        cfg, files = t.make_fixture(m, root)
+        original_config = m.CONFIG
+        try:
+            check_eztools(m, t, cfg, files)
+            m.CONFIG = cfg
+            check_hayabusa(m, cfg, files)
+            check_inventory(m, cfg, files)
+        finally:
+            m.CONFIG = original_config
+    print("artifact-forensic selection tests passed.")
+
+
+if __name__ == "__main__":
+    main()

@@ -19,6 +19,7 @@ from artifact_forensic.limits import (
     MAX_INVENTORY_HASH_BYTES,
     MAX_TEXT_FIELD,
 )
+from artifact_forensic.selection import validate_row_selection
 from artifact_forensic.paths import (
     archive_member_candidate_types,
     is_under_roots,
@@ -262,8 +263,16 @@ def inventory_archive_members_impl(
     archive_path: str,
     max_members: int = 1000,
     include_sha256: bool = True,
+    member_offset: int = 0,
+    name_contains_any: list[str] | None = None,
+    candidate_type: str | None = None,
 ) -> dict[str, Any]:
-    """Inventory ZIP metadata without extracting or reading member contents."""
+    """Inventory ZIP metadata without extracting or reading member contents.
+
+    Counts and coverage describe every member. The returned list keeps members whose
+    path contains any of ``name_contains_any`` and whose candidate types include
+    ``candidate_type``, skipping the first ``member_offset`` of them.
+    """
     try:
         source = validate_archive_file(archive_path, cfg)
         member_limit = validate_bounded_count(
@@ -271,6 +280,14 @@ def inventory_archive_members_impl(
             name="max_members",
             maximum=MAX_ARCHIVE_MEMBERS,
         )
+        selection = validate_row_selection(member_offset, name_contains_any, None)
+        wanted_type = None
+        if candidate_type is not None:
+            wanted_type = str(candidate_type).strip().lower()
+            if wanted_type not in ARCHIVE_COVERAGE_TYPES:
+                raise ValueError(
+                    f"candidate_type must be one of: {', '.join(ARCHIVE_COVERAGE_TYPES)}"
+                )
         archive_digest_before = sha256_file(source) if include_sha256 else None
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
@@ -297,6 +314,7 @@ def inventory_archive_members_impl(
                 )
 
             records: list[dict[str, Any]] = []
+            matched_member_count = 0
             candidate_counts: dict[str, int] = {}
             eligible_candidate_counts: dict[str, int] = {}
             unsafe_member_count = 0
@@ -346,7 +364,12 @@ def inventory_archive_members_impl(
                         eligible_candidate_counts[artifact_type] = (
                             eligible_candidate_counts.get(artifact_type, 0) + 1
                         )
-                if len(records) < member_limit:
+                if not selection.matches_text(normalized) or (
+                    wanted_type is not None and wanted_type not in candidate_types
+                ):
+                    continue
+                matched_member_count += 1
+                if matched_member_count > selection.offset and len(records) < member_limit:
                     records.append(
                         {
                             "member_path": normalized,
@@ -374,8 +397,16 @@ def inventory_archive_members_impl(
         return {"error": f"could not re-hash ZIP after inventory: {exc}"}
 
     warnings: list[str] = []
-    if len(infos) > member_limit:
-        warnings.append(f"Archive inventory was truncated at max_members={member_limit}.")
+    next_member_offset = (
+        selection.offset + len(records)
+        if matched_member_count > selection.offset + len(records)
+        else None
+    )
+    if next_member_offset is not None:
+        warnings.append(
+            f"Archive inventory was truncated at max_members={member_limit}; "
+            f"continue with member_offset={next_member_offset}."
+        )
     if unsafe_member_count:
         warnings.append(f"Archive contains {unsafe_member_count} unsafe member path(s).")
     if encrypted_member_count:
@@ -424,6 +455,13 @@ def inventory_archive_members_impl(
             "sha256_after": archive_digest_after,
         },
         "member_count": len(infos),
+        "matched_member_count": matched_member_count,
+        "member_offset": selection.offset,
+        "next_member_offset": next_member_offset,
+        "member_filter": {
+            "name_contains_any": list(selection.terms) or None,
+            "candidate_type": wanted_type,
+        },
         "returned_member_count": len(records),
         "total_uncompressed_bytes": total_uncompressed_bytes,
         "total_compressed_bytes": total_compressed_bytes,
@@ -436,7 +474,7 @@ def inventory_archive_members_impl(
         "artifact_candidate_counts": dict(sorted(candidate_counts.items())),
         "artifact_coverage": artifact_coverage,
         "members": records,
-        "truncated": len(infos) > len(records),
+        "truncated": next_member_offset is not None,
         "warnings": warnings,
         "note": "; ".join(warnings) if warnings else None,
         "disclaimer": (

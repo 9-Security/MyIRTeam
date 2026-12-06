@@ -323,7 +323,10 @@ packages to `artifact-forensic`.
    exact file at a time through `parse_windows_artifact_with_eztools`,
    `analyze_evtx_with_hayabusa`, or `inspect_binary_file`,
    `analyze_file_with_capa`, and `scan_file_with_yara`. Analyze at most 12 items
-   per input and report the rest as a gap. For `mixed`, keep the engine result
+   per input and report the rest as a gap. Narrow a large result with
+   `contains_any` and `fields` and page it with `record_offset` until
+   `next_record_offset` is null; paging the same item does not count as a new
+   item. For `mixed`, keep the engine result
    and do this for its `unmarked_subtrees`; record a `uac` collection without
    facts as a limitation, because these parsers are for Windows.
 6. (Verified engine only.) Use `correlate_hosts` for two or more hosts, and

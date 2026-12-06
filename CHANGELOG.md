@@ -19,8 +19,24 @@ Changes to the standalone ledger package are listed in
   `analyze_evtx_with_hayabusa_impl` through a normal artifact-forensic `Config` (no LLM).
   Documented circularity limits relative to Hayabusa/Sigma pipelines; committed metrics
   formats only — no raw EVTX or full tool payloads in the repo.
+- Row filtering, field projection, and paging for the artifact-forensic parsers.
+  `parse_windows_artifact_with_eztools`, `parse_archive_member_with_eztools`,
+  `analyze_evtx_with_hayabusa`, and `analyze_evtx_archive_member_with_hayabusa` accept
+  `contains_any` (up to 10 case-insensitive strings), `fields`, and `record_offset`, and return
+  `matched_record_count` and `next_record_offset`. Every row of a large `$MFT`, hive, or Security
+  log is now reachable without raising `max_records`.
+- `inventory_archive_members` accepts `member_offset`, `name_contains_any`, and `candidate_type`;
+  counts and coverage still describe the whole archive.
+- `parse_archive_member_with_eztools` accepts `Amcache.hve.LOG1`/`.LOG2` companions for
+  `artifact_type=amcache`.
 
 ### Fixed
+
+- A dirty `Amcache.hve` without its transaction logs no longer fails: AmcacheParser runs with
+  `--nl` unless logs were supplied, as RECmd already did for Registry hives.
+- EZ Tools CSV output may use up to 1 GiB on disk (`max_eztool_output_bytes`); the shared
+  16 MiB static-output limit stopped MFTECmd part-way through a 100 MB `$MFT`, so later file
+  records were silently missing. stdout and stderr stay within 16 MiB.
 
 - `analyze_evtx_with_hayabusa` and `analyze_evtx_archive_member_with_hayabusa` now pass Hayabusa
   `-A` (`--enable-all-rules`) so the rule channel filter no longer skips rules that match the
