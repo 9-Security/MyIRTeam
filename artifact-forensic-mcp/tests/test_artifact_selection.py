@@ -226,6 +226,34 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
             str(archive), member, "amcache", response_format="evidence_v1", contains_any=["rdp"], fields=["B"]
         )
         assert envelope["status"] == "SUCCESS", envelope
+        assert envelope["data"]["records"] == [
+            {"source_csv": "result.csv", "B": "1"},
+            {"source_csv": "result.csv", "B": "3"},
+        ], envelope["data"]
+        standalone = m.parse_windows_artifact_with_eztools(
+            str(files["evtx"]), "evtx", max_records=1, response_format="evidence_v1", record_offset=1,
+            contains_any=["rdp"], fields=["A"],
+        )
+        assert standalone["data"]["records"] == [{"source_csv": "result.csv", "A": "rdp"}], standalone["data"]
+        assert standalone["data"]["matched_record_count"] == 2
+
+        assert m.paging_warnings({"truncated": False}, 5) == []
+        unreachable = m.paging_warnings(
+            {"truncated": True, "next_record_offset": None, "unreachable_record_count": 4}, 5
+        )
+        assert len(unreachable) == 1 and "4 matching record(s)" in unreachable[0]
+        original_reader = m.read_csv_outputs
+
+        def slow_reader(run_dir, limit, selection, time_budget_seconds=None):
+            return original_reader(run_dir, limit, selection, time_budget_seconds=-1)
+
+        m.read_csv_outputs = slow_reader
+        try:
+            stopped = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["evtx"]), "evtx")
+        finally:
+            m.read_csv_outputs = original_reader
+        assert stopped["status"] == "DEGRADED" and stopped["scan_complete"] is False
+        assert any("lower bounds" in warning for warning in stopped["warnings"]), stopped["warnings"]
         replayed = m.parse_archive_member_with_eztools_impl(
             cfg, str(archive), member, "amcache", companion_member_paths=logs, contains_any=["smb"]
         )

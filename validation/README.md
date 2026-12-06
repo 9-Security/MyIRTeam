@@ -109,7 +109,8 @@ detection from retained low-run rows when that error is set.
 
 A Hayabusa result with `status: DEGRADED` (non-zero exit code, JSONL rows that could not be
 parsed, or a source file that changed during the run) is also a tool error, never a clean run
-with zero detections. The runner stores Hayabusa `warnings` per file so the reason is visible.
+with zero detections. A result that is `DEGRADED` only because its rows were cut off at
+`max_records` (a paging warning) is not an error: it is handled as truncated. The runner stores Hayabusa `warnings` per file so the reason is visible.
 The runner discovers `.evtx` files with `validation/dataset_files.py`: case-insensitive extension,
 no symlink/junction directories or files, and paths must stay inside the resolved dataset root.
 Oversized files are skipped **before** any header read or SHA-256; skipped entries record

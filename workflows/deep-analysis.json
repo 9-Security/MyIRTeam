@@ -380,7 +380,7 @@
       "id": "parse-archive-member",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Safely stream one exact ZIP member and any explicitly allowed Registry logs to an internal temporary copy and parse it with the verified EZ Tools backend; delete all copies and verify the source ZIP hash before return.",
+      "description": "Safely stream one exact ZIP member and any explicitly allowed Registry or Amcache logs to an internal temporary copy and parse it with the verified EZ Tools backend; delete all copies and verify the source ZIP hash before return.",
       "tool": "artifact-forensic/parse_archive_member_with_eztools",
       "arguments": {},
       "outputs": [

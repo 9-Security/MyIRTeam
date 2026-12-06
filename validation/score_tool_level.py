@@ -82,9 +82,25 @@ def metric(hits: int, n: int) -> MetricBucket:
     return {"hits": hits, "n": n, "rate": hits / n, "wilson95": wilson95(hits, n)}
 
 
+_HAYABUSA_PAGING_WARNING_PREFIXES = (
+    "returned records were truncated at max_records",
+)
+
+
 def hayabusa_failed(hayabusa: dict[str, Any]) -> bool:
-    """A Hayabusa error or DEGRADED run (non-zero exit, unparseable rows, source changed)."""
-    return bool(hayabusa.get("error")) or str(hayabusa.get("status") or "").upper() == "DEGRADED"
+    """A Hayabusa error or DEGRADED run (non-zero exit, unparseable rows, source changed).
+
+    A run that is DEGRADED only because its rows were cut off at max_records carries just a
+    paging warning; that is truncation, handled through ``truncated``, not a failure.
+    """
+    if hayabusa.get("error"):
+        return True
+    if str(hayabusa.get("status") or "").upper() != "DEGRADED":
+        return False
+    warnings = [str(warning).strip().lower() for warning in hayabusa.get("warnings") or []]
+    if not warnings:
+        return True
+    return any(not warning.startswith(_HAYABUSA_PAGING_WARNING_PREFIXES) for warning in warnings)
 
 
 def hayabusa_failure_text(hayabusa: dict[str, Any]) -> str:
@@ -110,6 +126,7 @@ def evtx_ecmd_byte_limited(evtx_block: dict[str, Any]) -> bool:
 _EVTX_ECMD_HARD_WARNING_MARKERS = (
     "returned exit code",
     "timeout",
+    "reading the csv output stopped",
     "could not be fully parsed",
     "source artifact changed",
 )
