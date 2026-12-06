@@ -70,34 +70,23 @@ def git_revision() -> dict[str, Any]:
         text=True,
         check=False,
     )
-    tracked = subprocess.run(
-        ["git", "status", "--porcelain", "--untracked-files=no"],
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
-    dirty = bool(tracked.stdout.strip()) if tracked.returncode == 0 else None
-    if dirty is not True:
-        all_status = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if all_status.returncode == 0:
-            results_prefix = "validation/results/"
-            for line in all_status.stdout.splitlines():
-                if not line.startswith("??"):
-                    continue
-                raw_path = line[3:].strip().strip('"')
-                normalized = raw_path.replace("\\", "/")
-                if not normalized.startswith(results_prefix):
-                    dirty = True
-                    break
-            if dirty is None:
-                dirty = False
+    dirty: bool | None = None
+    if status.returncode == 0:
+        dirty = False
+        for line in status.stdout.splitlines():
+            path = line[3:].strip().strip('"').replace("\\", "/")
+            # Untracked files under validation/results/ are the run's own output.
+            if line.startswith("??") and path.startswith("validation/results/"):
+                continue
+            dirty = True
+            break
 
     return {
         "commit": head.stdout.strip() if head.returncode == 0 else None,
@@ -139,28 +128,33 @@ def load_key(path: Path | None) -> dict[str, dict[str, Any]]:
     return {str(e["relpath"]): e for e in data.get("entries", [])}
 
 
+def _root_pattern(root: Path) -> re.Pattern[str] | None:
+    r"""Match ``root`` with ``/``, ``\`` or a doubled ``\\`` (the repr of an OSError path)
+    between components, case-insensitively, ending at a path boundary."""
+    parts = [part for part in re.split(r"[\\/]+", str(root)) if part]
+    if not parts:
+        return None
+    body = r"[\\/]{1,2}".join(re.escape(part) for part in parts)
+    return re.compile(body + r"(?=$|[\\/\s:'\"),;])", re.IGNORECASE)
+
+
 def redact_local_paths(text: str, roots: dict[str, Path]) -> str:
+    """Replace local root paths in ``text`` with ``<label>``, longest root first."""
     if not text:
         return text
-    out = text
+    candidates: list[tuple[str, Path]] = []
     for label, root in roots.items():
-        resolved = root.resolve()
-        variants = {str(resolved), resolved.as_posix()}
-        if label == "home":
-            home = Path.home()
-            variants.add(str(home))
-            variants.add(home.as_posix())
-        for variant in variants:
-            if not variant:
-                continue
-            pattern = re.compile(re.escape(variant), re.IGNORECASE)
+        candidates.append((label, root))
+        try:
+            candidates.append((label, root.resolve()))
+        except OSError:
+            pass
+    candidates.sort(key=lambda item: len(str(item[1])), reverse=True)
+    out = text
+    for label, root in candidates:
+        pattern = _root_pattern(root)
+        if pattern is not None:
             out = pattern.sub(f"<{label}>", out)
-            alt = variant.replace("\\", "/")
-            if alt != variant:
-                out = re.compile(re.escape(alt), re.IGNORECASE).sub(f"<{label}>", out)
-            alt_win = variant.replace("/", "\\")
-            if alt_win != variant:
-                out = re.compile(re.escape(alt_win), re.IGNORECASE).sub(f"<{label}>", out)
     return out
 
 
@@ -399,15 +393,12 @@ def process_file(
     for block in (header_block, evtx_block, hayabusa_block):
         if block.get("error"):
             block["error"] = redact_local_paths(str(block["error"]), redact_roots)
-        block["warnings"] = [
-            redact_local_paths(str(w), redact_roots) for w in (block.get("warnings") or [])
-        ]
+        if "warnings" in block:
+            block["warnings"] = [redact_local_paths(str(w), redact_roots) for w in block["warnings"] or []]
 
-    supplemental = hayabusa_raw.get("supplemental_runs") or {}
-    hayabusa_block["supplemental_runs"] = _redact_mapping(supplemental, redact_roots)
-
-    if header_block.get("error"):
-        header_block["error"] = redact_local_paths(str(header_block["error"]), redact_roots)
+    supplemental = hayabusa_raw.get("supplemental_runs")
+    if supplemental:
+        hayabusa_block["supplemental_runs"] = _redact_mapping(supplemental, redact_roots)
 
     errors_redacted = [redact_local_paths(str(e), redact_roots) for e in errors]
 

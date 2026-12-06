@@ -3,42 +3,44 @@
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
+
+_REPARSE_TAGS = {
+    getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C),
+    getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003),
+}
 
 
 def _is_symlink_or_junction(path: Path) -> bool:
-    if path.is_symlink():
+    """True for a symlink or an NTFS junction (also on Python 3.11, which lacks is_junction)."""
+    try:
+        info = os.lstat(path)
+    except OSError:
         return True
-    is_junction = getattr(path, "is_junction", None)
-    if callable(is_junction) and is_junction():
+    if stat.S_ISLNK(info.st_mode):
         return True
+    attributes = getattr(info, "st_file_attributes", 0)
+    reparse_point = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    if attributes & reparse_point:
+        return getattr(info, "st_reparse_tag", 0) in _REPARSE_TAGS
     return False
 
 
 def iter_dataset_evtx(dataset_dir: Path) -> list[Path]:
-    """List ``.evtx`` files under ``dataset_dir``, sorted, with traversal guards."""
+    """List ``.evtx`` files under ``dataset_dir``, sorted, without following links."""
     root = dataset_dir.resolve()
     found: list[Path] = []
 
-    for dirpath, dirnames, filenames in os.walk(dataset_dir, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         current = Path(dirpath)
-        if _is_symlink_or_junction(current):
-            dirnames.clear()
-            continue
-
-        dirnames[:] = [
-            name
-            for name in dirnames
-            if not _is_symlink_or_junction(current / name)
-        ]
+        dirnames[:] = [name for name in dirnames if not _is_symlink_or_junction(current / name)]
 
         for name in filenames:
             if not name.lower().endswith(".evtx"):
                 continue
             candidate = current / name
-            if _is_symlink_or_junction(candidate):
-                continue
-            if not candidate.is_file():
+            if _is_symlink_or_junction(candidate) or not candidate.is_file():
                 continue
             try:
                 resolved = candidate.resolve()

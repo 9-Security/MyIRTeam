@@ -27,6 +27,7 @@
       "detected_low": "File-level: Hayabusa raised at least one alert of this level or higher anywhere in the file. Not matched to the labeled technique, so it is not recall.",
       "detected_medium": "As detected_low, at medium or higher.",
       "detected_on_expected_id_medium": "Event-matched: at least one medium-or-higher Hayabusa alert on an event ID from the filename label. Files whose retained alerts were truncated without such a hit are indeterminate, left out of n, and listed in detected_on_expected_id_indeterminate_files.",
+      "detected_on_expected_id_medium_lower_bound": "detected_on_expected_id_medium with the indeterminate attack files counted as misses (hits / (n + indeterminate)).",
       "expected_ids_seen": "Every event ID in the filename label appears in the EvtxECmd output. Files whose EvtxECmd output was truncated or byte-limited are left out of n.",
       "n_zero": "A metric with n == 0 has rate and wilson95 null.",
       "parsed": "EvtxECmd returned at least one record for the file."

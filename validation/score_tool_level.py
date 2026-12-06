@@ -19,6 +19,7 @@ from validation.label_grammar import (  # noqa: E402
     all_expected_ids_seen,
     expected_id_matches_event,
     level_at_least,
+    normalize_alert_level,
 )
 
 MetricBucket = dict[str, Any]
@@ -53,6 +54,10 @@ METRIC_DEFINITIONS = {
         "Event-matched: at least one medium-or-higher Hayabusa alert on an event ID from the "
         "filename label. Files whose retained alerts were truncated without such a hit are "
         "indeterminate, left out of n, and listed in detected_on_expected_id_indeterminate_files."
+    ),
+    "detected_on_expected_id_medium_lower_bound": (
+        "detected_on_expected_id_medium with the indeterminate attack files counted as misses "
+        "(hits / (n + indeterminate))."
     ),
     "n_zero": "A metric with n == 0 has rate and wilson95 null.",
 }
@@ -111,11 +116,22 @@ _EVTX_ECMD_HARD_WARNING_MARKERS = (
 
 
 def evtx_ecmd_failed(evtx_block: dict[str, Any]) -> bool:
+    """EvtxECmd error or hard-failure warning.
+
+    When the derived output reaches the byte limit the server kills EvtxECmd, which also
+    produces a non-zero exit code; that exit code is part of the byte-limit truncation, not
+    a separate failure, as long as some records were returned.
+    """
     if evtx_block.get("error"):
         return True
+    byte_limited = evtx_ecmd_byte_limited(evtx_block) and int(evtx_block.get("record_count") or 0) > 0
     for warning in evtx_block.get("warnings") or []:
         lower = str(warning).lower()
-        if any(marker in lower for marker in _EVTX_ECMD_HARD_WARNING_MARKERS):
+        for marker in _EVTX_ECMD_HARD_WARNING_MARKERS:
+            if marker not in lower:
+                continue
+            if marker == "returned exit code" and byte_limited:
+                continue
             return True
     return False
 
@@ -288,7 +304,7 @@ def score_labeled_file(per_file: dict[str, Any], key_entry: dict[str, Any]) -> d
     return {
         "parsed": parsed,
         "expected_ids_seen": expected_seen,
-        "expected_ids_truncated": bool(has_expected and evtx_truncated),
+        "expected_ids_truncated": bool(has_expected and evtx_truncated and not evtxecmd_tool_error),
         "hayabusa_tool_error": hayabusa_tool_error,
         "evtxecmd_tool_error": evtxecmd_tool_error,
         "detected_low": not hayabusa_tool_error and hayabusa_has_level(hayabusa, "low"),
@@ -355,6 +371,15 @@ def _pack_group(
     return {flag: metric(hits[flag], n_map[flag]) for flag in FLAGS}
 
 
+def _scored_relpaths(per_files: list[dict[str, Any]], key_by: dict[str, dict[str, Any]]) -> list[str]:
+    """Relpaths that take part in labeled groups: keyed and not skipped or errored."""
+    return [
+        str(item["relpath"])
+        for item in per_files
+        if str(item["relpath"]) in key_by and not labeled_file_excluded(item)
+    ]
+
+
 def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[str, Any]]) -> dict[str, Any]:
     overall = _pack_group(
         per_files,
@@ -372,8 +397,9 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
         )
         for tactic in tactics
         if any(
-            str(key_by.get(str(item["relpath"]), {}).get("tactic_id") or "_none") == tactic
-            for item in per_files
+            str(key_by[rel].get("tactic_id") or "_none") == tactic
+            and str(key_by[rel].get("category") or "tactic") in ATTACK_CATEGORIES
+            for rel in _scored_relpaths(per_files, key_by)
         )
     }
 
@@ -386,7 +412,7 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
         )
         for cat in categories
         if any(
-            str(key_by.get(str(item["relpath"]), {}).get("category") or "tactic") == cat for item in per_files
+            str(key_by[rel].get("category") or "tactic") == cat for rel in _scored_relpaths(per_files, key_by)
         )
     }
 
@@ -408,7 +434,9 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
         scores = score_labeled_file(item, key_entry)
         if scores.get("expected_ids_truncated"):
             truncated_expected.append(rel)
-        if scores.get("detected_on_expected_id_indeterminate"):
+        if scores.get("detected_on_expected_id_indeterminate") and (
+            str(key_entry.get("category") or "tactic") in ATTACK_CATEGORIES
+        ):
             indeterminate_expected.append(rel)
         if scores.get("hayabusa_tool_error"):
             hayabusa = item.get("hayabusa") or {}
@@ -620,7 +648,7 @@ def score_baseline(per_files: list[dict[str, Any]]) -> dict[str, Any]:
             alert_level = alert.get("level")
             count = int(alert.get("count") or 0)
             if level_at_least(str(alert_level) if alert_level is not None else None, "medium"):
-                title_counter[(title_key, str(alert_level) if alert_level is not None else None)] += count
+                title_counter[(title_key, normalize_alert_level(str(alert_level)) if alert_level is not None else None)] += count
 
     denominator, denominator_source, ecmd_total, ecmd_below_header, ecmd_above_header = (
         resolve_event_denominator(analyzed_items)

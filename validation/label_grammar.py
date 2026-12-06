@@ -10,8 +10,6 @@ Category = Literal["tactic", "antivirus", "apt_multi_step"]
 
 TA_RE = re.compile(r"^(TA\d{4})-", re.I)
 TECHNIQUE_RE = re.compile(r"^(T\d{4})(?:\.\S+)?-", re.I)
-ID_TOKEN_RE = re.compile(r"^[0-9]+x?$", re.I)
-_PREFIX_ID_RE = re.compile(r"^[0-9]+x$", re.I)
 
 LEVEL_ALIASES: dict[str, str] = {
     "info": "info",
@@ -129,9 +127,11 @@ def expected_id_matches_event(event_id: str | int | None, expected: str) -> bool
         if not prefix or not prefix.isdigit() or exp.count("x") != 1:
             return False
         return eid.isdigit() and eid.startswith(prefix)
-    if not eid.isdigit() or not exp.replace("x", "").isdigit():
-        return eid == exp
-    return int(eid) == int(exp.split("x")[0]) if "x" not in exp else eid.startswith(exp[:-1])
+    if "x" in exp:
+        return False
+    if eid.isdigit() and exp.isdigit():
+        return int(eid) == int(exp)
+    return eid == exp
 
 
 def all_expected_ids_seen(event_ids: set[str], expected: list[str]) -> bool:

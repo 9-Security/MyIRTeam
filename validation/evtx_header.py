@@ -78,6 +78,8 @@ def read_evtx_header(path: Path) -> EvtxHeaderStats:
 
     if size < len(FILE_HEADER_MAGIC):
         return _empty_stats("file too small for EVTX header")
+    if size < FILE_HEADER_BLOCK_SIZE:
+        return _empty_stats("truncated EVTX file header")
 
     chunk_cap = size // CHUNK_SIZE
     data_chunks = (
@@ -120,6 +122,8 @@ def read_evtx_header(path: Path) -> EvtxHeaderStats:
 
             index = header_chunk_count
             beyond_scanned = 0
+            # Contiguity ends at the first beyond-header chunk that does not continue the log.
+            contiguous_open = True
             while index < data_chunks and index < chunk_cap and beyond_scanned < MAX_BEYOND_HEADER_CHUNKS:
                 offset = FILE_HEADER_BLOCK_SIZE + index * CHUNK_SIZE
                 if offset + CHUNK_SIZE > size:
@@ -132,15 +136,16 @@ def read_evtx_header(path: Path) -> EvtxHeaderStats:
                 if not valid:
                     break
                 first_num = struct.unpack_from("<Q", chunk_head, 8)[0]
-                if (
-                    highest_last_in_log is not None
-                    and first_num == highest_last_in_log + 1
-                ):
+                # With no records in the listed chunks (for example a dirty file whose header
+                # still lists 0 chunks), a log that starts at record 1 is the continuation.
+                expected_first = 1 if highest_last_in_log is None else highest_last_in_log + 1
+                if contiguous_open and records > 0 and first_num == expected_first:
                     stats["chunks_contiguous_beyond_header"] += 1
                     stats["record_count"] += records
                     if last_num is not None:
                         highest_last_in_log = last_num
                 else:
+                    contiguous_open = False
                     stats["chunks_beyond_header"] += 1
                     stats["records_beyond_header"] += records
                 index += 1

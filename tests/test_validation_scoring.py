@@ -676,6 +676,7 @@ def test_unkeyed_per_file_excluded_from_labeled_groups() -> None:
     assert labeled["overall"]["parsed"]["n"] == 0
     assert labeled["key_coverage"]["per_file_missing_from_key"] == ["orphan.evtx"]
     assert labeled["undetected_at_medium"] == []
+    assert labeled["per_tactic"] == {} and labeled["per_category"] == {}
 
 
 def test_per_tactic_respects_attack_category() -> None:
@@ -703,7 +704,7 @@ def test_per_tactic_respects_attack_category() -> None:
     }
     labeled = accumulate_labeled([tactic_file, av_file], key_by)
     assert labeled["per_tactic"]["TA0001"]["detected_medium"]["n"] == 1
-    assert labeled["per_tactic"].get("TA0099", {}).get("detected_medium", {}).get("n", 0) == 0
+    assert "TA0099" not in labeled["per_tactic"]
 
 
 def test_medium_alert_rows_and_lower_bound() -> None:
@@ -899,6 +900,86 @@ def test_review_round5_fixes() -> None:
     assert baseline["largest_files"][0]["relpath"] == "src-a/x.evtx"
 
 
+def test_review_round6_fixes() -> None:
+    # Byte-limit kill: the exit code that comes with it is not a hard failure.
+    byte_killed = {
+        "record_count": 900,
+        "truncated": True,
+        "event_ids": ["1"],
+        "warnings": [
+            "EvtxECmd returned exit code 1.",
+            "Derived output reached the configured byte limit.",
+            "Returned records were truncated at max_records=1000.",
+        ],
+    }
+    assert not evtx_ecmd_failed(byte_killed)
+    assert evtx_ecmd_failed({**byte_killed, "record_count": 0})
+    assert evtx_ecmd_failed({**byte_killed, "warnings": [*byte_killed["warnings"], "Analysis exceeded the 180-second timeout."]})
+    baseline = score_baseline(
+        [
+            {
+                "status": "ok",
+                "relpath": "big.evtx",
+                "evtx_header": {"record_count": 5000, "error": None},
+                "evtx_ecmd": byte_killed,
+                "hayabusa": {"alert_counts_by_level": {"medium": 5}},
+            }
+        ]
+    )
+    assert baseline["files_analyzed"] == 1 and baseline["files_tool_error"] == []
+    assert baseline["total_event_records"] == 5000
+
+    # The lower bound counts only indeterminate attack files.
+    key_attack = {"expected_event_ids": ["4688"], "category": "tactic", "tactic_id": "TA0002"}
+    key_av = {"expected_event_ids": ["1151"], "category": "antivirus"}
+    hit = {
+        "relpath": "hit.evtx",
+        "evtx_ecmd": {"record_count": 1, "event_ids": ["4688"], "truncated": False},
+        "hayabusa": {"alert_counts_by_level": {"medium": 1}, "alert_events": [{"level": "medium", "event_id": "4688"}]},
+    }
+    av_miss = {
+        "relpath": "av.evtx",
+        "evtx_ecmd": {"record_count": 1, "event_ids": ["1151"], "truncated": False},
+        "hayabusa": {"truncated": True, "medium_truncated": True, "alert_counts_by_level": {"medium": 1}, "alert_events": [], "medium_alert_events": []},
+    }
+    labeled = accumulate_labeled([hit, av_miss], {"hit.evtx": key_attack, "av.evtx": key_av})
+    lower = labeled["overall"]["detected_on_expected_id_medium_lower_bound"]
+    assert lower["hits"] == 1 and lower["n"] == 1
+
+    # Doubled backslashes (repr of an OSError path) are redacted; sibling names are not.
+    roots = {"dataset": Path("D:/data/set")}
+    doubled = r"denied: 'D:\\data\\set\\a.evtx'"
+    assert redact_local_paths(doubled, roots) == r"denied: '<dataset>\\a.evtx'"
+    sibling = r"D:\data\set_other\b"
+    assert redact_local_paths(sibling, roots) == sibling
+
+    # EVTX header: too short for the header block; dirty file listing 0 chunks; gap ends contiguity.
+    with tempfile.TemporaryDirectory() as tmp:
+        short = Path(tmp) / "short.evtx"
+        short.write_bytes(FILE_HEADER_MAGIC + bytes(200))
+        assert read_evtx_header(short)["error"] == "truncated EVTX file header"
+
+        dirty = Path(tmp) / "dirty.evtx"
+        dirty.write_bytes(build_synthetic_evtx([(1, 50, CHUNK_MAGIC), (51, 100, CHUNK_MAGIC)], header_chunk_count=0))
+        stats = read_evtx_header(dirty)
+        assert stats["record_count"] == 100 and stats["chunks_contiguous_beyond_header"] == 2
+
+        gap = Path(tmp) / "gap.evtx"
+        gap.write_bytes(
+            build_synthetic_evtx(
+                [(1, 10, CHUNK_MAGIC), (500, 510, CHUNK_MAGIC), (11, 20, CHUNK_MAGIC)], header_chunk_count=1
+            )
+        )
+        stats = read_evtx_header(gap)
+        assert stats["record_count"] == 10
+        assert stats["chunks_beyond_header"] == 2 and stats["records_beyond_header"] == 21
+
+    # Prefix tokens: only a single trailing x after digits.
+    assert expected_id_matches_event("4724", "47x")
+    assert not expected_id_matches_event("4708", "4x8")
+    assert not expected_id_matches_event("4708", "x")
+
+
 def main() -> None:
     check_filename_grammar()
     check_technique_and_levels()
@@ -920,6 +1001,7 @@ def main() -> None:
     test_labeled_evtx_header_consistency()
     test_baseline_rule_titles_partial_files()
     test_review_round5_fixes()
+    test_review_round6_fixes()
     test_dataset_file_listing_guards()
     test_redact_local_paths_substitutes_roots()
     test_evtx_ecmd_failed_hard_warnings()

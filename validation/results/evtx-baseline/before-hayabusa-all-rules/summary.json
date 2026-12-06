@@ -1,156 +1,129 @@
 {
   "baseline": {
-    "alerts_per_1000_events_high_plus": 0.1894537417113988,
-    "alerts_per_1000_events_medium_plus": 4.125881486159352,
+    "alerts_per_1000_events_high_plus": 0.04871922041452262,
+    "alerts_per_1000_events_medium_plus": 5.1515703666316215,
     "event_denominator_source": "evtx_header",
-    "evtx_ecmd_record_count_above_header_files": [
+    "evtx_ecmd_record_count_above_header_files": [],
+    "evtx_ecmd_record_count_below_header_files": [
       {
-        "evtx_ecmd_record_count": 492,
-        "header_record_count": 450,
-        "relpath": "win10-client/Logs_Client/Microsoft-Windows-GroupPolicy%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 1256,
-        "header_record_count": 1237,
-        "relpath": "win10-client/Logs_Client/Microsoft-Windows-PushNotification-Platform%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 1840,
-        "header_record_count": 1713,
-        "relpath": "win10-client/Logs_Client/Microsoft-Windows-Shell-Core%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 11243,
-        "header_record_count": 11233,
-        "relpath": "win10-client/Logs_Client/Microsoft-Windows-Store%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 3448,
-        "header_record_count": 3397,
-        "relpath": "win10-client/Logs_Client/Security.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 966,
-        "header_record_count": 919,
-        "relpath": "win10-client/Logs_Client/System.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 992,
-        "header_record_count": 974,
-        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-Kernel-IO%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 25,
-        "header_record_count": 23,
-        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-Kernel-WHEA%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 627,
-        "header_record_count": 560,
-        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-Shell-Core%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 170,
-        "header_record_count": 152,
-        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-StateRepository%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 378,
-        "header_record_count": 368,
-        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-WMI-Activity%4Operational.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 137,
-        "header_record_count": 135,
-        "relpath": "win2022-evtx/win2022-evtx/Setup.evtx"
-      },
-      {
-        "evtx_ecmd_record_count": 1864,
-        "header_record_count": 1663,
-        "relpath": "win2022-evtx/win2022-evtx/System.evtx"
-      }
-    ],
-    "evtx_ecmd_record_count_below_header_files": [],
-    "files_analyzed": 678,
-    "files_skipped": {},
-    "files_tool_error": [
-      {
-        "evtx_ecmd_error": "EvtxECmd returned exit code 1.",
+        "evtx_ecmd_record_count": 11435,
+        "header_record_count": 749437,
         "relpath": "win10-client/Logs_Client/Microsoft-Windows-Sysmon%4Operational.evtx"
       },
       {
-        "evtx_ecmd_error": "EvtxECmd returned exit code 1.",
+        "evtx_ecmd_record_count": 11183,
+        "header_record_count": 171018,
         "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-Sysmon%4Operational.evtx"
       },
       {
-        "evtx_ecmd_error": "EvtxECmd returned exit code 1.",
+        "evtx_ecmd_record_count": 35067,
+        "header_record_count": 35630,
         "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-SystemDataArchiver%4Diagnostic.evtx"
       },
       {
-        "evtx_ecmd_error": "EvtxECmd returned exit code 1.",
+        "evtx_ecmd_record_count": 14409,
+        "header_record_count": 22085,
         "relpath": "win2022-evtx/win2022-evtx/Security.evtx"
       }
     ],
-    "files_with_records": 187,
+    "files_analyzed": 682,
+    "files_skipped": {},
+    "files_tool_error": [],
+    "files_with_records": 191,
     "hayabusa_alert_counts_by_level": {
-      "high": 9,
-      "low": 455,
-      "medium": 187
+      "critical": 0,
+      "high": 50,
+      "low": 49973,
+      "medium": 5237
     },
     "largest_files": [
       {
+        "alerts_medium_plus": 4856,
+        "event_records": 749437,
+        "relpath": "win10-client/Logs_Client/Microsoft-Windows-Sysmon%4Operational.evtx"
+      },
+      {
+        "alerts_medium_plus": 156,
+        "event_records": 171018,
+        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-Sysmon%4Operational.evtx"
+      },
+      {
         "alerts_medium_plus": 0,
-        "event_records": 11233,
+        "event_records": 35630,
+        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-SystemDataArchiver%4Diagnostic.evtx"
+      },
+      {
+        "alerts_medium_plus": 79,
+        "event_records": 22085,
+        "relpath": "win2022-evtx/win2022-evtx/Security.evtx"
+      },
+      {
+        "alerts_medium_plus": 0,
+        "event_records": 11243,
         "relpath": "win10-client/Logs_Client/Microsoft-Windows-Store%4Operational.evtx"
-      },
-      {
-        "alerts_medium_plus": 0,
-        "event_records": 4001,
-        "relpath": "win10-client/Logs_Client/Microsoft-Windows-AppXDeploymentServer%4Operational.evtx"
-      },
-      {
-        "alerts_medium_plus": 6,
-        "event_records": 3397,
-        "relpath": "win10-client/Logs_Client/Security.evtx"
-      },
-      {
-        "alerts_medium_plus": 0,
-        "event_records": 2034,
-        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-Time-Service%4Operational.evtx"
-      },
-      {
-        "alerts_medium_plus": 0,
-        "event_records": 1713,
-        "relpath": "win10-client/Logs_Client/Microsoft-Windows-Shell-Core%4Operational.evtx"
       }
     ],
     "per_source": {
       "win10-client": {
-        "alerts_high_plus": 7,
-        "alerts_medium_plus": 160,
-        "event_records": 34423,
-        "files": 351
+        "alerts_high_plus": 43,
+        "alerts_medium_plus": 5016,
+        "event_records": 784156,
+        "files": 352
       },
       "win2022-evtx": {
-        "alerts_high_plus": 2,
-        "alerts_medium_plus": 36,
-        "event_records": 13082,
-        "files": 327
+        "alerts_high_plus": 7,
+        "alerts_medium_plus": 271,
+        "event_records": 242133,
+        "files": 330
       }
     },
-    "records_beyond_header_excluded": 614,
-    "rule_titles_partial_files": [],
-    "top_rule_titles_complete": true,
+    "records_beyond_header_excluded": 0,
+    "rule_titles_partial_files": [
+      {
+        "alert_counts_by_level": {
+          "critical": 0,
+          "high": 36,
+          "low": 42668,
+          "medium": 4820
+        },
+        "relpath": "win10-client/Logs_Client/Microsoft-Windows-Sysmon%4Operational.evtx"
+      },
+      {
+        "alert_counts_by_level": {
+          "critical": 0,
+          "high": 5,
+          "low": 6850,
+          "medium": 151
+        },
+        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-Sysmon%4Operational.evtx"
+      }
+    ],
+    "top_rule_titles_complete": false,
     "top_rule_titles_medium_plus": [
+      {
+        "count": 477,
+        "level": "medium",
+        "rule_title": "Raw Access Read"
+      },
       {
         "count": 108,
         "level": "medium",
         "rule_title": "Potentially Malicious PwSh"
       },
       {
+        "count": 79,
+        "level": "medium",
+        "rule_title": "Process Ran With High Privilege"
+      },
+      {
         "count": 55,
         "level": "medium",
         "rule_title": "Possible Hidden Shellcode"
+      },
+      {
+        "count": 32,
+        "level": "medium",
+        "rule_title": "Proc Injection"
       },
       {
         "count": 12,
@@ -178,18 +151,48 @@
         "rule_title": "Uncommon PowerShell Hosts"
       },
       {
+        "count": 3,
+        "level": "medium",
+        "rule_title": "Elevated System Shell Spawned"
+      },
+      {
+        "count": 3,
+        "level": "medium",
+        "rule_title": "Driver Loaded (Unsigned)"
+      },
+      {
         "count": 2,
         "level": "high",
         "rule_title": "User Added To Local Admin Grp"
       },
       {
         "count": 1,
+        "level": "medium",
+        "rule_title": "Sysmon Configuration Update"
+      },
+      {
+        "count": 1,
         "level": "high",
         "rule_title": "Important Log File Cleared"
+      },
+      {
+        "count": 1,
+        "level": "high",
+        "rule_title": "Potential PrintNightmare Exploitation Attempt"
+      },
+      {
+        "count": 1,
+        "level": "high",
+        "rule_title": "Disable Windows Defender Functionalities Via Registry Keys"
+      },
+      {
+        "count": 1,
+        "level": "medium",
+        "rule_title": "Proc Tampering"
       }
     ],
-    "total_event_records": 47505,
-    "total_evtx_ecmd_events": 48119
+    "total_event_records": 1026289,
+    "total_evtx_ecmd_events": 120213
   },
   "dataset_id": "evtx-baseline"
 }

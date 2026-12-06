@@ -178,10 +178,11 @@ runner stored medium-run rows, otherwise returned timeline rows (capped at `max_
 Hayabusa rows. Re-scoring older `per_file.json` without `evtx_header` falls back to EvtxECmd
 counts (`event_denominator_source`: `evtx_ecmd_fallback`).
 
-The header count covers only the chunks the file header lists. Chunks past that count can hold
-stale records from before the log wrapped; Hayabusa still scans them, but they are left out of
-the denominator and reported as `records_beyond_header_excluded`, so the alert rate can be
-slightly high. A few large logs dominate the denominator, and many baseline files are empty, so
+The header count covers the chunks the file header lists, plus chunks past that count that
+continue the log's record numbers (written after the header was last flushed). Other chunks
+past the count can hold stale records from before the log wrapped; Hayabusa still scans them,
+but they are left out of the denominator and reported as `records_beyond_header_excluded`, so
+the alert rate can be slightly high. A few large logs dominate the denominator, and many baseline files are empty, so
 the summary also reports `files_with_records`, a `per_source` breakdown, and the five
 `largest_files`.
 
