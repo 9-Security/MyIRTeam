@@ -330,7 +330,7 @@ packages to `artifact-forensic`.
    response trimmed to fit the client's result size also continues from
    `next_record_offset`. For Security and other logon logs, run Hayabusa with
    `min_level="low"` (failed-logon bursts are low-level rules) and read
-   `rule_title_counts`, which covers every matching row, before paging records; when `rule_title_count_complete` is false it lists the busiest titles plus every high or critical one. For `mixed`, keep the engine result
+   `rule_title_counts`, which covers every matching row, before paging records; when `rule_title_count_complete` is false it lists the busiest titles plus high and critical ones, and `severe_rule_titles_complete` says whether any high or critical title was left out. For `mixed`, keep the engine result
    and do this for its `unmarked_subtrees`; record a `uac` collection without
    facts as a limitation, because these parsers are for Windows.
 6. (Verified engine only.) Use `correlate_hosts` for two or more hosts, and

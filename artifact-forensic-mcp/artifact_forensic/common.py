@@ -155,6 +155,32 @@ MAX_TRACKED_SEVERE_RULE_TITLES = 1000
 MAX_RETURNED_RULE_TITLES = 50
 MAX_SEVERE_RULE_TITLES = 200
 SEVERE_LEVELS = frozenset({"crit", "critical", "high"})
+# rule_title_counts sits beside the page of records, which has its own budget; keep the
+# two together under the client's result size.
+MAX_RULE_TITLE_COUNTS_CHARS = 12_000
+
+
+def _fit_rule_titles(
+    chosen: list[tuple[tuple[str, str], int]],
+) -> list[tuple[tuple[str, str], int]]:
+    """Drop the rarest titles, other levels before high and critical, to fit the size cap."""
+
+    def size(items: list[tuple[tuple[str, str], int]]) -> int:
+        return sum(len(json.dumps([title, level, count])) + 40 for (title, level), count in items)
+
+    kept = list(chosen)
+    for severe_pass in (False, True):
+        while kept and size(kept) > MAX_RULE_TITLE_COUNTS_CHARS:
+            candidates = [
+                index
+                for index, ((_, level), _) in enumerate(kept)
+                if (level.casefold() in SEVERE_LEVELS) == severe_pass
+            ]
+            if not candidates:
+                break
+            rarest = min(candidates, key=lambda index: (kept[index][1], -index))
+            del kept[rarest]
+    return kept
 
 
 class RuleTitleCounter:
@@ -203,6 +229,7 @@ class RuleTitleCounter:
             if item[0][1].casefold() in SEVERE_LEVELS and item[0] not in chosen_keys
         ]
         chosen += severe[:MAX_SEVERE_RULE_TITLES]
+        chosen = _fit_rule_titles(chosen)
         severe_total = sum(1 for key in self.counts if key[1].casefold() in SEVERE_LEVELS)
         severe_listed = sum(1 for key, _ in chosen if key[1].casefold() in SEVERE_LEVELS)
         return {

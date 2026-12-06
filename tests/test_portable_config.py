@@ -33,7 +33,11 @@ def check_windows_child_dies_with_launcher(launcher_path: Path) -> None:
 
     with tempfile.TemporaryDirectory() as temp_dir:
         pid_file = Path(temp_dir) / "child.pid"
-        child = f"import os, pathlib, time; pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid())); time.sleep(120)"
+        # Write then rename, so the test never reads a half-written PID.
+        child = (
+            f"import os, pathlib, time; part = pathlib.Path({str(pid_file)!r} + '.part'); "
+            f"part.write_text(str(os.getpid())); part.replace({str(pid_file)!r}); time.sleep(120)"
+        )
         host = (
             "import importlib.util, sys\n"
             f"spec = importlib.util.spec_from_file_location('launcher', {str(launcher_path)!r})\n"
@@ -49,13 +53,16 @@ def check_windows_child_dies_with_launcher(launcher_path: Path) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=stderr_handle,
             )
-            deadline = time.monotonic() + 30
-            while not pid_file.is_file() or not pid_file.read_text().strip():
-                assert time.monotonic() < deadline, "child never started"
-                time.sleep(0.1)
-            child_pid = int(pid_file.read_text())
-            parent.kill()  # TerminateProcess: no Python cleanup runs in the launcher
-            parent.wait(timeout=30)
+            try:
+                deadline = time.monotonic() + 30
+                while not pid_file.is_file():
+                    assert parent.poll() is None, "launcher exited before the server started"
+                    assert time.monotonic() < deadline, "child never started"
+                    time.sleep(0.1)
+                child_pid = int(pid_file.read_text())
+            finally:
+                parent.kill()  # TerminateProcess: no Python cleanup runs in the launcher
+                parent.wait(timeout=30)
         try:
             assert b"could not tie" not in stderr_file.read_bytes()
             deadline = time.monotonic() + 15

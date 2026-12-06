@@ -34,7 +34,7 @@ Changes to the standalone ledger package are listed in
   `artifact_type=amcache`.
 - Hayabusa results carry `rule_title_counts`: every matching row counted per rule title and
   level, so a burst of low-level failed logons shows even when only a few rows are returned.
-  The list holds the 50 busiest titles plus high and critical titles, and
+  The list holds the 50 busiest titles plus high and critical titles within a size cap, and
   `rule_title_count_complete` / `severe_rule_titles_complete` say whether any were left out.
   The workflows ask for `min_level="low"` on Security and other logon logs.
 - `inventory_evidence_path` accepts `name_contains_any` and `file_offset` and returns

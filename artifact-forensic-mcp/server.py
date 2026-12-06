@@ -90,6 +90,7 @@ from artifact_forensic.common import (  # noqa: F401
     _bounded_list,
     _bounded_metadata,
     _bounded_text,
+    MAX_RULE_TITLE_COUNTS_CHARS,
     MAX_SEVERE_RULE_TITLES,
     MAX_TRACKED_RULE_TITLES,
     RuleTitleCounter,

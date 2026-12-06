@@ -463,6 +463,20 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     listy = m.fit_records(dict(data, records=[["v" * 20] * 3000]))
     assert len(json.dumps(listy["records"])) <= m.MAX_ROW_CHARS + 100
     assert listy["records"][0][-1].endswith("ITEMS TRUNCATED]")
+    # A cell the CSV reader already cut carries the same mark and is reported too.
+    csv_cut = m.fit_records(dict(data, records=[{"Payload": "p" * 2000 + "...[TRUNCATED]"}], warnings=[]))
+    assert csv_cut["values_shortened"] is True and csv_cut["status"] == "DEGRADED"
+    assert csv_cut["artifact_coverage"]["evtx"]["parse_status"] == "PARSED_WITH_LIMITATIONS"
+    # A long value in a row trimmed off the page is not reported for the returned rows.
+    later = [{"n": i, "text": "x" * 1000} for i in range(60)] + [{"n": 60, "text": "L" * 5000}]
+    paged = m.fit_records(dict(data, records=later, record_offset=0, warnings=[]))
+    assert paged["response_size_limited"] is True and "values_shortened" not in paged
+    # One large nested field keeps its leading members instead of vanishing.
+    details = {f"k{i:02d}": "d" * 1500 for i in range(15)}
+    nested_row = m.fit_records(dict(data, records=[{"RuleTitle": "t", "Details": details}], warnings=[]))
+    kept_details = nested_row["records"][0]["Details"]
+    assert "k00" in kept_details and kept_details["_omitted_field_count"] > 0, kept_details.keys()
+    assert nested_row["records"][0]["RuleTitle"] == "t"
     plain = m.fit_records(dict(data, records=[{"n": 1}], warnings=[]))
     assert "values_shortened" not in plain and plain["status"] == "SUCCESS"
     assert m.fit_records({"error": "boom"}) == {"error": "boom"}
@@ -528,7 +542,17 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     # Late severe titles are still tracked after 1000 other titles; 5 do not fit the list.
     assert summary["untracked_rule_title_rows"] == 20
     assert summary["distinct_rule_title_count"] == m.MAX_TRACKED_RULE_TITLES + m.MAX_SEVERE_RULE_TITLES + 5
-    assert summary["severe_rule_titles_listed"] == m.MAX_SEVERE_RULE_TITLES
+    assert 0 < summary["severe_rule_titles_listed"] <= m.MAX_SEVERE_RULE_TITLES
+    assert len(json.dumps(summary["rule_title_counts"])) <= m.MAX_RULE_TITLE_COUNTS_CHARS
+    # The size cap drops other levels before high and critical ones.
+    assert all(entry["level"] == "high" for entry in summary["rule_title_counts"])
+
+    long_titles = m.RuleTitleCounter()
+    for index in range(300):
+        long_titles.add({"RuleTitle": f"{index:03d}" + "T" * 297, "Level": "crit"})
+    capped = long_titles.summary()
+    assert len(json.dumps(capped["rule_title_counts"])) <= m.MAX_RULE_TITLE_COUNTS_CHARS
+    assert capped["severe_rule_titles_complete"] is False and capped["distinct_rule_title_count"] == 300
     assert summary["severe_rule_titles_complete"] is False and summary["rule_title_count_complete"] is False
     assert any(warning.startswith("rule_title_counts lists 51 of 81") for warning in crowded["warnings"])
 
@@ -559,6 +583,20 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     assert narrow["files"][0]["relative_path"].endswith("0299.txt") and narrow["next_file_offset"] is None
     assert listing["extension_counts"] == {".txt": listing["returned_file_count"]}
     assert listing["returned_total_bytes"] == listing["returned_file_count"]
+    hashed_page = m.fit_files(
+        {
+            "status": "DEGRADED",
+            "files": [{"relative_path": "a" * 300, "extension": ".bin", "size_bytes": 4, "sha256": "f" * 64}]
+            * 200,
+            "file_offset": 0,
+            "matched_file_count": 400,
+            "returned_file_count": 200,
+            "warnings": ["SHA-256 hashing stopped at the 1-byte safety budget.", "Skipped 1 symbolic-link entries."],
+        }
+    )
+    assert hashed_page["response_size_limited"] is True
+    assert not any(w.startswith("SHA-256") for w in hashed_page["warnings"]), hashed_page["warnings"]
+    assert any(w.startswith("Skipped 1 symbolic") for w in hashed_page["warnings"])
     nested = folder / "sub dir"
     nested.mkdir()
     (nested / "Security.evtx").write_bytes(b"x")

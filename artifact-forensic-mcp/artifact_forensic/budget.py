@@ -31,6 +31,7 @@ UNREACHABLE_MARKER = "lie beyond the largest"
 SHORTENED_PREFIX = "Long values in returned rows were shortened"
 # One row may use at most this share of the budget; wider rows keep their first fields.
 MAX_ROW_CHARS = 20_000
+HASH_WARNING_PREFIXES = ("SHA-256 hashing stopped", "SHA-256 could not be computed")
 
 
 @dataclass(frozen=True)
@@ -152,6 +153,12 @@ def fit_page_to_budget(data: Any, shape: PageShape, budget: int = MAX_RESPONSE_L
         )
     shaped["warnings"] = warnings
     shaped["note"] = "; ".join(warnings)
+    _mark_limited(shaped)
+    return shaped
+
+
+def _mark_limited(shaped: dict[str, Any]) -> None:
+    """Downgrade SUCCESS and PARSED, in place on an already copied response."""
     if shaped.get("status") == "SUCCESS":
         shaped["status"] = "DEGRADED"
     coverage = shaped.get("artifact_coverage")
@@ -164,56 +171,82 @@ def fit_page_to_budget(data: Any, shape: PageShape, budget: int = MAX_RESPONSE_L
             )
             for name, entry in coverage.items()
         }
-    return shaped
 
 
-def bound_row(row: Any, limit: int = MAX_ROW_CHARS) -> tuple[Any, bool]:
-    """Shorten long strings, then keep a row's leading fields within ``limit`` characters."""
-    shortened = shorten_strings(row)
-    changed = shortened != row
-    if _size(shortened) <= limit:
-        return shortened, changed
-    if isinstance(shortened, dict):
+MIN_NESTED_CHARS = 200
+TRUNCATION_MARKERS = ("TRUNCATED]",)  # "...[TRUNCATED]", "[n ITEMS TRUNCATED]", ...
+
+
+def _bound_value(value: Any, limit: int) -> Any:
+    """Keep a value within ``limit`` characters, descending into dicts and lists."""
+    if _size(value) <= limit:
+        return value
+    if isinstance(value, dict):
         kept: dict[str, Any] = {}
         used = _size({"_omitted_field_count": 0})
-        for key, value in shortened.items():
-            size = _size({key: value})
+        omitted = 0
+        for key, item in value.items():
+            room = limit - used - _size({key: None})
+            if _size(item) > room and isinstance(item, (dict, list)) and room >= MIN_NESTED_CHARS:
+                item = _bound_value(item, room)
+            size = _size({key: item})
             if used + size > limit:
+                omitted += 1
                 continue
-            kept[key] = value
+            kept[key] = item
             used += size
-        kept["_omitted_field_count"] = len(shortened) - len(kept)
-        return kept, True
-    if isinstance(shortened, list):
+        kept["_omitted_field_count"] = omitted
+        return kept
+    if isinstance(value, list):
         items: list[Any] = []
-        used = 2
-        for value in shortened:
-            size = _size(value)
+        used = _size(["[0 ITEMS TRUNCATED]"])
+        for item in value:
+            size = _size(item)
             if used + size > limit:
                 break
-            items.append(value)
+            items.append(item)
             used += size
-        return items + [f"[{len(shortened) - len(items)} ITEMS TRUNCATED]"], True
-    return "[ROW TRUNCATED]", True
+        return items + [f"[{len(value) - len(items)} ITEMS TRUNCATED]"]
+    return "[VALUE TRUNCATED]"
+
+
+def bound_row(row: Any, limit: int = MAX_ROW_CHARS) -> Any:
+    """Shorten long strings, then keep a row within ``limit`` characters."""
+    return _bound_value(shorten_strings(row), limit)
+
+
+def _was_shortened(value: Any, depth: int = 0) -> bool:
+    """True when a value carries a truncation mark, from here or from the parser."""
+    if depth >= MAX_JSON_DEPTH:
+        return True
+    if isinstance(value, str):
+        return value.endswith(TRUNCATION_MARKERS)
+    if isinstance(value, dict):
+        return "_omitted_field_count" in value or any(
+            _was_shortened(item, depth + 1) for item in value.values()
+        )
+    if isinstance(value, list):
+        return any(_was_shortened(item, depth + 1) for item in value)
+    return False
 
 
 def fit_records(data: Any) -> Any:
-    """Bound each returned row, then fit the page to the budget."""
-    if isinstance(data, dict) and isinstance(data.get("records"), list):
-        bounded = [bound_row(row) for row in data["records"]]
-        data = {**data, "records": [row for row, _ in bounded]}
-        if any(changed for _, changed in bounded):
-            warnings = [str(warning) for warning in data.get("warnings") or []]
-            warnings.append(
-                f"{SHORTENED_PREFIX} (strings over {MAX_TEXT_FIELD} characters, rows over "
-                f"{MAX_ROW_CHARS}); ask for fewer fields to see more of one row."
-            )
-            data["warnings"] = warnings
-            data["note"] = "; ".join(warnings)
-            data["values_shortened"] = True
-            if data.get("status") == "SUCCESS":
-                data["status"] = "DEGRADED"
-    return fit_page_to_budget(data, RECORDS)
+    """Bound each returned row, fit the page to the budget, and report shortened values."""
+    if not isinstance(data, dict) or not isinstance(data.get("records"), list):
+        return data
+    shaped = fit_page_to_budget({**data, "records": [bound_row(row) for row in data["records"]]}, RECORDS)
+    if any(_was_shortened(row) for row in shaped["records"]):
+        shaped = dict(shaped)
+        warnings = [str(warning) for warning in shaped.get("warnings") or []]
+        warnings.append(
+            f"{SHORTENED_PREFIX} (strings over {MAX_TEXT_FIELD} characters, rows over "
+            f"{MAX_ROW_CHARS}); ask for fewer fields to see more of one row."
+        )
+        shaped["warnings"] = warnings
+        shaped["note"] = "; ".join(warnings)
+        shaped["values_shortened"] = True
+        _mark_limited(shaped)
+    return shaped
 
 
 def fit_members(data: Any) -> Any:
@@ -235,4 +268,13 @@ def fit_files(data: Any) -> Any:
     shaped["hashed_bytes"] = sum(
         int(entry.get("size_bytes") or 0) for entry in files if entry.get("sha256")
     )
+    if files and all(entry.get("sha256") for entry in files):
+        # Every kept file has a digest: hashing gaps were in files left out of this page.
+        warnings = [
+            warning
+            for warning in shaped.get("warnings") or []
+            if not str(warning).startswith(HASH_WARNING_PREFIXES)
+        ]
+        shaped["warnings"] = warnings
+        shaped["note"] = "; ".join(warnings) if warnings else None
     return shaped
