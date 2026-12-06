@@ -411,7 +411,7 @@
       "id": "archive-evtx-enrichment",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Run Hayabusa against the same exact EVTX ZIP member through a bounded private copy and retain archive/member digests. For Security and other logon logs use min_level=low, since failed-logon bursts are low-level rules, and read rule_title_counts (every matching row, per rule title and level) before paging records with contains_any, fields, and record_offset.",
+      "description": "Run Hayabusa against the same exact EVTX ZIP member through a bounded private copy and retain archive/member digests. For Security and other logon logs use min_level=low, since failed-logon bursts are low-level rules, and read rule_title_counts (every matching row, per rule title and level; check rule_title_count_complete) before paging records with contains_any, fields, and record_offset.",
       "tool": "artifact-forensic/analyze_evtx_archive_member_with_hayabusa",
       "arguments": {},
       "outputs": ["timeline_leads", "archive_member_provenance", "hayabusa_limitations"],
@@ -538,7 +538,7 @@
       "id": "raw-folder-evtx-enrichment",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Run Hayabusa against the same EVTX file and retain its digest and rule provenance. Hayabusa detections are leads, not verdicts. For Security and other logon logs use min_level=low, since failed-logon bursts are low-level rules, and read rule_title_counts (every matching row, per rule title and level) before paging records with contains_any, fields, and record_offset.",
+      "description": "Run Hayabusa against the same EVTX file and retain its digest and rule provenance. Hayabusa detections are leads, not verdicts. For Security and other logon logs use min_level=low, since failed-logon bursts are low-level rules, and read rule_title_counts (every matching row, per rule title and level; check rule_title_count_complete) before paging records with contains_any, fields, and record_offset.",
       "tool": "artifact-forensic/analyze_evtx_with_hayabusa",
       "arguments": {},
       "outputs": [

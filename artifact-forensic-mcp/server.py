@@ -98,7 +98,11 @@ from artifact_forensic.common import (  # noqa: F401
 )
 from artifact_forensic.selection import page_summary, validate_row_selection  # noqa: F401
 from artifact_forensic.budget import (  # noqa: F401
+    MAX_RECORD_OFFSET,
     MAX_RESPONSE_LIST_CHARS,
+    MEMBERS,
+    RECORDS,
+    fit_files,
     fit_members,
     fit_page_to_budget,
     fit_records,
@@ -924,6 +928,12 @@ def analyze_evtx_with_hayabusa_impl(
         if parsed["parse_errors"]:
             warnings.append("One or more JSONL rows could not be parsed.")
         warnings.extend(paging_warnings(parsed, record_limit))
+        if not parsed["rule_title_count_complete"]:
+            warnings.append(
+                f"rule_title_counts lists {len(parsed['rule_title_counts'])} of "
+                f"{parsed['distinct_rule_title_count']} rule titles (the busiest, plus every high "
+                "or critical one); narrow the request with contains_any to count the rest."
+            )
         if source_kind == "file" and source_digest_after != source_digest_before:
             warnings.append("The source EVTX changed during Hayabusa analysis.")
         return {
@@ -1337,15 +1347,26 @@ def inventory_evidence_path(
     recursive: bool = True,
     include_sha256: bool = True,
     max_files: int = 1000,
+    file_offset: int = 0,
+    name_contains_any: list[str] | None = None,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
-    """Inventory and optionally hash one allowlisted evidence file or folder."""
-    data = inventory_evidence_path_impl(
-        CONFIG,
-        input_path,
-        recursive,
-        include_sha256,
-        max_files,
+    """Inventory and optionally hash one allowlisted evidence file or folder.
+
+    Counts cover every discovered file. Narrow the returned list with name_contains_any
+    and page it with file_offset (next_file_offset); a long list is also trimmed to fit
+    the client's result size.
+    """
+    data = fit_files(
+        inventory_evidence_path_impl(
+            CONFIG,
+            input_path,
+            recursive,
+            include_sha256,
+            max_files,
+            file_offset,
+            name_contains_any,
+        )
     )
     try:
         target_type = "artifact_file" if _resolve(input_path).is_file() else "artifact_folder"

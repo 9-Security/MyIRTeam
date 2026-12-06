@@ -65,6 +65,11 @@ Deterministic enforcement in Claude Code (`.claude/settings.json`):
 - If the hook script cannot start, PreToolUse fails closed (tool calls are
   blocked) while prompts still go through. Repair `.claude/` outside the
   investigation, for example by editing it outside Claude Code.
+- The hooks run without a shell (`command` + `args`), so they behave the same
+  whether Claude Code uses Git Bash or PowerShell. They need a Claude Code
+  version that supports hook `args` and `onFailure` (tested on 2.1.337;
+  `onFailure` needs 2.1.295 or later). An older client ignores `args` and the
+  guard does not run, so update Claude Code before an investigation.
 - The user ends the mode by sending a message containing `#end-investigation`.
   Maintenance (code edits, tests, tool repair) belongs in a separate chat or after
   that marker; a new investigation then starts from the resolver again.

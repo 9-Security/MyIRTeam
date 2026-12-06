@@ -84,6 +84,7 @@ def metric(hits: int, n: int) -> MetricBucket:
 
 _HAYABUSA_PAGING_WARNING_PREFIXES = (
     "returned records were truncated at max_records",
+    "rule_title_counts lists",
 )
 
 

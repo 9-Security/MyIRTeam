@@ -6,8 +6,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -21,6 +23,62 @@ def load_module(name: str, path: Path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def check_windows_child_dies_with_launcher(launcher_path: Path) -> None:
+    """A launcher killed with TerminateProcess must take its server child with it."""
+    if os.name != "nt":
+        return
+    import time
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        pid_file = Path(temp_dir) / "child.pid"
+        child = f"import os, pathlib, time; pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid())); time.sleep(120)"
+        host = (
+            "import importlib.util, sys\n"
+            f"spec = importlib.util.spec_from_file_location('launcher', {str(launcher_path)!r})\n"
+            "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+            f"sys.exit(module.run_windows_child([sys.executable, '-c', {child!r}]))\n"
+        )
+        stderr_file = Path(temp_dir) / "launcher.err"
+        with open(stderr_file, "wb") as stderr_handle:
+            # Files, not pipes: an orphaned child would hold a pipe open forever.
+            parent = subprocess.Popen(
+                [sys.executable, "-c", host],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_handle,
+            )
+            deadline = time.monotonic() + 30
+            while not pid_file.is_file() or not pid_file.read_text().strip():
+                assert time.monotonic() < deadline, "child never started"
+                time.sleep(0.1)
+            child_pid = int(pid_file.read_text())
+            parent.kill()  # TerminateProcess: no Python cleanup runs in the launcher
+            parent.wait(timeout=30)
+        try:
+            assert b"could not tie" not in stderr_file.read_bytes()
+            deadline = time.monotonic() + 15
+            while _windows_pid_alive(child_pid):
+                assert time.monotonic() < deadline, "server child outlived the killed launcher"
+                time.sleep(0.2)
+        finally:
+            if _windows_pid_alive(child_pid):
+                subprocess.run(["taskkill", "/F", "/PID", str(child_pid)], capture_output=True, check=False)
+
+
+def _windows_pid_alive(pid: int) -> bool:
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x1000 | 0x00100000, False, pid)  # QUERY_LIMITED | SYNCHRONIZE
+    if not handle:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0x102  # WAIT_TIMEOUT
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
 
 
 def main() -> None:
@@ -60,6 +118,7 @@ def main() -> None:
         run_child=lambda args: calls.append(("child", list(args))) or 0,
     )
     assert calls == [("execv", [sys.executable, "-B", str(entry)])], calls
+    check_windows_child_dies_with_launcher(ROOT / "portable_mcp.py")
 
     assert setup.resolve_portable_path(ROOT, "evidence") == (ROOT / "evidence").resolve()
     absolute = ROOT / "absolute-case"

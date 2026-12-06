@@ -405,32 +405,54 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
         "status": "SUCCESS",
         "records": rows,
         "returned_record_count": 10,
+        "matched_record_count": 30,
         "record_offset": 20,
         "next_record_offset": None,
+        "unreachable_record_count": 0,
         "truncated": False,
-        "warnings": [],
+        "warnings": ["Returned records were truncated at max_records=10."],
+        "artifact_coverage": {"evtx": {"parse_status": "PARSED"}},
     }
-    fitted = m.fit_page_to_budget(
-        data,
-        list_key="records",
-        offset_key="record_offset",
-        next_key="next_record_offset",
-        returned_key="returned_record_count",
-        budget=3500,
-    )
+    fitted = m.fit_page_to_budget(data, m.RECORDS, budget=3500)
     assert [row["n"] for row in fitted["records"]] == [0, 1, 2], fitted["records"]
     assert fitted["next_record_offset"] == 23 and fitted["returned_record_count"] == 3
     assert fitted["status"] == "DEGRADED" and fitted["response_size_limited"] is True
-    assert "record_offset=23" in fitted["note"] and data["records"] is rows and len(rows) == 10
-    single = m.fit_page_to_budget(
-        dict(data, records=[{"text": "y" * 9000}]),
-        list_key="records",
-        offset_key="record_offset",
-        next_key="next_record_offset",
-        returned_key="returned_record_count",
-        budget=100,
+    assert "record_offset=23" in fitted["note"] and "max_records" not in fitted["note"]
+    assert "fields and contains_any" in fitted["note"]
+    assert fitted["artifact_coverage"]["evtx"]["parse_status"] == "PARSED_WITH_LIMITATIONS"
+    assert data["records"] is rows and len(rows) == 10
+    assert data["artifact_coverage"]["evtx"]["parse_status"] == "PARSED"
+
+    # Near the offset ceiling the next page cannot be requested: report the rows as unreachable.
+    edge = m.fit_page_to_budget(
+        dict(
+            data,
+            record_offset=m.MAX_RECORD_OFFSET - 1,
+            matched_record_count=m.MAX_RECORD_OFFSET + 9,
+            warnings=["5 matching record(s) lie beyond the largest record_offset; narrow it."],
+            unreachable_record_count=5,
+        ),
+        m.RECORDS,
+        budget=3500,
     )
-    assert len(single["records"]) == 1 and "response_size_limited" not in single
+    assert edge["next_record_offset"] is None, edge["next_record_offset"]
+    assert edge["unreachable_record_count"] == 7, edge["unreachable_record_count"]
+    assert sum("lie beyond" in warning for warning in edge["warnings"]) == 1, edge["warnings"]
+    # Trimming below the ceiling makes earlier unreachable rows reachable again.
+    back = m.fit_page_to_budget(
+        dict(data, record_offset=m.MAX_RECORD_OFFSET - 5, unreachable_record_count=5,
+             warnings=["5 matching record(s) lie beyond the largest record_offset; narrow it."]),
+        m.RECORDS,
+        budget=3500,
+    )
+    assert back["next_record_offset"] == m.MAX_RECORD_OFFSET - 2 and back["unreachable_record_count"] == 0
+    assert not any("lie beyond" in warning for warning in back["warnings"]), back["warnings"]
+
+    # One huge row is shortened instead of spilling the whole response.
+    single = m.fit_records(dict(data, records=[{"ScriptBlockText": "y" * 200_000, "nested": [{"s": "z" * 9000}]}]))
+    assert len(json.dumps(single["records"])) < 10_000, len(json.dumps(single["records"]))
+    assert single["records"][0]["ScriptBlockText"].endswith("[TRUNCATED]")
+    assert single["records"][0]["nested"][0]["s"].endswith("[TRUNCATED]")
     assert m.fit_records({"error": "boom"}) == {"error": "boom"}
 
     def fake_hayabusa(config, args):
@@ -450,12 +472,12 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
         page = envelope["data"]
         assert page["response_size_limited"] is True and 0 < page["returned_record_count"] < 62, page["note"]
         assert page["next_record_offset"] == page["returned_record_count"]
-        assert len(json.dumps(page["records"])) <= m.MAX_RESPONSE_LIST_CHARS + 5000
+        assert len(json.dumps(envelope)) < 60_000, len(json.dumps(envelope))
         assert page["rule_title_counts"] == [
             {"rule_title": "Logon Failure (Wrong Password)", "level": "low", "count": 60},
             {"rule_title": "Service Installed", "level": "high", "count": 2},
         ], page["rule_title_counts"]
-        assert page["rule_title_count_complete"] is True
+        assert page["rule_title_count_complete"] is True and page["distinct_rule_title_count"] == 2
         rest = m.analyze_evtx_with_hayabusa(
             str(files["evtx"]), "low", 1000, response_format="evidence_v1",
             record_offset=page["next_record_offset"], fields=["n"],
@@ -467,6 +489,24 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     finally:
         m.run_hayabusa = original
 
+    def many_rules(config, args):
+        # 80 busy low-level rules and one rare critical rule: the critical one must be listed.
+        output = Path(args[args.index("-o") + 1])
+        lines = [{"RuleTitle": f"Noisy rule {i:02d}", "Level": "low"} for i in range(80) for _ in range(3)]
+        lines.append({"RuleTitle": "Security Log Cleared", "Level": "crit"})
+        output.write_text("\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8")
+        return 0, "", ""
+
+    m.run_hayabusa = many_rules
+    try:
+        crowded = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "low", 5)
+    finally:
+        m.run_hayabusa = original
+    titles = [entry["rule_title"] for entry in crowded["rule_title_counts"]]
+    assert "Security Log Cleared" in titles and len(titles) == 51, titles
+    assert crowded["rule_title_count_complete"] is False and crowded["distinct_rule_title_count"] == 81
+    assert any(warning.startswith("rule_title_counts lists 51 of 81") for warning in crowded["warnings"])
+
     archive = files["zip"].parent / "wide.zip"
     with zipfile.ZipFile(archive, "w") as handle:
         for index in range(400):
@@ -475,6 +515,23 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     assert inventory["response_size_limited"] is True and inventory["member_count"] == 400
     assert inventory["next_member_offset"] == inventory["returned_member_count"] < 400
     assert "member_offset=" in inventory["note"]
+    assert "name_contains_any and candidate_type" in inventory["note"] and "fields" not in inventory["note"]
+
+    folder = files["zip"].parent / "wide-folder"
+    folder.mkdir()
+    for index in range(300):
+        (folder / f"{'B' * 80}{index:04d}.txt").write_bytes(b"x")
+    listing = m.inventory_evidence_path(str(folder), False, False, 5000, response_format="evidence_v1")["data"]
+    assert listing["response_size_limited"] is True and listing["discovered_file_count"] == 300
+    assert listing["next_file_offset"] == listing["returned_file_count"] < 300
+    assert "file_offset=" in listing["note"]
+    following = m.inventory_evidence_path(
+        str(folder), False, False, 5000, file_offset=listing["next_file_offset"], response_format="evidence_v1"
+    )["data"]
+    assert following["files"][0]["relative_path"].endswith(f"{listing['next_file_offset']:04d}.txt")
+    narrow = m.inventory_evidence_path_impl(cfg, str(folder), False, False, 10, 0, ["0299"])
+    assert narrow["matched_file_count"] == 1 and narrow["discovered_file_count"] == 300
+    assert narrow["files"][0]["relative_path"].endswith("0299.txt") and narrow["next_file_offset"] is None
 
 
 def main() -> None:

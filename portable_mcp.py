@@ -7,8 +7,10 @@ with third-party code, and starts only one fixed, allowlisted server.
 On POSIX the launcher replaces itself with the server (``os.execv``).  Windows
 has no such call: ``os.execv`` starts a new process and ends this one, so the
 client sees its child exit and loses the stdio pipe.  There the launcher runs
-the server as a child that inherits stdin/stdout/stderr, waits for it, and
-returns its exit code.
+the server as a child on its own stdin/stdout/stderr, waits for it, and returns
+its exit code.  The child is placed in a Job Object that kills it when the
+launcher's handle closes, so a client that terminates the launcher never leaves
+an orphaned server holding the pipes or the evidence ledger.
 """
 
 from __future__ import annotations
@@ -17,7 +19,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from typing import Callable
+from typing import Any, Callable
+
+CTRL_C_GRACE_SECONDS = 5
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -66,17 +70,120 @@ def launch_server(
     *,
     platform_name: str = os.name,
     execv: Callable[[str, list[str]], object] = os.execv,
-    run_child: Callable[[list[str]], int] = subprocess.call,
+    run_child: Callable[[list[str]], int] | None = None,
 ) -> int:
     """Start the server on this process's stdio; see the module docstring."""
     command = [sys.executable, "-B", str(entrypoint)]
     if platform_name != "nt":
         execv(sys.executable, command)
         return 0
+    return (run_child or run_windows_child)(command)
+
+
+def _std_handles() -> dict[str, Any]:
+    """Pass the launcher's own standard handles explicitly, so they are inherited
+    even when the launcher has no console."""
+    handles: dict[str, Any] = {}
+    for name in ("stdin", "stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        try:
+            handles[name] = stream.fileno() if stream is not None else None
+        except (AttributeError, OSError, ValueError):
+            handles[name] = None
+    return handles
+
+
+def _kill_on_close_job() -> Any:
+    """Return a Job Object handle that kills its processes when closed, or None."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = [
+            (name, ctypes.c_uint64)
+            for name in (
+                "ReadOperationCount",
+                "WriteOperationCount",
+                "OtherOperationCount",
+                "ReadTransferCount",
+                "WriteTransferCount",
+                "OtherTransferCount",
+            )
+        ]
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", BasicLimits),
+            ("IoInfo", IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    kernel32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    ]
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        return None
+    limits = ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+        kernel32.CloseHandle(job)
+        return None
+    return job
+
+
+def _assign_to_job(job: Any, process: subprocess.Popen) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    handle = getattr(process, "_handle", None)
+    return bool(handle is not None and kernel32.AssignProcessToJobObject(job, int(handle)))
+
+
+def run_windows_child(command: list[str]) -> int:
+    """Run the server as a child that cannot outlive the launcher."""
+    job = _kill_on_close_job()
+    process = subprocess.Popen(command, **_std_handles())
+    if job is None or not _assign_to_job(job, process):
+        print(
+            "portable_mcp: could not tie the server to the launcher; it may outlive a killed client.",
+            file=sys.stderr,
+        )
     try:
-        return run_child(command)
+        return process.wait()
     except KeyboardInterrupt:
-        return 130
+        # Ctrl+C reaches the server too; give it time to finish its cleanup.
+        try:
+            return process.wait(timeout=CTRL_C_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            return process.wait()
 
 
 if __name__ == "__main__":
