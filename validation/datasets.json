@@ -27,6 +27,26 @@
       "license": "Apache-2.0",
       "role": "benign_baseline",
       "circularity": "SigmaHQ runs detection rules against evtx-baseline and whitelists known false positives. Alerts on this corpus therefore overlap the same Sigma/Hayabusa ecosystem phase A exercises; treat rates as noise benchmarks, not absolute false-positive truth."
+    },
+    {
+      "id": "szechuan-case001",
+      "title": "The Stolen Szechuan Sauce (Case 001)",
+      "url": "https://dfirmadness.com/the-stolen-szechuan-sauce/",
+      "archives": [
+        {
+          "name": "DC01-E01.zip",
+          "md5": "e57fc636e833c5f1ab58dface873bbde",
+          "sha256": "efe06d12388dbc000fa4ae306746ddaca3893a6cdbd55311b52f5833e717acd9"
+        },
+        {
+          "name": "DESKTOP-E01.zip",
+          "md5": "71c5c3509331f472abcdf81eb6efff07",
+          "sha256": "ade4c11a695bdcbe89d76ca0949ac918456549fcca9e4558502ffc286c8d16ad"
+        }
+      ],
+      "license": "Free for teaching and learning with credit to DFIR Madness (no formal license)",
+      "role": "end_to_end",
+      "circularity": "A public training case with published answers; models may have seen write-ups of it. Treat results as an end-to-end smoke test, not independent accuracy."
     }
   ]
 }
