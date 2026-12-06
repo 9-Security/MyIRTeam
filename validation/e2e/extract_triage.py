@@ -108,10 +108,13 @@ def safe_relpath(path: Any, root: Any) -> str | None:
     linked directory or a crafted name inside the image cannot redirect the walk or the
     ZIP member name.
     """
-    rel = str(path.relative_to(root)).replace("\\", "/")
-    parts = rel.split("/")
-    if not rel or any(part in {"", ".", ".."} or "\x00" in part for part in parts):
+    if path.is_symlink():
         return None
+    parts = list(path.relative_to(root).parts)
+    # A backslash inside one NTFS name would become a separator in the ZIP member name.
+    if not parts or any(part in {"", ".", ".."} or "\x00" in part or "\\" in part or "/" in part for part in parts):
+        return None
+    rel = "/".join(parts)
     current = root
     for part in parts:
         current = current.joinpath(part)
@@ -123,6 +126,8 @@ def safe_relpath(path: Any, root: Any) -> str | None:
 def collect(target: Any, package: Package) -> None:
     root = target.fs.path("sysvol")
     for pattern in GLOBS:
+        # Walk errors are recorded per pattern; write errors in package.add stay fatal.
+        selected: list[tuple[str, Any]] = []
         try:
             for count, path in enumerate(root.glob(pattern)):
                 if count >= MAX_FILES:
@@ -135,11 +140,12 @@ def collect(target: Any, package: Package) -> None:
                 except Exception as exc:  # noqa: BLE001
                     package.errors.append(f"{path}: {exc}")
                     continue
-                if path.suffix.casefold() in EXECUTABLE_SUFFIXES:
-                    continue
-                package.add("C/" + rel, path.open)
+                if path.suffix.casefold() not in EXECUTABLE_SUFFIXES:
+                    selected.append((rel, path))
         except Exception as exc:  # noqa: BLE001
             package.errors.append(f"glob {pattern}: {exc}")
+        for rel, path in selected:
+            package.add("C/" + rel, path.open)
     for source, dest in NTFS.items():
         package.add("C/" + dest, lambda source=source: root.joinpath(source).open())
 
