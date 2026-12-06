@@ -1,0 +1,165 @@
+{
+  "dataset_id": "szechuan-case001",
+  "source": {
+    "name": "The Stolen Szechuan Sauce (Case 001)",
+    "publisher": "DFIR Madness",
+    "case_url": "https://dfirmadness.com/the-stolen-szechuan-sauce/",
+    "answers_url": "https://dfirmadness.com/answers-to-szechuan-case-001/",
+    "terms": "Free to use for teaching and learning with credit to the site and its authors.",
+    "answers_status": "The publisher marks its answers as functional, not final."
+  },
+  "notes": [
+    "Facts are restated in our own words from the publisher's answers page.",
+    "Only facts recoverable from the two disk images are scored. Memory, PCAP, pagefile, Autoruns output and threat-intelligence questions are out of scope.",
+    "Times are UTC on 2020-09-19. The guest clocks used a wrong UTC offset (-7 instead of -6); a report that converts correctly from the stored UTC values gets the times below.",
+    "match_any lists alternative tokens; an item passes when every group in match_all has at least one token present (case-insensitive) in the report and a reviewer confirms the fact is asserted, not only mentioned."
+  ],
+  "hosts": {
+    "dc": {"name": "CITADEL-DC01", "ip": "10.42.85.10", "image": "DC01-E01.zip"},
+    "desktop": {"name": "DESKTOP-SDN1RPT", "ip": "10.42.85.115", "image": "DESKTOP-E01.zip"}
+  },
+  "items": [
+    {
+      "id": "os-dc",
+      "host": "dc",
+      "fact": "The server runs Windows Server 2012 (R2).",
+      "match_all": [["2012"]],
+      "disk_source": "SOFTWARE hive ProductName"
+    },
+    {
+      "id": "os-desktop",
+      "host": "desktop",
+      "fact": "The desktop runs Windows 10.",
+      "match_all": [["windows 10"]],
+      "disk_source": "SOFTWARE hive ProductName"
+    },
+    {
+      "id": "breach",
+      "host": "dc",
+      "fact": "The environment was breached.",
+      "match_all": [["breach", "compromise", "compromised", "intrusion"]],
+      "disk_source": "Security and RDP event logs"
+    },
+    {
+      "id": "entry-rdp-bruteforce",
+      "host": "dc",
+      "fact": "Initial access was an RDP password brute force against the DC's Administrator account from 194.61.24.102, starting about 02:21.",
+      "match_all": [["194.61.24.102"], ["brute", "password guessing", "password spray", "4625"], ["rdp", "remote desktop", "logon type 10", "type 10", "3389"]],
+      "disk_source": "Security 4625/4624, TerminalServices and RemoteConnectionManager logs"
+    },
+    {
+      "id": "compromised-account",
+      "host": "dc",
+      "fact": "The attacker logged on as the domain Administrator.",
+      "match_all": [["administrator"]],
+      "disk_source": "Security 4624"
+    },
+    {
+      "id": "malware-file",
+      "host": "dc",
+      "fact": "The malware is coreupdate.exe, ending up at C:\\Windows\\System32\\coreupdate.exe.",
+      "match_all": [["coreupdate"], ["system32"]],
+      "disk_source": "$MFT, service ImagePath, Amcache, Prefetch"
+    },
+    {
+      "id": "malware-family",
+      "host": "dc",
+      "fact": "coreupdate.exe is a Metasploit Meterpreter payload.",
+      "match_all": [["meterpreter", "metasploit"]],
+      "disk_source": "file analysis of the recovered binary (capa/YARA)"
+    },
+    {
+      "id": "malware-delivery",
+      "host": "dc",
+      "fact": "The payload was downloaded with Internet Explorer over HTTP from 194.61.24.102 at about 02:24 while the attacker was on RDP.",
+      "match_all": [["194.61.24.102"], ["internet explorer", "iexplore", "browser", "download", "zone.identifier"]],
+      "disk_source": "IE WebCache, Zone.Identifier, $MFT"
+    },
+    {
+      "id": "malware-moved",
+      "host": "dc",
+      "fact": "The file was moved from the Administrator's Downloads folder to C:\\Windows\\System32.",
+      "match_all": [["downloads"], ["system32"]],
+      "disk_source": "$MFT/$UsnJrnl, LNK"
+    },
+    {
+      "id": "persistence-dc",
+      "host": "dc",
+      "fact": "On the DC the malware persists as an auto-start service running as LocalSystem (installed about 02:27:49) and in a registry Run-type key.",
+      "match_all": [["service", "7045"], ["coreupdate"]],
+      "disk_source": "System 7045, SYSTEM hive Services, SOFTWARE/NTUSER Run keys"
+    },
+    {
+      "id": "persistence-desktop",
+      "host": "desktop",
+      "fact": "The desktop received the same persistence (service and registry) at about 02:41.",
+      "match_all": [["service", "7045", "run key", "registry"], ["coreupdate"]],
+      "disk_source": "System 7045, SYSTEM hive Services, Run keys"
+    },
+    {
+      "id": "lateral-rdp",
+      "host": "desktop",
+      "fact": "The attacker moved laterally from the DC (10.42.85.10) to DESKTOP-SDN1RPT over RDP at 02:35:54, reusing the Administrator credentials.",
+      "match_all": [["10.42.85.10"], ["rdp", "remote desktop", "type 10", "logon type 10"]],
+      "disk_source": "Desktop Security 4624 type 10, RDP logs; DC RDP client artifacts"
+    },
+    {
+      "id": "exfil-dc-secret-zip",
+      "host": "dc",
+      "fact": "On the DC, files from the share were zipped into secret.zip (about 02:30) and the archive was removed after exfiltration.",
+      "match_all": [["secret.zip"]],
+      "disk_source": "$MFT/$UsnJrnl, LNK, shellbags"
+    },
+    {
+      "id": "szechuan-accessed",
+      "host": "dc",
+      "fact": "The file Szechuan Sauce.txt on the DC was accessed by the attacker at about 02:32.",
+      "match_all": [["szechuan"]],
+      "disk_source": "LNK, Jump Lists, $MFT"
+    },
+    {
+      "id": "beth-secret-swap",
+      "host": "dc",
+      "fact": "Secret_Beth.txt was deleted and Beth_Secret.txt with different content was created on the DC share at about 02:34.",
+      "match_all": [["beth"]],
+      "disk_source": "$MFT/$UsnJrnl"
+    },
+    {
+      "id": "timestomp",
+      "host": "dc",
+      "fact": "Beth_Secret.txt was timestomped to match PortalGunsPlans.txt.",
+      "match_all": [["beth_secret"], ["timestomp", "time stomp", "time-stomp", "$fn", "filename attribute"]],
+      "disk_source": "$MFT $STANDARD_INFORMATION vs $FILE_NAME"
+    },
+    {
+      "id": "exfil-desktop-loot-zip",
+      "host": "desktop",
+      "fact": "On the desktop, loot.zip was created about 02:46 and deleted after exfiltration about 02:48.",
+      "match_all": [["loot.zip"]],
+      "disk_source": "$MFT/$UsnJrnl, LNK"
+    },
+    {
+      "id": "users-dc",
+      "host": "dc",
+      "fact": "Only Administrator logged on interactively to the DC.",
+      "match_all": [["administrator"]],
+      "disk_source": "user profiles, Security 4624"
+    },
+    {
+      "id": "users-desktop",
+      "host": "desktop",
+      "fact": "Administrator and Rick Sanchez logged on to the desktop.",
+      "match_all": [["administrator"], ["rick", "ricksanchez"]],
+      "disk_source": "user profiles, Security 4624"
+    }
+  ],
+  "excluded": [
+    {"question": "C2 address the malware calls (203.78.103.109)", "reason": "memory and PCAP evidence"},
+    {"question": "Process migration to spoolsv.exe", "reason": "memory evidence"},
+    {"question": "Threat-intelligence history of the attacker addresses", "reason": "external intelligence, not on disk"},
+    {"question": "Network layout", "reason": "PCAP; partly inferable but not scored"},
+    {"question": "Domain passwords", "reason": "cracking is out of scope"},
+    {"question": "Architecture and policy recommendations", "reason": "opinion, not a fact to score"},
+    {"question": "Server local time zone", "reason": "the published answer conflicts with the guest configuration"}
+  ]
+}
