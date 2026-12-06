@@ -34,6 +34,7 @@ from validation.run_tool_level import (  # noqa: E402
 )
 from validation.score_tool_level import (  # noqa: E402
     accumulate_labeled,
+    build_summary,
     metric,
     resolve_event_denominator,
     score_baseline,
@@ -271,6 +272,8 @@ def check_metric_and_wilson() -> None:
     lo, hi = wilson95(2, 4)
     assert 0.0 <= lo <= hi <= 1.0
     assert wilson95(0, 0) == [0.0, 0.0]
+    empty = metric(0, 0)
+    assert empty["rate"] is None and empty["wilson95"] is None
 
 
 def check_labeled_scoring() -> None:
@@ -593,6 +596,81 @@ def check_work_dir_guard() -> None:
         outside.rmdir()
 
 
+def test_review_round5_fixes() -> None:
+    key = {"expected_event_ids": ["4688"], "category": "tactic", "tactic_id": "TA0002"}
+    degraded = {
+        "relpath": "deg.evtx",
+        "evtx_ecmd": {"record_count": 3, "event_ids": ["4688"], "truncated": False},
+        "hayabusa": {
+            "status": "DEGRADED",
+            "warnings": ["Hayabusa returned non-zero exit code 1."],
+            "alert_counts_by_level": {},
+            "alert_events": [],
+        },
+    }
+    labeled = accumulate_labeled([degraded], {"deg.evtx": key})
+    assert labeled["overall"]["detected_medium"]["n"] == 0
+    assert "non-zero exit" in labeled["hayabusa_tool_errors"][0]["error"]
+
+    byte_limited = {
+        "relpath": "big.evtx",
+        "evtx_ecmd": {
+            "record_count": 10,
+            "event_ids": ["1"],
+            "truncated": False,
+            "warnings": ["Derived output exceeded the byte limit."],
+        },
+        "hayabusa": {"alert_counts_by_level": {}, "alert_events": []},
+    }
+    labeled = accumulate_labeled([byte_limited], {"big.evtx": key, "gone.evtx": key})
+    assert labeled["overall"]["expected_ids_seen"]["n"] == 0
+    assert labeled["overall"]["expected_ids_seen"]["rate"] is None
+    assert labeled["expected_ids_truncated_files"] == ["big.evtx"]
+    assert labeled["key_coverage"]["key_missing_from_per_file"] == ["gone.evtx"]
+
+    truncated_miss = {
+        "relpath": "t.evtx",
+        "evtx_ecmd": {"record_count": 3, "event_ids": ["4688"], "truncated": False},
+        "hayabusa": {"truncated": True, "alert_counts_by_level": {"low": 5}, "alert_events": []},
+    }
+    labeled = accumulate_labeled([truncated_miss], {"t.evtx": key})
+    assert labeled["detected_on_expected_id_indeterminate_files"] == ["t.evtx"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        empty_key = Path(tmp) / "key.json"
+        empty_key.write_text('{"entries": []}', encoding="utf-8")
+        refused = False
+        try:
+            build_summary([truncated_miss], empty_key, "evtx-to-mitre-attack")
+        except SystemExit:
+            refused = True
+        assert refused
+
+    baseline = score_baseline(
+        [
+            {
+                "status": "ok",
+                "relpath": "src-a/x.evtx",
+                "evtx_header": {"record_count": 100, "records_beyond_header": 7, "error": None},
+                "evtx_ecmd": {"record_count": 100, "event_ids": []},
+                "hayabusa": {"alert_counts_by_level": {"medium": 1, "high": 1}},
+            },
+            {
+                "status": "ok",
+                "relpath": "src-b/empty.evtx",
+                "evtx_header": {"record_count": 0, "error": None},
+                "evtx_ecmd": {"record_count": 0, "event_ids": []},
+                "hayabusa": {"alert_counts_by_level": {}},
+            },
+        ]
+    )
+    assert baseline["files_with_records"] == 1
+    assert baseline["records_beyond_header_excluded"] == 7
+    assert baseline["per_source"]["src-a"]["alerts_medium_plus"] == 2
+    assert baseline["per_source"]["src-a"]["alerts_high_plus"] == 1
+    assert baseline["largest_files"][0]["relpath"] == "src-a/x.evtx"
+
+
 def main() -> None:
     check_filename_grammar()
     check_technique_and_levels()
@@ -613,6 +691,7 @@ def main() -> None:
     test_baseline_event_denominator_header_and_fallback()
     test_labeled_evtx_header_consistency()
     test_baseline_rule_titles_partial_files()
+    test_review_round5_fixes()
     print("OK: validation scoring tests passed")
 
 

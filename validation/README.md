@@ -41,19 +41,29 @@ Never copy raw `.evtx` files into this repo. Download each corpus into its own e
 - Archives (verify SHA-256 after download):  
   - `win10-client.tgz` → `d48f1b328d48db6c6dfaa9b6e232dbb454d93e833c6e1248efc0faf690b6808e`  
   - `win2022-evtx.tgz` → `29406757f9761b56372d40550c9bef4eb2bf82ec21ba15115910742b03c4aab2`  
-- Safe extraction (Python 3.11+):
+- Safe extraction (Python 3.11.4+ or 3.12+, for `filter="data"`). The hash is read in
+  blocks, and member count and total size are capped before anything is written:
 
 ```python
 import hashlib, tarfile
 from pathlib import Path
 
+MAX_MEMBERS = 5000
+MAX_TOTAL_BYTES = 8 * 1024**3
+
 def extract(archive: Path, dest: Path, expected_sha256: str) -> None:
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if digest != expected_sha256:
+    digest = hashlib.sha256()
+    with archive.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    if digest.hexdigest() != expected_sha256:
         raise SystemExit("sha256 mismatch")
     dest.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "r:gz") as tf:
-        tf.extractall(dest, filter="data")
+        members = tf.getmembers()
+        if len(members) > MAX_MEMBERS or sum(m.size for m in members) > MAX_TOTAL_BYTES:
+            raise SystemExit("archive exceeds member or size limits")
+        tf.extractall(dest, members=members, filter="data")
 ```
 
 Unpack both archives under one parent (for example `D:\dfir-datasets\evtx-baseline\extracted\`)
@@ -94,6 +104,25 @@ result carries an explicit `error` (for example
 (excluded from detection denominators and baseline totals). Labeled scoring does **not** credit
 detection from retained low-run rows when that error is set.
 
+A Hayabusa result with `status: DEGRADED` (non-zero exit code, JSONL rows that could not be
+parsed, or a source file that changed during the run) is also a tool error, never a clean run
+with zero detections. The runner stores Hayabusa `warnings` per file so the reason is visible.
+The runner skips symlinked `.evtx` files.
+
+### What the labeled metrics mean
+
+`detected_low`, `detected_medium` and `detected_high` are **file-level** rates: the file got at
+least one Hayabusa alert at that level or higher, anywhere in the file. They are not matched to
+the labeled technique, so they are not recall. `detected_on_expected_id_medium` is the
+event-matched metric: a medium-or-higher alert on an event ID from the filename label. Files
+whose retained Hayabusa rows were truncated without such a hit cannot be decided; they are left
+out of that metric's `n` and listed in `detected_on_expected_id_indeterminate_files`.
+`expected_ids_seen` leaves out files whose EvtxECmd output was truncated or hit the byte limit.
+A metric with `n == 0` has `rate` and `wilson95` set to `null`. Each labeled summary repeats
+these definitions under `metric_definitions` and lists answer-key mismatches under
+`key_coverage`. The scorer refuses to score the labeled set without a non-empty answer key
+(it defaults to `validation/answer_keys/evtx-to-mitre-attack.json`).
+
 ```bash
 python -B validation/run_tool_level.py \
   --dataset evtx-to-mitre-attack \
@@ -129,6 +158,13 @@ returned timeline rows (capped at `max_records`, default 1000), so baseline summ
 `rule_titles_partial_files` and `top_rule_titles_complete` when any analyzed file had partial
 Hayabusa rows. Re-scoring older `per_file.json` without `evtx_header` falls back to EvtxECmd
 counts (`event_denominator_source`: `evtx_ecmd_fallback`).
+
+The header count covers only the chunks the file header lists. Chunks past that count can hold
+stale records from before the log wrapped; Hayabusa still scans them, but they are left out of
+the denominator and reported as `records_beyond_header_excluded`, so the alert rate can be
+slightly high. A few large logs dominate the denominator, and many baseline files are empty, so
+the summary also reports `files_with_records`, a `per_source` breakdown, and the five
+`largest_files`.
 
 **Scoring exclusions (labeled set):** per-file records with `status: skipped` (oversized) or
 `status: error` (for example SHA-256 mismatch against the answer key) are omitted from every

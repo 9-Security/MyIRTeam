@@ -92,10 +92,7 @@ def parse_expected_event_ids_from_stem(stem: str) -> tuple[list[str], str, Label
         if not part:
             continue
         if ID_TOKEN_RE.fullmatch(part):
-            normalized = part.lower()
-            if normalized.endswith("X"):
-                normalized = normalized[:-1] + "x"
-            ids.append(normalized)
+            ids.append(part.lower())
             consumed += 1
         else:
             break

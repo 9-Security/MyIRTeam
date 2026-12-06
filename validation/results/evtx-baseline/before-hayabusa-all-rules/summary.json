@@ -23,12 +23,55 @@
     "files_analyzed": 682,
     "files_skipped": {},
     "files_tool_error": [],
+    "files_with_records": 191,
     "hayabusa_alert_counts_by_level": {
       "critical": 0,
       "high": 50,
       "low": 49973,
       "medium": 5237
     },
+    "largest_files": [
+      {
+        "alerts_medium_plus": 4856,
+        "event_records": 732200,
+        "relpath": "win10-client/Logs_Client/Microsoft-Windows-Sysmon%4Operational.evtx"
+      },
+      {
+        "alerts_medium_plus": 156,
+        "event_records": 158770,
+        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-Sysmon%4Operational.evtx"
+      },
+      {
+        "alerts_medium_plus": 0,
+        "event_records": 30878,
+        "relpath": "win2022-evtx/win2022-evtx/Microsoft-Windows-SystemDataArchiver%4Diagnostic.evtx"
+      },
+      {
+        "alerts_medium_plus": 79,
+        "event_records": 22085,
+        "relpath": "win2022-evtx/win2022-evtx/Security.evtx"
+      },
+      {
+        "alerts_medium_plus": 0,
+        "event_records": 11233,
+        "relpath": "win10-client/Logs_Client/Microsoft-Windows-Store%4Operational.evtx"
+      }
+    ],
+    "per_source": {
+      "win10-client": {
+        "alerts_high_plus": 43,
+        "alerts_medium_plus": 5016,
+        "event_records": 766623,
+        "files": 352
+      },
+      "win2022-evtx": {
+        "alerts_high_plus": 7,
+        "alerts_medium_plus": 271,
+        "event_records": 224815,
+        "files": 330
+      }
+    },
+    "records_beyond_header_excluded": 34851,
     "rule_titles_partial_files": [
       {
         "alert_counts_by_level": {

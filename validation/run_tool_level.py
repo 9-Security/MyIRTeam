@@ -107,7 +107,9 @@ def dataset_meta(dataset_id: str) -> dict[str, Any]:
 
 
 def list_evtx_files(dataset_dir: Path, limit: int | None) -> list[Path]:
-    files = sorted(dataset_dir.rglob("*.evtx"))
+    # Symlinks are skipped so a planted link cannot make the harness hash or read a file
+    # outside the dataset before the server's evidence-root check runs.
+    files = sorted(p for p in dataset_dir.rglob("*.evtx") if not p.is_symlink() and p.is_file())
     if limit is not None:
         return files[:limit]
     return files
@@ -151,6 +153,7 @@ def hayabusa_metrics_from_result(result: dict[str, Any]) -> dict[str, Any]:
     return {
         "status": "error" if result.get("error") else result.get("status", "SUCCESS"),
         "error": result.get("error"),
+        "warnings": result.get("warnings") or [],
         "minimum_rule_level": result.get("minimum_rule_level"),
         "record_count": result.get("record_count"),
         "returned_record_count": result.get("returned_record_count"),
@@ -202,12 +205,15 @@ def run_hayabusa_with_exact_counts(module: Any, cfg: Any, path: Path, max_record
         rerun = module.analyze_evtx_with_hayabusa_impl(cfg, str(path), level, max_records)
         supplemental[level] = rerun
         normalized = normalize_alert_level(level) or level
-        if rerun.get("error"):
+        rerun_failure = rerun.get("error") or (
+            "; ".join(str(w) for w in rerun.get("warnings") or []) or "DEGRADED"
+            if str(rerun.get("status") or "").upper() == "DEGRADED"
+            else None
+        )
+        if rerun_failure:
             reruns_ok = False
             if supplemental_error is None:
-                supplemental_error = (
-                    f"supplemental Hayabusa run failed at {normalized}: {rerun.get('error')}"
-                )
+                supplemental_error = f"supplemental Hayabusa run failed at {normalized}: {rerun_failure}"
             continue
         record_counts[normalized] = _record_count_at_floor(rerun)
 
@@ -231,7 +237,13 @@ def run_hayabusa_with_exact_counts(module: Any, cfg: Any, path: Path, max_record
             combined["error"] = supplemental_error
 
     combined["supplemental_runs"] = {
-        k: {"truncated": v.get("truncated"), "record_count": v.get("record_count"), "error": v.get("error")}
+        k: {
+            "status": v.get("status"),
+            "truncated": v.get("truncated"),
+            "record_count": v.get("record_count"),
+            "error": v.get("error"),
+            "warnings": v.get("warnings") or [],
+        }
         for k, v in supplemental.items()
     }
     return combined
