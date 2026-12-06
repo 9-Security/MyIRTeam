@@ -12,7 +12,8 @@
     "Facts are restated in our own words from the publisher's answers page.",
     "Only facts recoverable from the two disk images are scored. Memory, PCAP, pagefile, Autoruns output and threat-intelligence questions are out of scope.",
     "Times are the publisher's real UTC on 2020-09-19. The guest clocks used a wrong UTC offset (-7 instead of -6), so timestamps stored on the disks read one hour later (for example 03:21 for the 02:21 logon). A report that quotes the stored values is not wrong; times are not part of match_all.",
-    "match_any lists alternative tokens; an item passes when every group in match_all has at least one token present (case-insensitive) in the report and a reviewer confirms the fact is asserted, not only mentioned."
+    "Each match_all entry is a group of alternative tokens; an item is a candidate when every group has at least one token in the report (case-insensitive). A reviewer then confirms the report states the fact as CONFIRMED or LIKELY; mentions alone do not count.",
+    "The publisher's answers use both coreupdate.exe (the file in System32) and coreupdater (the process; the download saved as coreupdater.exe), so both spellings count."
   ],
   "hosts": {
     "dc": {
@@ -71,7 +72,8 @@
       "fact": "Initial access was an RDP logon to the DC from the external address 194.61.24.102, starting about 02:21.",
       "match_all": [
         [
-          "194.61.24.102"
+          "194.61.24.102",
+          "194.61.24[.]102"
         ],
         [
           "rdp",
@@ -117,7 +119,7 @@
     {
       "id": "malware-file",
       "host": "dc",
-      "fact": "The malware is coreupdate.exe, ending up at C:\\Windows\\System32\\coreupdate.exe.",
+      "fact": "The malware ends up at C:\\Windows\\System32\\coreupdate.exe (downloaded as coreupdater.exe).",
       "match_all": [
         [
           "coreupdate"
@@ -131,14 +133,14 @@
     {
       "id": "malware-family",
       "host": "dc",
-      "fact": "coreupdate.exe is a Metasploit Meterpreter payload.",
+      "fact": "The payload is Metasploit Meterpreter. On disk this shows as getsystem named-pipe services (System 7045, cmd.exe /c echo ... > \\\\.\\pipe\\...); a report counts only if it names Meterpreter, not an either-or with another framework.",
       "match_all": [
         [
           "meterpreter",
           "metasploit"
         ]
       ],
-      "disk_source": "file analysis of the recovered binary (capa/YARA)"
+      "disk_source": "System 7045 getsystem named-pipe services (the binary itself is not in a triage package)"
     },
     {
       "id": "malware-delivery",
@@ -146,7 +148,8 @@
       "fact": "The payload was downloaded with Internet Explorer over HTTP from 194.61.24.102 at about 02:24 while the attacker was on RDP.",
       "match_all": [
         [
-          "194.61.24.102"
+          "194.61.24.102",
+          "194.61.24[.]102"
         ],
         [
           "internet explorer",
@@ -156,7 +159,7 @@
           "zone.identifier"
         ]
       ],
-      "disk_source": "IE WebCache, Zone.Identifier, $MFT"
+      "disk_source": "IE WebCache, NTUSER TypedURLs and OpenSavePidlMRU, $MFT"
     },
     {
       "id": "malware-moved",
@@ -210,7 +213,8 @@
       "fact": "The attacker moved laterally from the DC (10.42.85.10) to DESKTOP-SDN1RPT over RDP at 02:35:54, reusing the Administrator credentials.",
       "match_all": [
         [
-          "10.42.85.10"
+          "10.42.85.10",
+          "10.42.85[.]10"
         ],
         [
           "rdp",
@@ -224,7 +228,7 @@
     {
       "id": "exfil-dc-secret-zip",
       "host": "dc",
-      "fact": "On the DC, files from the share were zipped into secret.zip (about 02:30) and the archive was removed after exfiltration.",
+      "fact": "On the DC, files from the share were zipped into secret.zip (about 02:30) and the archive was deleted soon after. That it left the network is PCAP evidence and is not scored.",
       "match_all": [
         [
           "secret.zip"
@@ -246,10 +250,11 @@
     {
       "id": "beth-secret-swap",
       "host": "dc",
-      "fact": "Secret_Beth.txt was deleted and Beth_Secret.txt with different content was created on the DC share at about 02:34.",
+      "fact": "Secret_Beth.txt was deleted and a new Beth_Secret.txt was created on the DC share at about 02:34 (file names and times from $MFT/$UsnJrnl; the contents are not scored).",
       "match_all": [
         [
-          "beth"
+          "secret_beth",
+          "beth_secret"
         ]
       ],
       "disk_source": "$MFT/$UsnJrnl"
@@ -275,7 +280,7 @@
     {
       "id": "exfil-desktop-loot-zip",
       "host": "desktop",
-      "fact": "On the desktop, loot.zip was created about 02:46 and deleted after exfiltration about 02:48.",
+      "fact": "On the desktop, loot.zip was created about 02:46 and deleted about 02:48. That it left the network is PCAP evidence and is not scored.",
       "match_all": [
         [
           "loot.zip"
@@ -297,7 +302,7 @@
     {
       "id": "users-desktop",
       "host": "desktop",
-      "fact": "Administrator and Rick Sanchez logged on to the desktop.",
+      "fact": "Administrator (over RDP) and Rick Sanchez logged on to the desktop; other accounts seen in the logs (for example mortysmith and the setup accounts) are not required.",
       "match_all": [
         [
           "administrator"

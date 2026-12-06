@@ -6,7 +6,7 @@
  "entry-bruteforce": false,
  "compromised-account": true,
  "malware-file": false,
- "malware-family": true,
+ "malware-family": false,
  "malware-delivery": true,
  "malware-moved": false,
  "persistence-dc": false,

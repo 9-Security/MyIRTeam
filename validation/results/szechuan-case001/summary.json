@@ -1,8 +1,8 @@
 {
   "best_confirmed": 9,
   "dataset_id": "szechuan-case001",
-  "mean_confirmed": 8.33,
-  "mean_rate": 0.417,
+  "mean_confirmed": 8,
+  "mean_rate": 0.4,
   "n_items": 20,
   "per_item_runs_confirmed": {
     "beth-secret-swap": 0,
@@ -14,7 +14,7 @@
     "exfil-desktop-loot-zip": 0,
     "lateral-rdp": 3,
     "malware-delivery": 1,
-    "malware-family": 3,
+    "malware-family": 2,
     "malware-file": 0,
     "malware-moved": 0,
     "os-dc": 1,
@@ -28,7 +28,7 @@
   },
   "runs": [
     {
-      "candidate_hits": 12,
+      "candidate_hits": 11,
       "confirmed_hits": 9,
       "cost_usd": 2.99,
       "duration_s": 371,
@@ -38,8 +38,8 @@
       "run": 1
     },
     {
-      "candidate_hits": 15,
-      "confirmed_hits": 9,
+      "candidate_hits": 14,
+      "confirmed_hits": 8,
       "cost_usd": 2.63,
       "duration_s": 364,
       "n": 20,
@@ -48,7 +48,7 @@
       "run": 2
     },
     {
-      "candidate_hits": 9,
+      "candidate_hits": 8,
       "confirmed_hits": 7,
       "cost_usd": 1.92,
       "duration_s": 277,
@@ -58,7 +58,7 @@
       "run": 3
     }
   ],
-  "scoring": "An item counts only when the report asserts the fact as CONFIRMED or LIKELY; UNCONFIRMED, NOT_OBSERVED or NOT_AVAILABLE count as misses. Reviewed by Claude (orchestrating session) against the key; review-N.json holds each decision.",
+  "scoring": "An item counts only when the report states the fact as CONFIRMED or LIKELY, or as a plain observation with cited evidence. UNCONFIRMED, NOT_OBSERVED, NOT_AVAILABLE, or a hedge between alternatives (for example 'Meterpreter or Cobalt Strike') counts as a miss. Decisions were made by the orchestrating Claude session, not a human, and checked by a second model (AGY gemini-4-neon-xhigh); review-N.json holds each one.",
   "token_screen": {
     "missed_confirmed_items": 0,
     "note": "Every reviewer-confirmed item was also a token candidate; many candidates were not confirmed (token mentions without the asserted fact)."

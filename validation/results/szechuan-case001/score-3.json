@@ -1,5 +1,5 @@
 {
-  "candidate_hits": 9,
+  "candidate_hits": 8,
   "confirmed_hits": 7,
   "dataset_id": "szechuan-case001",
   "items": [
@@ -147,12 +147,12 @@
       ]
     },
     {
-      "candidate": true,
+      "candidate": false,
       "confirmed": false,
       "host": "dc",
       "id": "beth-secret-swap",
       "matched_tokens": [
-        "beth"
+        null
       ]
     },
     {

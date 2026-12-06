@@ -1,17 +1,27 @@
 """Extract a KapeTriage-like artifact set from an E01 into a ZIP with a C/... layout.
 
 Usage: python -I extract_triage.py <image.E01> <out.zip>
+
 Collects what KAPE's KapeTriage target would: event logs, registry hives and their
 transaction logs, user hives, Amcache, Prefetch, $MFT, $UsnJrnl:$J, $LogFile, LNK and
-Jump Lists, IE/Edge WebCache, SRUM and scheduled tasks. No executables are collected.
+Jump Lists, IE/Edge WebCache, SRUM and scheduled tasks. Executable files are skipped.
+
+The image is untrusted: symbolic links are skipped, each file and the whole package are
+size-capped, names are deduplicated case-insensitively (as artifact-forensic requires),
+and a file is written to the ZIP only after it was read completely. Requires
+dissect.target (Python 3.11-3.13). The output must not already exist.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import sys
+import tempfile
 import zipfile
+from pathlib import Path
+from typing import Any
 
 from dissect.target import Target
 
@@ -35,55 +45,97 @@ GLOBS = [
     "Users/*/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/*",
 ]
 NTFS = {"$MFT": "$MFT", "$LogFile": "$LogFile", "$Extend/$UsnJrnl:$J": "$Extend/$J"}
+EXECUTABLE_SUFFIXES = {".exe", ".dll", ".sys", ".scr", ".com", ".cpl", ".ocx", ".ps1", ".bat", ".cmd", ".vbs", ".js"}
+MAX_FILE_BYTES = 2 * 1024**3
+MAX_TOTAL_BYTES = 16 * 1024**3
+MAX_FILES = 20_000
 CHUNK = 1 << 20
 
 
-def copy(handle, archive: zipfile.ZipFile, name: str) -> tuple[int, str]:
+def read_to_temp(handle: Any, limit: int) -> tuple[Any, int, str]:
+    """Copy ``handle`` into a temporary file; raise if it exceeds ``limit`` bytes."""
+    spool = tempfile.TemporaryFile()
     digest = hashlib.sha256()
     size = 0
-    with archive.open(name, "w", force_zip64=True) as out:
-        while True:
-            block = handle.read(CHUNK)
-            if not block:
-                break
-            digest.update(block)
-            size += len(block)
-            out.write(block)
-    return size, digest.hexdigest()
+    while True:
+        block = handle.read(CHUNK)
+        if not block:
+            break
+        size += len(block)
+        if size > limit:
+            spool.close()
+            raise ValueError(f"larger than the {limit}-byte cap")
+        digest.update(block)
+        spool.write(block)
+    spool.seek(0)
+    return spool, size, digest.hexdigest()
+
+
+class Package:
+    def __init__(self, archive: zipfile.ZipFile) -> None:
+        self.archive = archive
+        self.seen: set[str] = set()
+        self.total = 0
+        self.files: list[dict[str, Any]] = []
+        self.errors: list[str] = []
+
+    def add(self, name: str, opener: Any) -> None:
+        key = name.casefold()
+        if key in self.seen:
+            return
+        if len(self.files) >= MAX_FILES:
+            raise RuntimeError(f"more than {MAX_FILES} files")
+        try:
+            with opener() as handle:
+                spool, size, sha = read_to_temp(handle, min(MAX_FILE_BYTES, MAX_TOTAL_BYTES - self.total))
+        except Exception as exc:  # noqa: BLE001 - record the file as a gap and continue
+            self.errors.append(f"{name}: {exc}")
+            return
+        with spool, self.archive.open(name, "w", force_zip64=True) as out:
+            shutil.copyfileobj(spool, out, CHUNK)
+        self.seen.add(key)
+        self.total += size
+        self.files.append({"path": name, "size": size, "sha256": sha})
+
+
+def collect(target: Any, package: Package) -> None:
+    root = target.fs.path("sysvol")
+    for pattern in GLOBS:
+        try:
+            paths = list(root.glob(pattern))
+        except Exception as exc:  # noqa: BLE001
+            package.errors.append(f"glob {pattern}: {exc}")
+            continue
+        for path in paths:
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+            except Exception as exc:  # noqa: BLE001
+                package.errors.append(f"{path}: {exc}")
+                continue
+            if path.suffix.casefold() in EXECUTABLE_SUFFIXES:
+                continue
+            rel = str(path.relative_to(root)).replace("\\", "/")
+            package.add("C/" + rel, path.open)
+    for source, dest in NTFS.items():
+        package.add("C/" + dest, root.joinpath(source).open)
 
 
 def main() -> None:
-    image, out_zip = sys.argv[1], sys.argv[2]
+    if len(sys.argv) != 3:
+        raise SystemExit(__doc__)
+    image, out_zip = Path(sys.argv[1]), Path(sys.argv[2])
+    manifest_path = out_zip.with_name(out_zip.name + ".manifest.json")
+    for path in (out_zip, manifest_path):
+        if path.exists():
+            raise SystemExit(f"refusing to overwrite {path}")
     target = Target.open(image)
-    root = target.fs.path("sysvol")
-    manifest: list[dict[str, object]] = []
-    errors: list[str] = []
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-        seen: set[str] = set()
-        for pattern in GLOBS:
-            for path in root.glob(pattern):
-                rel = str(path.relative_to(root)).replace("\\", "/")
-                if rel in seen:
-                    continue
-                try:
-                    if not path.is_file():
-                        continue
-                    seen.add(rel)
-                    with path.open() as handle:
-                        size, sha = copy(handle, archive, "C/" + rel)
-                    manifest.append({"path": "C/" + rel, "size": size, "sha256": sha})
-                except Exception as exc:  # noqa: BLE001 - record and continue
-                    errors.append(f"{rel}: {exc}")
-        for source, dest in NTFS.items():
-            try:
-                with root.joinpath(source).open() as handle:
-                    size, sha = copy(handle, archive, "C/" + dest)
-                manifest.append({"path": "C/" + dest, "size": size, "sha256": sha})
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"{source}: {exc}")
-    print(json.dumps({"files": len(manifest), "errors": errors}, indent=1))
-    with open(out_zip + ".manifest.json", "w", encoding="utf-8") as fh:
-        json.dump({"image": image, "files": manifest, "errors": errors}, fh, indent=1)
+    with zipfile.ZipFile(out_zip, "x", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+        package = Package(archive)
+        collect(target, package)
+    manifest = {"image": image.name, "files": package.files, "errors": package.errors}
+    manifest_path.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    print(json.dumps({"files": len(package.files), "bytes": package.total, "errors": package.errors}, indent=1))
 
 
 if __name__ == "__main__":

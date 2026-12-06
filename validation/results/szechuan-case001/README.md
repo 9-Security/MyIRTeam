@@ -14,15 +14,16 @@ in this repository; `run_manifest.json` pins their hashes.
 | Run | Facts confirmed (of 20) | Turns | Time | Cost (USD) |
 |---|---|---|---|---|
 | 1 | 9 | 39 | 6 min | 2.99 |
-| 2 | 9 | 38 | 6 min | 2.63 |
+| 2 | 8 | 38 | 6 min | 2.63 |
 | 3 | 7 | 31 | 5 min | 1.92 |
 
-Mean 8.3 of 20 (42%), worst 7 of 20 (35%). No report asserted a fact that the key
+Mean 8.0 of 20 (40%), worst 7 of 20 (35%). No report asserted a fact that the key
 contradicts; gaps were reported as `NOT_AVAILABLE` or `UNCONFIRMED` with the reason.
 
 Found in all three runs: the breach, RDP entry from 194.61.24.102, the Administrator
-account, a Meterpreter-style payload (from getsystem named-pipe services), RDP lateral
-movement from the DC to the desktop, and the users on both hosts. Every run also found
+account, RDP lateral movement from the DC to the desktop, and the users on both hosts.
+Runs 1 and 3 named the payload as Meterpreter from the getsystem named-pipe services; run 2
+left it as "Meterpreter or Cobalt Strike", which does not count. Every run also found
 Defender real-time protection being disabled on the desktop, and correctly dismissed the
 "DC Shadow" alerts as domain-controller promotion noise and the AccessData driver as
 evidence collection; the key does not score these.
@@ -35,30 +36,47 @@ same file saved on the desktop.
 
 ## Why facts were missed
 
-The reports name the causes, and they are product limits rather than missing evidence:
-every missed fact sits in an artifact the package contains.
+The reports name the causes. They are limits of the tool layer and of this setup rather
+than missing evidence: the missed facts are recorded in artifacts the package contains
+(`$MFT`, `$J`, the SOFTWARE, SYSTEM and NTUSER hives, the Security log), though only file
+names and times, not file contents or network transfer, are scored.
 
-1. Parsers return only the first records, with no filter or offset. RECmd on the SYSTEM
-   hive returns about 50 of 17,458 rows, so services and Run keys are never seen; MFTECmd
-   returns the first system metadata files of `$MFT`, so file names, moves, deletions and
-   `$SI`/`$FN` timestamps are out of reach.
+1. Parsers return only the first records, with no filter or offset. The server allows up
+   to 1,000 records, but a result that size exceeds the client's output limit, so the runs
+   asked for 40 to 60: of 17,458 SYSTEM rows and 1,320 SOFTWARE rows, services and Run keys
+   were never reached. MFTECmd output starts with the NTFS metadata files, so file names,
+   moves, deletions and `$SI`/`$FN` timestamps were out of reach.
 2. An MCP result above the client's size limit is written to a file under the client's
-   own folder, which the investigation guard does not let the session read.
-3. Hayabusa ran on Security at medium level, and the same archive member cannot be parsed
-   twice, so the low-level 4625 failures behind the brute force were not retrieved.
-4. `correlate_hosts` takes folders only, so cross-host correlation was done by hand.
-5. A dirty `Amcache.hve` cannot be parsed with its transaction logs (registry type only).
-6. The inventory of a ZIP member list cannot be paged, so the 197 Prefetch names on the
-   desktop were not listed.
+   own folder. The investigation guard blocks reads outside the project, and these runs
+   also disabled the Read tool, so the session could not open it either way.
+3. The 4625 failures behind the brute force are low-level Hayabusa alerts. Runs 1 and 2
+   analyzed Security at medium only (the workflow asks not to parse a member twice); run 3
+   re-ran it at low and got 145 alerts but could only read the first 22.
+4. A dirty `Amcache.hve` cannot be parsed with its transaction logs (the companion option
+   is for the registry type only).
+5. The ZIP member inventory cannot be paged, so the 197 Prefetch names on the desktop were
+   not listed.
+
+`correlate_hosts` accepts folders only and needs engine facts, so the runs correlated the
+two hosts by hand; that did not cost a scored fact (lateral movement was found every time).
 
 ## How to read this
 
 - One case, three runs: a smoke test of the end-to-end path, not an accuracy rate.
-- The prompt asks for the same topics as the case questions, without hints.
+- The case and its answers are public, with many write-ups, so the model may have seen
+  them. The runs cite only what the tools returned, and the facts that need the tools to
+  see further were all missed, but a non-public hold-out set is still needed for an
+  independent number.
+- The prompt ([`../../e2e/szechuan-prompt.txt`](../../e2e/szechuan-prompt.txt)) asks for the
+  same topics as the case questions, without hints.
 - The packages are KapeTriage-like extractions made with dissect.target, not an IR_Collect
-  package, so the IR_Collect engine contributes no facts; that is the supported route for
-  third-party collections.
+  package. The IR_Collect engine classified both as `unrecognized`: no facts for the DC,
+  983 raw facts for the desktop without count maps or Guided Hunt leads. The reports rely
+  on artifact-forensic, the supported route for third-party collections.
 - Times in the reports are one hour later than the publisher's because the guest clocks
   were misconfigured; the key does not score times.
-- Review: an item counts only when the report states it as `CONFIRMED` or `LIKELY`.
+- Review: an item counts when the report states the fact as `CONFIRMED` or `LIKELY`, or
+  as a plain observation with cited evidence; `UNCONFIRMED`, `NOT_AVAILABLE` or a hedge
+  between alternatives is a miss. The orchestrating Claude session made the decisions and a
+  second model (AGY `gemini-4-neon-xhigh`) checked them against the reports.
   `review-N.json` holds each decision; `score-N.json` keeps the token screen next to it.

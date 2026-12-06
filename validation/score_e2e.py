@@ -25,6 +25,9 @@ def item_candidate(report: str, item: dict[str, Any]) -> dict[str, Any]:
     groups = item.get("match_all") or []
     if not groups:
         raise ValueError(f"key item {item.get('id')!r} has no match_all groups")
+    for group in groups:
+        if not group or any(not str(token).strip() for token in group):
+            raise ValueError(f"key item {item.get('id')!r} has an empty group or blank token")
     matched: list[str | None] = []
     for group in groups:
         hit = next((token for token in group if str(token).casefold() in text), None)
@@ -39,7 +42,11 @@ def item_candidate(report: str, item: dict[str, Any]) -> dict[str, Any]:
 
 
 def score_report(report: str, key: dict[str, Any]) -> dict[str, Any]:
-    items = [item_candidate(report, item) for item in key.get("items", [])]
+    key_items = key.get("items", [])
+    ids = [str(item.get("id")) for item in key_items]
+    if len(ids) != len(set(ids)):
+        raise ValueError("answer key has duplicate item ids")
+    items = [item_candidate(report, item) for item in key_items]
     if not items:
         raise ValueError("answer key has no items")
     candidates = sum(1 for item in items if item["candidate"])
@@ -57,9 +64,12 @@ def apply_review(scored: dict[str, Any], review: dict[str, bool]) -> dict[str, A
     unknown = sorted(set(review) - known)
     if unknown:
         raise ValueError(f"review names unknown items: {unknown}")
+    not_bool = sorted(item_id for item_id, value in review.items() if not isinstance(value, bool))
+    if not_bool:
+        raise ValueError(f"review values must be true or false: {not_bool}")
     for item in scored["items"]:
         if item["id"] in review:
-            item["confirmed"] = bool(review[item["id"]])
+            item["confirmed"] = review[item["id"]]
     decided = [item for item in scored["items"] if item["confirmed"] is not None]
     scored["confirmed_hits"] = sum(1 for item in decided if item["confirmed"])
     scored["reviewed"] = len(decided)

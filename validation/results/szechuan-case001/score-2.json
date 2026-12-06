@@ -1,6 +1,6 @@
 {
-  "candidate_hits": 15,
-  "confirmed_hits": 9,
+  "candidate_hits": 14,
+  "confirmed_hits": 8,
   "dataset_id": "szechuan-case001",
   "items": [
     {
@@ -71,7 +71,7 @@
     },
     {
       "candidate": true,
-      "confirmed": true,
+      "confirmed": false,
       "host": "dc",
       "id": "malware-family",
       "matched_tokens": [
@@ -147,12 +147,12 @@
       ]
     },
     {
-      "candidate": true,
+      "candidate": false,
       "confirmed": false,
       "host": "dc",
       "id": "beth-secret-swap",
       "matched_tokens": [
-        "beth"
+        null
       ]
     },
     {
