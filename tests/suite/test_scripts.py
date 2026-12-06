@@ -55,6 +55,7 @@ SOURCE_SCRIPTS = (
     "tests/test_workflow_gates.py",
     "tests/test_claude_guard.py",
     "tests/test_autoruns_summary.py",
+    "tests/test_validation_scoring.py",
 )
 SDK_SCRIPTS = (
     "ir-collect-mcp/tests/test_elicitation_sdk.py",
