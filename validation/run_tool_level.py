@@ -14,7 +14,7 @@ import subprocess
 import sys
 from collections import Counter
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -128,14 +128,28 @@ def load_key(path: Path | None) -> dict[str, dict[str, Any]]:
     return {str(e["relpath"]): e for e in data.get("entries", [])}
 
 
-def _root_pattern(root: Path) -> re.Pattern[str] | None:
+def _root_pattern(root: PurePath) -> re.Pattern[str] | None:
     r"""Match ``root`` with ``/``, ``\`` or a doubled ``\\`` (the repr of an OSError path)
     between components, case-insensitively, ending at a path boundary."""
-    parts = [part for part in re.split(r"[\\/]+", str(root)) if part]
+    text = str(root)
+    parts = [part for part in re.split(r"[\\/]+", text) if part]
     if not parts:
         return None
+    leading = len(text) - len(text.lstrip("\\/"))
+    if leading >= 2:
+        prefix = r"[\\/]{2,4}"  # UNC \\server\share, also doubled in a repr
+    elif leading == 1:
+        prefix = r"[\\/]{1,2}"  # POSIX absolute path
+    else:
+        prefix = ""
     body = r"[\\/]{1,2}".join(re.escape(part) for part in parts)
-    return re.compile(body + r"(?=$|[\\/\s:'\"),;])", re.IGNORECASE)
+    if len(parts) == 1 and parts[0].endswith(":"):
+        # A bare drive root such as D:\ only counts when a separator follows it.
+        end = r"(?=[\\/])"
+    else:
+        end = r"(?=$|[\\/\s:'\"),;\]}>]|\.(?:$|[\s'\"),;\]}>]))"
+    # Never start inside a word or a longer path.
+    return re.compile(r"(?<![\w\\/.-])" + prefix + body + end, re.IGNORECASE)
 
 
 def redact_local_paths(text: str, roots: dict[str, Path]) -> str:

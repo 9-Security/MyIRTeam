@@ -419,6 +419,7 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
     undetected_medium: list[dict[str, Any]] = []
     truncated_expected: list[str] = []
     indeterminate_expected: list[str] = []
+    indeterminate_attack_n = 0
     hayabusa_tool_errors: list[dict[str, str]] = []
     evtxecmd_tool_errors: list[dict[str, str]] = []
     excluded_files: list[dict[str, str]] = []
@@ -434,10 +435,10 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
         scores = score_labeled_file(item, key_entry)
         if scores.get("expected_ids_truncated"):
             truncated_expected.append(rel)
-        if scores.get("detected_on_expected_id_indeterminate") and (
-            str(key_entry.get("category") or "tactic") in ATTACK_CATEGORIES
-        ):
+        if scores.get("detected_on_expected_id_indeterminate"):
             indeterminate_expected.append(rel)
+            if str(key_entry.get("category") or "tactic") in ATTACK_CATEGORIES:
+                indeterminate_attack_n += 1
         if scores.get("hayabusa_tool_error"):
             hayabusa = item.get("hayabusa") or {}
             hayabusa_tool_errors.append({"relpath": rel, "error": hayabusa_failure_text(hayabusa)})
@@ -497,7 +498,7 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
             )
 
     expected_medium = overall["detected_on_expected_id_medium"]
-    indeterminate_n = len(indeterminate_expected)
+    indeterminate_n = indeterminate_attack_n
     hit_n = int(expected_medium.get("hits") or 0)
     scored_n = int(expected_medium.get("n") or 0)
     lower_denom = scored_n + indeterminate_n

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import struct
 import sys
 import tempfile
@@ -30,6 +30,7 @@ from validation.repo_paths import is_path_inside_repo, resolve_work_dir  # noqa:
 from validation.dataset_files import iter_dataset_evtx  # noqa: E402
 from validation.run_tool_level import (  # noqa: E402
     _derive_level_counts_from_record_counts,
+    _root_pattern,
     hayabusa_metrics_from_result,
     redact_local_paths,
     run_hayabusa_with_exact_counts,
@@ -980,6 +981,62 @@ def test_review_round6_fixes() -> None:
     assert not expected_id_matches_event("4708", "x")
 
 
+def test_review_round7_fixes() -> None:
+    # A bare drive root only matches before a separator, never inside "failed:".
+    msg = "EvtxECmd execution failed: Permission denied: 'D:\\a.evtx'"
+    assert redact_local_paths(msg, {"dataset": Path("D:/")}) == (
+        "EvtxECmd execution failed: Permission denied: '<dataset>\\a.evtx'"
+    )
+    # Rooted single-component paths keep their leading separator in the match.
+    posix = _root_pattern(PurePosixPath("/work"))
+    assert posix is not None
+    assert posix.sub("<work>", "Network error at /work/a.evtx") == "Network error at <work>/a.evtx"
+    out = _root_pattern(PurePosixPath("/out"))
+    assert out is not None
+    timeout = "Analysis exceeded the 180-second timeout."
+    assert out.sub("<work>", timeout) == timeout
+    nested = _root_pattern(PurePosixPath("/home/a/ds"))
+    assert nested is not None
+    assert nested.sub("<dataset>", "/home/a/ds/a.evtx and /other/home/a/ds/b.evtx") == (
+        "<dataset>/a.evtx and /other/home/a/ds/b.evtx"
+    )
+    unc = _root_pattern(PureWindowsPath(r"\server\share\data"))
+    assert unc is not None
+    assert unc.sub("<dataset>", r"denied: '\\server\share\data\a.evtx'") == r"denied: '<dataset>\a.evtx'"
+    # Paths followed by a sentence end or a closing bracket are redacted; siblings are not.
+    roots = {"dataset": Path("D:/data/set")}
+    assert redact_local_paths(r"Missing directory D:\data\set.", roots) == "Missing directory <dataset>."
+    assert redact_local_paths(r"Unreadable root [D:\data\set]", roots) == "Unreadable root [<dataset>]"
+    assert redact_local_paths(r"x D:\data\set.bak", roots) == r"x D:\data\set.bak"
+
+    # EVTX header: no contiguity after an invalid listed chunk.
+    with tempfile.TemporaryDirectory() as tmp:
+        bad_listed = Path(tmp) / "bad_listed.evtx"
+        bad_listed.write_bytes(build_synthetic_evtx([(0, 0, b"BadChnk\x00"), (1, 10, CHUNK_MAGIC)], header_chunk_count=1))
+        stats = read_evtx_header(bad_listed)
+        assert stats["record_count"] == 0 and stats["chunks_contiguous_beyond_header"] == 0
+        assert stats["error"] == "no valid chunk headers"
+        gap_over_bad = Path(tmp) / "gap_over_bad.evtx"
+        gap_over_bad.write_bytes(
+            build_synthetic_evtx(
+                [(1, 10, CHUNK_MAGIC), (0, 0, b"BadChnk\x00"), (11, 20, CHUNK_MAGIC)], header_chunk_count=2
+            )
+        )
+        stats = read_evtx_header(gap_over_bad)
+        assert stats["record_count"] == 10 and stats["chunks_contiguous_beyond_header"] == 0
+
+    # Indeterminate non-attack files are listed, but only attack files widen the lower bound.
+    key_av = {"expected_event_ids": ["1151"], "category": "antivirus"}
+    av_miss = {
+        "relpath": "av.evtx",
+        "evtx_ecmd": {"record_count": 1, "event_ids": ["1151"], "truncated": False},
+        "hayabusa": {"truncated": True, "medium_truncated": True, "alert_counts_by_level": {"medium": 1}, "alert_events": [], "medium_alert_events": []},
+    }
+    labeled = accumulate_labeled([av_miss], {"av.evtx": key_av})
+    assert labeled["detected_on_expected_id_indeterminate_files"] == ["av.evtx"]
+    assert labeled["overall"]["detected_on_expected_id_medium_lower_bound"]["n"] == 0
+
+
 def main() -> None:
     check_filename_grammar()
     check_technique_and_levels()
@@ -1002,6 +1059,7 @@ def main() -> None:
     test_baseline_rule_titles_partial_files()
     test_review_round5_fixes()
     test_review_round6_fixes()
+    test_review_round7_fixes()
     test_dataset_file_listing_guards()
     test_redact_local_paths_substitutes_roots()
     test_evtx_ecmd_failed_hard_warnings()

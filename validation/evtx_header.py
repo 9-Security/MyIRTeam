@@ -123,7 +123,11 @@ def read_evtx_header(path: Path) -> EvtxHeaderStats:
             index = header_chunk_count
             beyond_scanned = 0
             # Contiguity ends at the first beyond-header chunk that does not continue the log.
-            contiguous_open = True
+            # It never starts after an invalid listed chunk, or when the header lists chunks
+            # but none of them holds a record number to continue from.
+            contiguous_open = stats["chunks_invalid"] == 0 and (
+                header_chunk_count == 0 or highest_last_in_log is not None
+            )
             while index < data_chunks and index < chunk_cap and beyond_scanned < MAX_BEYOND_HEADER_CHUNKS:
                 offset = FILE_HEADER_BLOCK_SIZE + index * CHUNK_SIZE
                 if offset + CHUNK_SIZE > size:
