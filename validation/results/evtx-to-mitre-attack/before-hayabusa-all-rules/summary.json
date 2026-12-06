@@ -1,0 +1,1667 @@
+{
+  "dataset_id": "evtx-to-mitre-attack",
+  "labeled": {
+    "detected_on_expected_id_indeterminate_files": [],
+    "evtx_ecmd_header_record_count_consistency": {
+      "hits": 293,
+      "n": 293,
+      "rate": 1.0,
+      "wilson95": [
+        0.9870588871380848,
+        0.9999999999999998
+      ]
+    },
+    "evtx_ecmd_header_record_count_mismatches": [],
+    "evtxecmd_tool_errors": [],
+    "excluded_files": [],
+    "expected_ids_truncated_files": [
+      "TA0002-Execution/T1047-Windows Management Instrumentation/ID4688-5145-WMIexec execution via SMB.evtx"
+    ],
+    "hayabusa_tool_errors": [],
+    "key_coverage": {
+      "key_missing_from_per_file": [],
+      "per_file_missing_from_key": []
+    },
+    "metric_definitions": {
+      "detected_high": "As detected_low, at high or higher.",
+      "detected_low": "File-level: Hayabusa raised at least one alert of this level or higher anywhere in the file. Not matched to the labeled technique, so it is not recall.",
+      "detected_medium": "As detected_low, at medium or higher.",
+      "detected_on_expected_id_medium": "Event-matched: at least one medium-or-higher Hayabusa alert on an event ID from the filename label. Files whose retained alerts were truncated without such a hit are indeterminate, left out of n, and listed in detected_on_expected_id_indeterminate_files.",
+      "detected_on_expected_id_medium_lower_bound": "detected_on_expected_id_medium with the indeterminate attack files counted as misses (hits / (n + indeterminate)).",
+      "expected_ids_seen": "Every event ID in the filename label appears in the EvtxECmd output. Files whose EvtxECmd output was truncated or byte-limited are left out of n.",
+      "n_zero": "A metric with n == 0 has rate and wilson95 null.",
+      "parsed": "EvtxECmd returned at least one record for the file."
+    },
+    "overall": {
+      "detected_high": {
+        "hits": 104,
+        "n": 291,
+        "rate": 0.35738831615120276,
+        "wilson95": [
+          0.30451345891991316,
+          0.4139793190904008
+        ]
+      },
+      "detected_low": {
+        "hits": 175,
+        "n": 291,
+        "rate": 0.6013745704467354,
+        "wilson95": [
+          0.5441514175142157,
+          0.6559561258278502
+        ]
+      },
+      "detected_medium": {
+        "hits": 147,
+        "n": 291,
+        "rate": 0.5051546391752577,
+        "wilson95": [
+          0.44801837769705627,
+          0.5621565821338962
+        ]
+      },
+      "detected_on_expected_id_medium": {
+        "hits": 134,
+        "n": 290,
+        "rate": 0.46206896551724136,
+        "wilson95": [
+          0.40555830625706624,
+          0.5195713875298656
+        ]
+      },
+      "detected_on_expected_id_medium_lower_bound": {
+        "hits": 134,
+        "n": 290,
+        "rate": 0.46206896551724136,
+        "wilson95": [
+          0.40555830625706624,
+          0.5195713875298656
+        ]
+      },
+      "expected_ids_seen": {
+        "hits": 282,
+        "n": 289,
+        "rate": 0.9757785467128027,
+        "wilson95": [
+          0.9508560470127583,
+          0.9882186356071695
+        ]
+      },
+      "parsed": {
+        "hits": 291,
+        "n": 291,
+        "rate": 1.0,
+        "wilson95": [
+          0.9869711036023928,
+          0.9999999999999998
+        ]
+      }
+    },
+    "per_category": {
+      "antivirus": {
+        "detected_high": {
+          "hits": 1,
+          "n": 2,
+          "rate": 0.5,
+          "wilson95": [
+            0.09453120573423071,
+            0.9054687942657693
+          ]
+        },
+        "detected_low": {
+          "hits": 1,
+          "n": 2,
+          "rate": 0.5,
+          "wilson95": [
+            0.09453120573423071,
+            0.9054687942657693
+          ]
+        },
+        "detected_medium": {
+          "hits": 1,
+          "n": 2,
+          "rate": 0.5,
+          "wilson95": [
+            0.09453120573423071,
+            0.9054687942657693
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 1,
+          "n": 2,
+          "rate": 0.5,
+          "wilson95": [
+            0.09453120573423071,
+            0.9054687942657693
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 2,
+          "n": 2,
+          "rate": 1.0,
+          "wilson95": [
+            0.3423802275066531,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 2,
+          "n": 2,
+          "rate": 1.0,
+          "wilson95": [
+            0.3423802275066531,
+            1.0
+          ]
+        }
+      },
+      "apt_multi_step": {
+        "detected_high": {
+          "hits": 7,
+          "n": 11,
+          "rate": 0.6363636363636364,
+          "wilson95": [
+            0.35380117450784887,
+            0.8483352890463243
+          ]
+        },
+        "detected_low": {
+          "hits": 10,
+          "n": 11,
+          "rate": 0.9090909090909091,
+          "wilson95": [
+            0.6226415635484044,
+            0.9837678271141151
+          ]
+        },
+        "detected_medium": {
+          "hits": 8,
+          "n": 11,
+          "rate": 0.7272727272727273,
+          "wilson95": [
+            0.43435469882387095,
+            0.9025394070997511
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 8,
+          "n": 11,
+          "rate": 0.7272727272727273,
+          "wilson95": [
+            0.43435469882387095,
+            0.9025394070997511
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 9,
+          "n": 11,
+          "rate": 0.8181818181818182,
+          "wilson95": [
+            0.5230194380391558,
+            0.948632310253915
+          ]
+        },
+        "parsed": {
+          "hits": 11,
+          "n": 11,
+          "rate": 1.0,
+          "wilson95": [
+            0.7411670330319683,
+            1.0
+          ]
+        }
+      },
+      "tactic": {
+        "detected_high": {
+          "hits": 97,
+          "n": 280,
+          "rate": 0.3464285714285714,
+          "wilson95": [
+            0.29311212058958636,
+            0.4039018379867499
+          ]
+        },
+        "detected_low": {
+          "hits": 165,
+          "n": 280,
+          "rate": 0.5892857142857143,
+          "wilson95": [
+            0.5308320403851016,
+            0.6453226348612147
+          ]
+        },
+        "detected_medium": {
+          "hits": 139,
+          "n": 280,
+          "rate": 0.49642857142857144,
+          "wilson95": [
+            0.4383108995305373,
+            0.5546429134596101
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 126,
+          "n": 279,
+          "rate": 0.45161290322580644,
+          "wilson95": [
+            0.3942696496964543,
+            0.5102705117332867
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 273,
+          "n": 278,
+          "rate": 0.9820143884892086,
+          "wilson95": [
+            0.9585954349736423,
+            0.9922937674928407
+          ]
+        },
+        "parsed": {
+          "hits": 280,
+          "n": 280,
+          "rate": 1.0,
+          "wilson95": [
+            0.9864661813793707,
+            1.0
+          ]
+        }
+      }
+    },
+    "per_tactic": {
+      "TA0001": {
+        "detected_high": {
+          "hits": 0,
+          "n": 3,
+          "rate": 0.0,
+          "wilson95": [
+            4.8683609171202235e-17,
+            0.5614970317550455
+          ]
+        },
+        "detected_low": {
+          "hits": 1,
+          "n": 3,
+          "rate": 0.3333333333333333,
+          "wilson95": [
+            0.061491944720396215,
+            0.7923403991979523
+          ]
+        },
+        "detected_medium": {
+          "hits": 0,
+          "n": 3,
+          "rate": 0.0,
+          "wilson95": [
+            4.8683609171202235e-17,
+            0.5614970317550455
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 0,
+          "n": 3,
+          "rate": 0.0,
+          "wilson95": [
+            4.8683609171202235e-17,
+            0.5614970317550455
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 3,
+          "n": 3,
+          "rate": 1.0,
+          "wilson95": [
+            0.4385029682449545,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 3,
+          "n": 3,
+          "rate": 1.0,
+          "wilson95": [
+            0.4385029682449545,
+            1.0
+          ]
+        }
+      },
+      "TA0002": {
+        "detected_high": {
+          "hits": 10,
+          "n": 19,
+          "rate": 0.5263157894736842,
+          "wilson95": [
+            0.31707809245113167,
+            0.7267019483882043
+          ]
+        },
+        "detected_low": {
+          "hits": 14,
+          "n": 19,
+          "rate": 0.7368421052631579,
+          "wilson95": [
+            0.5120844910218489,
+            0.8819358765321749
+          ]
+        },
+        "detected_medium": {
+          "hits": 11,
+          "n": 19,
+          "rate": 0.5789473684210527,
+          "wilson95": [
+            0.3627590353425504,
+            0.7685810871754576
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 11,
+          "n": 19,
+          "rate": 0.5789473684210527,
+          "wilson95": [
+            0.3627590353425504,
+            0.7685810871754576
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 18,
+          "n": 18,
+          "rate": 1.0,
+          "wilson95": [
+            0.8241207763533424,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 19,
+          "n": 19,
+          "rate": 1.0,
+          "wilson95": [
+            0.8318207759473837,
+            1.0
+          ]
+        }
+      },
+      "TA0003": {
+        "detected_high": {
+          "hits": 29,
+          "n": 82,
+          "rate": 0.35365853658536583,
+          "wilson95": [
+            0.2588556833134762,
+            0.4615591333763093
+          ]
+        },
+        "detected_low": {
+          "hits": 51,
+          "n": 82,
+          "rate": 0.6219512195121951,
+          "wilson95": [
+            0.5137713686866311,
+            0.7192162840718811
+          ]
+        },
+        "detected_medium": {
+          "hits": 40,
+          "n": 82,
+          "rate": 0.4878048780487805,
+          "wilson95": [
+            0.38260895860619915,
+            0.5940922761179496
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 38,
+          "n": 82,
+          "rate": 0.4634146341463415,
+          "wilson95": [
+            0.3595509602047088,
+            0.5705527439677377
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 79,
+          "n": 82,
+          "rate": 0.9634146341463414,
+          "wilson95": [
+            0.8978726535639152,
+            0.9874804269184307
+          ]
+        },
+        "parsed": {
+          "hits": 82,
+          "n": 82,
+          "rate": 1.0,
+          "wilson95": [
+            0.9552493763098997,
+            1.0
+          ]
+        }
+      },
+      "TA0004": {
+        "detected_high": {
+          "hits": 10,
+          "n": 19,
+          "rate": 0.5263157894736842,
+          "wilson95": [
+            0.31707809245113167,
+            0.7267019483882043
+          ]
+        },
+        "detected_low": {
+          "hits": 13,
+          "n": 19,
+          "rate": 0.6842105263157895,
+          "wilson95": [
+            0.4601040767532747,
+            0.8463562091220771
+          ]
+        },
+        "detected_medium": {
+          "hits": 13,
+          "n": 19,
+          "rate": 0.6842105263157895,
+          "wilson95": [
+            0.4601040767532747,
+            0.8463562091220771
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 11,
+          "n": 19,
+          "rate": 0.5789473684210527,
+          "wilson95": [
+            0.3627590353425504,
+            0.7685810871754576
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 19,
+          "n": 19,
+          "rate": 1.0,
+          "wilson95": [
+            0.8318207759473837,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 19,
+          "n": 19,
+          "rate": 1.0,
+          "wilson95": [
+            0.8318207759473837,
+            1.0
+          ]
+        }
+      },
+      "TA0005": {
+        "detected_high": {
+          "hits": 17,
+          "n": 55,
+          "rate": 0.3090909090909091,
+          "wilson95": [
+            0.20282287885116462,
+            0.4402859015753592
+          ]
+        },
+        "detected_low": {
+          "hits": 28,
+          "n": 55,
+          "rate": 0.509090909090909,
+          "wilson95": [
+            0.380762598469722,
+            0.6362322215099673
+          ]
+        },
+        "detected_medium": {
+          "hits": 22,
+          "n": 55,
+          "rate": 0.4,
+          "wilson95": [
+            0.2811849723246312,
+            0.5318720078987861
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 21,
+          "n": 55,
+          "rate": 0.38181818181818183,
+          "wilson95": [
+            0.2651595425889379,
+            0.5139077976751008
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 55,
+          "n": 55,
+          "rate": 1.0,
+          "wilson95": [
+            0.9347150988829136,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 55,
+          "n": 55,
+          "rate": 1.0,
+          "wilson95": [
+            0.9347150988829136,
+            1.0
+          ]
+        }
+      },
+      "TA0006": {
+        "detected_high": {
+          "hits": 14,
+          "n": 47,
+          "rate": 0.2978723404255319,
+          "wilson95": [
+            0.18651250504604838,
+            0.4397767391904607
+          ]
+        },
+        "detected_low": {
+          "hits": 27,
+          "n": 47,
+          "rate": 0.574468085106383,
+          "wilson95": [
+            0.4328191934549279,
+            0.7048637165632003
+          ]
+        },
+        "detected_medium": {
+          "hits": 23,
+          "n": 47,
+          "rate": 0.48936170212765956,
+          "wilson95": [
+            0.35275555033682154,
+            0.6275754625177314
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 21,
+          "n": 47,
+          "rate": 0.44680851063829785,
+          "wilson95": [
+            0.31410966265495277,
+            0.5875454016178127
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 46,
+          "n": 47,
+          "rate": 0.9787234042553191,
+          "wilson95": [
+            0.8888701895837066,
+            0.9962342319614031
+          ]
+        },
+        "parsed": {
+          "hits": 47,
+          "n": 47,
+          "rate": 1.0,
+          "wilson95": [
+            0.9244423958360036,
+            1.0
+          ]
+        }
+      },
+      "TA0007": {
+        "detected_high": {
+          "hits": 9,
+          "n": 29,
+          "rate": 0.3103448275862069,
+          "wilson95": [
+            0.17275616744483216,
+            0.4923013423309317
+          ]
+        },
+        "detected_low": {
+          "hits": 15,
+          "n": 29,
+          "rate": 0.5172413793103449,
+          "wilson95": [
+            0.3443102188199472,
+            0.6861390984731652
+          ]
+        },
+        "detected_medium": {
+          "hits": 15,
+          "n": 29,
+          "rate": 0.5172413793103449,
+          "wilson95": [
+            0.3443102188199472,
+            0.6861390984731652
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 11,
+          "n": 29,
+          "rate": 0.3793103448275862,
+          "wilson95": [
+            0.2268802210080984,
+            0.5599745579401149
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 29,
+          "n": 29,
+          "rate": 1.0,
+          "wilson95": [
+            0.8830302015002593,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 29,
+          "n": 29,
+          "rate": 1.0,
+          "wilson95": [
+            0.8830302015002593,
+            1.0
+          ]
+        }
+      },
+      "TA0008": {
+        "detected_high": {
+          "hits": 5,
+          "n": 18,
+          "rate": 0.2777777777777778,
+          "wilson95": [
+            0.12499753379553996,
+            0.5087265656029746
+          ]
+        },
+        "detected_low": {
+          "hits": 12,
+          "n": 18,
+          "rate": 0.6666666666666666,
+          "wilson95": [
+            0.437494672959451,
+            0.8372122524916631
+          ]
+        },
+        "detected_medium": {
+          "hits": 11,
+          "n": 18,
+          "rate": 0.6111111111111112,
+          "wilson95": [
+            0.3861904160223791,
+            0.7969475342783637
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 10,
+          "n": 17,
+          "rate": 0.5882352941176471,
+          "wilson95": [
+            0.36005442642999785,
+            0.7838894320978519
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 17,
+          "n": 17,
+          "rate": 1.0,
+          "wilson95": [
+            0.8156818649911483,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 18,
+          "n": 18,
+          "rate": 1.0,
+          "wilson95": [
+            0.8241207763533424,
+            1.0
+          ]
+        }
+      },
+      "TA0009": {
+        "detected_high": {
+          "hits": 0,
+          "n": 1,
+          "rate": 0.0,
+          "wilson95": [
+            0.0,
+            0.7934506856227626
+          ]
+        },
+        "detected_low": {
+          "hits": 1,
+          "n": 1,
+          "rate": 1.0,
+          "wilson95": [
+            0.20654931437723742,
+            1.0
+          ]
+        },
+        "detected_medium": {
+          "hits": 1,
+          "n": 1,
+          "rate": 1.0,
+          "wilson95": [
+            0.20654931437723742,
+            1.0
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 0,
+          "n": 1,
+          "rate": 0.0,
+          "wilson95": [
+            0.0,
+            0.7934506856227626
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 0,
+          "n": 1,
+          "rate": 0.0,
+          "wilson95": [
+            0.0,
+            0.7934506856227626
+          ]
+        },
+        "parsed": {
+          "hits": 1,
+          "n": 1,
+          "rate": 1.0,
+          "wilson95": [
+            0.20654931437723742,
+            1.0
+          ]
+        }
+      },
+      "TA0011": {
+        "detected_high": {
+          "hits": 1,
+          "n": 2,
+          "rate": 0.5,
+          "wilson95": [
+            0.09453120573423071,
+            0.9054687942657693
+          ]
+        },
+        "detected_low": {
+          "hits": 1,
+          "n": 2,
+          "rate": 0.5,
+          "wilson95": [
+            0.09453120573423071,
+            0.9054687942657693
+          ]
+        },
+        "detected_medium": {
+          "hits": 1,
+          "n": 2,
+          "rate": 0.5,
+          "wilson95": [
+            0.09453120573423071,
+            0.9054687942657693
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 1,
+          "n": 2,
+          "rate": 0.5,
+          "wilson95": [
+            0.09453120573423071,
+            0.9054687942657693
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 2,
+          "n": 2,
+          "rate": 1.0,
+          "wilson95": [
+            0.3423802275066531,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 2,
+          "n": 2,
+          "rate": 1.0,
+          "wilson95": [
+            0.3423802275066531,
+            1.0
+          ]
+        }
+      },
+      "TA0040": {
+        "detected_high": {
+          "hits": 2,
+          "n": 5,
+          "rate": 0.4,
+          "wilson95": [
+            0.11762077423264786,
+            0.769275718723987
+          ]
+        },
+        "detected_low": {
+          "hits": 2,
+          "n": 5,
+          "rate": 0.4,
+          "wilson95": [
+            0.11762077423264786,
+            0.769275718723987
+          ]
+        },
+        "detected_medium": {
+          "hits": 2,
+          "n": 5,
+          "rate": 0.4,
+          "wilson95": [
+            0.11762077423264786,
+            0.769275718723987
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 2,
+          "n": 5,
+          "rate": 0.4,
+          "wilson95": [
+            0.11762077423264786,
+            0.769275718723987
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 5,
+          "n": 5,
+          "rate": 1.0,
+          "wilson95": [
+            0.5655175352168252,
+            1.0
+          ]
+        },
+        "parsed": {
+          "hits": 5,
+          "n": 5,
+          "rate": 1.0,
+          "wilson95": [
+            0.5655175352168252,
+            1.0
+          ]
+        }
+      },
+      "_none": {
+        "detected_high": {
+          "hits": 7,
+          "n": 11,
+          "rate": 0.6363636363636364,
+          "wilson95": [
+            0.35380117450784887,
+            0.8483352890463243
+          ]
+        },
+        "detected_low": {
+          "hits": 10,
+          "n": 11,
+          "rate": 0.9090909090909091,
+          "wilson95": [
+            0.6226415635484044,
+            0.9837678271141151
+          ]
+        },
+        "detected_medium": {
+          "hits": 8,
+          "n": 11,
+          "rate": 0.7272727272727273,
+          "wilson95": [
+            0.43435469882387095,
+            0.9025394070997511
+          ]
+        },
+        "detected_on_expected_id_medium": {
+          "hits": 8,
+          "n": 11,
+          "rate": 0.7272727272727273,
+          "wilson95": [
+            0.43435469882387095,
+            0.9025394070997511
+          ]
+        },
+        "expected_ids_seen": {
+          "hits": 9,
+          "n": 11,
+          "rate": 0.8181818181818182,
+          "wilson95": [
+            0.5230194380391558,
+            0.948632310253915
+          ]
+        },
+        "parsed": {
+          "hits": 11,
+          "n": 11,
+          "rate": 1.0,
+          "wilson95": [
+            0.7411670330319683,
+            1.0
+          ]
+        }
+      }
+    },
+    "undetected_at_medium": [
+      {
+        "relpath": "EVTX_full_APT_attack_steps/ID4674,5142-Mimikatz print spool privileges requested.evtx",
+        "tactic_id": null,
+        "technique_id": null
+      },
+      {
+        "relpath": "EVTX_full_APT_attack_steps/ID4674,6416 New external device connected (PrintNightmare).evtx",
+        "tactic_id": null,
+        "technique_id": null
+      },
+      {
+        "relpath": "EVTX_full_APT_attack_steps/ID4720,4698-Fortinet APT group abuse on Windows.evtx",
+        "tactic_id": null,
+        "technique_id": null
+      },
+      {
+        "relpath": "TA0001-Initial access/T1078-Valid accounts/ID1149-RDP success logins to multiple hosts.evtx",
+        "tactic_id": "TA0001",
+        "technique_id": "T1078"
+      },
+      {
+        "relpath": "TA0001-Initial access/T1078-Valid accounts/ID33205-SQL Server failed login with disabled SA account.evtx",
+        "tactic_id": "TA0001",
+        "technique_id": "T1078"
+      },
+      {
+        "relpath": "TA0001-Initial access/T1078-Valid accounts/ID4625-failed login with denied access due to account restriction.evtx",
+        "tactic_id": "TA0001",
+        "technique_id": "T1078"
+      },
+      {
+        "relpath": "TA0002-Execution/T1053.005-Scheduled Task/ID4688-Scheduled task creation.evtx",
+        "tactic_id": "TA0002",
+        "technique_id": "T1053"
+      },
+      {
+        "relpath": "TA0002-Execution/T1053.005-Scheduled Task/ID4698-4699-Fast created & deleted task by ATexec (susp. arg.).evtx",
+        "tactic_id": "TA0002",
+        "technique_id": "T1053"
+      },
+      {
+        "relpath": "TA0002-Execution/T1053.005-Scheduled Task/ID4698-4699-Fast created & deleted task by SMBexec (sups. arg.).evtx",
+        "tactic_id": "TA0002",
+        "technique_id": "T1053"
+      },
+      {
+        "relpath": "TA0002-Execution/T1053.005-Scheduled Task/ID5145-Remote schedule task creation (ATexec).evtx",
+        "tactic_id": "TA0002",
+        "technique_id": "T1053"
+      },
+      {
+        "relpath": "TA0002-Execution/T1059.001-PowerShell/ID800-4103-Interactive PipeShell over named pipe (server and client).evtx",
+        "tactic_id": "TA0002",
+        "technique_id": "T1059"
+      },
+      {
+        "relpath": "TA0002-Execution/T1569.002-Service execution/ID5145-remote service creation over SMB.evtx",
+        "tactic_id": "TA0002",
+        "technique_id": "T1569"
+      },
+      {
+        "relpath": "TA0002-Execution/T1569.002-Service execution/ID5145-service massive remote creation via named pipe - Tchopper.evtx",
+        "tactic_id": "TA0002",
+        "technique_id": "T1569"
+      },
+      {
+        "relpath": "TA0002-Execution/T1569.002-Service execution/ID7009-Service deployment time out (meterpreter).evtx",
+        "tactic_id": "TA0002",
+        "technique_id": "T1569"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID33205-SQL Server member added to database role.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID33205-SQL Server user linked to a database.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4732-DNSadmin new member added.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4738-Account is sensitive and cannot be delegated.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4738-Account with password not required.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4738-Password cannot be changed.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4738-Password never expires.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4742,5136-Enable Trust this computer for delegation (to any service, Kerberos only).evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4742,5136-SPN set on computer account.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4756-Exchange admin group change.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID4781-4738-User renamed to admin or likely.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1098.xxx-Account manipulation/ID5136-4662 AD object owner changed.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1098"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1136-Create account/ID33205-SQL Server Disabled SA user activated.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1136"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1136-Create account/ID33205-SQL Server local user created.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1136"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1136-Create account/ID4720-4726 Fast created-deleted user.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1136"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1136-Create account/ID4720-Admin like user created.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1136"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1136-Create account/ID4720-Local user created.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1136"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1136-Create account/ID4722-Guest account activated.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1136"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1136-Create account/ID4741-Computer account created with privileges.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1136"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1136-Create account/ID4742-4743-Fast created & deleted computer account.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1136"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1197-BITS jobs/ID3-59-60-BITS job created.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1197"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1197-BITS jobs/ID60-High volume file downloaded with BITS.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1197"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1197-BITS jobs/ID800-4103-4104-PowerShell BITS job started.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1197"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1505-Server Software Component/ID11-Exchange transport config modified.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1505"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1505.001-SQL Stored Procedures/ID11715-SQL Server started in single mode for psw recovery.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1505"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1505.001-SQL Stored Procedures/ID15457-SQL server CLR lateral movement.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1505"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1505.001-SQL Stored Procedures/ID4688-SQL Server started in single mode for psw recovery.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1505"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1505.001-SQL Stored Procedures/ID4688-sqlcmd tool abuse in SQL Server.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1505"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1543.003-Create or Modify System Process-Windows Service/ID13-New service for Mimikatz.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1543"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1543.003-Create or Modify System Process-Windows Service/ID4688-Command SC to create service on remote host.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1543"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1543.003-Create or Modify System Process-Windows Service/ID4688-Service created (command).evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1543"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1543.003-Create or Modify System Process-Windows Service/ID4688-Service permissions modified (registry).evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1543"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1543.003-Create or Modify System Process-Windows Service/ID800-4103-4104-Service abuse with Failure Command.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1543"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1543.003-Create or Modify System Process-Windows Service/ID800-4103-4104-Service abuse with malicious path.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1543"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1543.003-Create or Modify System Process-Windows Service/ID800-4103-4104-Service creation (PowerShell).evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1543"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1546-Event Triggered Execution/ID5136-AdminSDholder backdoor obfuscation (via localizationDisplayId).evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1546"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1546-Event Triggered Execution/ID5136-AdminSDholder permissions changed.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1546"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1546-Event Triggered Execution/ID800-4103-4104-WMI registration via PowerLurk.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1546"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1547-Boot or Logon Autostart Execution/ID12-LSA Protect mode enabled RunAsPPL.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1547"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1547-Boot or Logon Autostart Execution/ID4622-New SSP loaded in LSA (only legitim).evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1547"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1547-Boot or Logon Autostart Execution/ID4664-symbolic link created.evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1547"
+      },
+      {
+        "relpath": "TA0003-Persistence/T1574-Hijack Execution Flow/ID800-4103-4104-Print spooler privilege escalation (CVE-2020-1048).evtx",
+        "tactic_id": "TA0003",
+        "technique_id": "T1574"
+      },
+      {
+        "relpath": "TA0004-Privilege Escalation/T1068-Exploitation for Privilege Escalation/ID4673-Privilege SeMachineAccountPrivilege called.evtx",
+        "tactic_id": "TA0004",
+        "technique_id": "T1068"
+      },
+      {
+        "relpath": "TA0004-Privilege Escalation/T1134-Access Token Manipulation/ID4704-4705-User righ assigned to account.evtx",
+        "tactic_id": "TA0004",
+        "technique_id": "T1134"
+      },
+      {
+        "relpath": "TA0004-Privilege Escalation/T1134-Access Token Manipulation/ID4717-4718-System security granded to account.evtx",
+        "tactic_id": "TA0004",
+        "technique_id": "T1134"
+      },
+      {
+        "relpath": "TA0004-Privilege Escalation/T1484.001-Domain Policy Modification-Group Policy Modification/ID5136-4662 sensitive GPO edited.evtx",
+        "tactic_id": "TA0004",
+        "technique_id": "T1484"
+      },
+      {
+        "relpath": "TA0004-Privilege Escalation/T1574-DLL side-loading/ID316,300,301,316,823,848-Mimispool printer server instal.evtx",
+        "tactic_id": "TA0004",
+        "technique_id": "T1574"
+      },
+      {
+        "relpath": "TA0004-Privilege Escalation/T1574-DLL side-loading/ID354-808-Mimispool printer installation (PrintNightmare).evtx",
+        "tactic_id": "TA0004",
+        "technique_id": "T1574"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1027-Obfuscated Files or Information/ID400-800-CrackMapExec payload execution.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1027"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1027-Obfuscated Files or Information/ID4688-Obfuscated payload transfer via service name - Tchopper.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1027"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1070.006-Timestomp/ID4616-system time changed.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1070"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1078.002-Valid accounts-Domain accounts/ID4964-Login of a member of a special group.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1078"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1112-Modify registry/ID11,13-SMBexec service registration.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1112"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1112-Modify registry/ID800-4103-4104-Registry permission change via WMI (DAMP) PowerShell on source.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1112"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1202- Indirect Command Execution/ID9-WSL module installation (KBC).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1202"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1207-Rogue domain controller/ID5137-Fake domain controller registration (DCshadow).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1207"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1222.001-File and Directory Permissions Modification/ID5124-OCSP security settings changed.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1222"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1222.001-File and Directory Permissions Modification/ID5136-Permission change on OU by computer.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1222"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1222.001-File and Directory Permissions Modification/ID5136-Permission change on OU by user.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1222"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1222.001-File and Directory Permissions Modification/ID5136-Permissions changed on a GPO.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1222"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1222.001-File and Directory Permissions Modification/ID5143-File share permissions changed.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1222"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1555.004-Windows Credential Manager/ID 5376, 5379, 5382, 5381, 5382 credential manager and vault.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1555"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.001-Impair Defenses-Disable or Modify tool/ID1-SYSMON driver unload (FilterManager).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.001-Impair Defenses-Disable or Modify tool/ID13-Defender service configuration disabled.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.001-Impair Defenses-Disable or Modify tool/ID4688-Defender critical features disabled (command).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.001-Impair Defenses-Disable or Modify tool/ID5007-Defender threat exclusion (native).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.001-Impair Defenses-Disable or Modify tool/ID8-Module Virtualization disabled (Credential Guard).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.001-Impair Defenses-Disable or Modify tool/ID800-4103-4104 Defender critical features disabled (PowerShell).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.001-Impair Defenses-Disable or Modify tool/ID800-4103-4104 Defender default action allow any (PowerShell).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.001-Impair Defenses-Disable or Modify tool/ID800-4103-4104 Defender exclusion added (PowerShell).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.002-Disable Windows Event Logging/ID33205-SQL Server Database audit specification deleted.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.002-Disable Windows Event Logging/ID33205-SQL Server Database audit specification disabled.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.002-Disable Windows Event Logging/ID4719-Audit policy deactivation.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.002-Disable Windows Event Logging/ID4739-Domain policy changed by non system account.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.002-Disable Windows Event Logging/ID4885,4876,4877,5123,5124-ADCS PKI OCSP.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.002-Disable Windows Event Logging/ID4908-Special group table changed.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.002-Disable Windows Event Logging/ID541-DNS server auditing changed.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.004-Impair Defenses-Disable or Modify System Firewall/ID2003-4950-Firewall disabled.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.004-Impair Defenses-Disable or Modify System Firewall/ID2004-New firewall rule created by PowerShell.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1562.004-Impair Defenses-Disable or Modify System Firewall/ID800-4103-Firewall disabled.evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1562"
+      },
+      {
+        "relpath": "TA0005-Defense Evasion/T1564-Hide artifacts/ID4688-Linux Subsystem installation (WSL).evtx",
+        "tactic_id": "TA0005",
+        "technique_id": "T1564"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1003-Credential dumping/ID4663-Task Manager used to dump LSASS process.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1003"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1003-Credential dumping/ID4688-Task Manager access indicator for potential LSASS dump.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1003"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1003-Credential dumping/ID4756-Exchange critical group change (DCsync).evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1003"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1003-Credential dumping/ID800-4103-4104-LSASS dump with LSASSY (PowerShell).evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1003"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID 4776,4625-AccountRestore local bruteforce.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID18456-SQL Server failed login because only Windows auth.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID33205-SQL Server failed login because only Windows auth.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID33205-SQL Server failed login with non existing accounts.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID33205-SQL Server failed login with SA wrong password.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID4-OpenSSH brutforce with non existing users (sshd logs).evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID4-OpenSSH brutforce with valid users.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID4625-OpenSSH brutforce with valid users.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID4768-4771-Kerberos brutforce with non existing users.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID4768-4771-Kerberos user enumeration (Kerbrute).evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1110.xxx-Brut force/ID4771-Kerberos brutforce with valid user.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1110"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1555-Credentials from Password Stores/ID5145-user file-credentials-browser dump via network share.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1555"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1557-Man in the middle/ID515-DNS entry created with wildcard.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1557"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1558-Steal or Forge Kerberos Tickets/ID4624-Success login with Golden ticket.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1558"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1558-Steal or Forge Kerberos Tickets/ID4768-4769-Kerberos host ticket without a trailing $.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1558"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1558-Steal or Forge Kerberos Tickets/ID4769-Golden ticket issued.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1558"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1649- Steal or Forge Authentication Certificates/ID 4882 - ADCS ESC 7.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1649"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1649- Steal or Forge Authentication Certificates/ID 4886-4887 - ADCS ESC 1.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1649"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1649- Steal or Forge Authentication Certificates/ID 4886-4887 - ADCS ESC 2.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1649"
+      },
+      {
+        "relpath": "TA0006-Credential Access/T1649- Steal or Forge Authentication Certificates/ID 4886-4887 - ADCS ESC 3.evtx",
+        "tactic_id": "TA0006",
+        "technique_id": "T1649"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1016-System Network Configuration Discovery/ID800-4103-4104-Firewall configuration enumerated (PowerShell).evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1016"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1018-Remote System Discovery/ID5145-DNS hosts files access via network share.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1018"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1046-Network Service Scanning/ID131-RDP brutforce (no user info).evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1046"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1069-Permission Groups Discovery/ID4662-Domain group enumeration CME.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1069"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1069-Permission Groups Discovery/ID4799-4624-Local admin group enumerated by SharpHound.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1069"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1069-Permission Groups Discovery/ID800-4103-4104-Domain group discovery via PowerShell.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1069"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1069-Permission Groups Discovery/ID800-4103-4104-Local group discovery via PowerShell.evtx.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1069"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1087-Account discovery/ID4103-4104 - SPN discovery (moder nPowerShell).evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1087"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1087-Account discovery/ID4769-Kerberos TGS host enumeration (Bloodhound).evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1087"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1087-Account discovery/ID600-Active Directory module called by PowerShell.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1087"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1087-Account discovery/ID800 - SPN discovery (PowerShell).evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1087"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1135.xxx-Network Share Discovery/ID5140-5145-Bloodhound-SharpHound enumeration via SMB.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1135"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1135.xxx-Network Share Discovery/ID5140-Failed ADMIN$ share access.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1135"
+      },
+      {
+        "relpath": "TA0007-Discovery/T1482-Domain Trust Discovery/ID800,4103,4104-Active Directory Forest PowerShell class.evtx",
+        "tactic_id": "TA0007",
+        "technique_id": "T1482"
+      },
+      {
+        "relpath": "TA0008-Lateral Movement/T1021.002-SMB Windows Admin Shares/ID4688-4648 Lateral movement with net use.evtx",
+        "tactic_id": "TA0008",
+        "technique_id": "T1021"
+      },
+      {
+        "relpath": "TA0008-Lateral Movement/T1021.002-SMB Windows Admin Shares/ID5140-ADMIN$ share connection with Golden ticket.evtx",
+        "tactic_id": "TA0008",
+        "technique_id": "T1021"
+      },
+      {
+        "relpath": "TA0008-Lateral Movement/T1021.002-SMB Windows Admin Shares/ID5142- New file share created.evtx",
+        "tactic_id": "TA0008",
+        "technique_id": "T1021"
+      },
+      {
+        "relpath": "TA0008-Lateral Movement/T1021.002-SMB Windows Admin Shares/ID5142-5143-Mimispool print share created and modified.evtx",
+        "tactic_id": "TA0008",
+        "technique_id": "T1021"
+      },
+      {
+        "relpath": "TA0008-Lateral Movement/T1021.002-SMB Windows Admin Shares/ID5145-remote shell execution via SMB admin share.evtx",
+        "tactic_id": "TA0008",
+        "technique_id": "T1021"
+      },
+      {
+        "relpath": "TA0008-Lateral Movement/T1021.006-Windows Remote Management/ID4656-WS Management listener enumeration.evtx",
+        "tactic_id": "TA0008",
+        "technique_id": "T1021"
+      },
+      {
+        "relpath": "TA0008-Lateral Movement/WSUS Remote Code Execution (CVE-2025-59287 filtered.evtx",
+        "tactic_id": "TA0008",
+        "technique_id": null
+      },
+      {
+        "relpath": "TA0011-Command and Control/T1090-Proxy/ID5600-proxy configuration changed.evtx",
+        "tactic_id": "TA0011",
+        "technique_id": "T1090"
+      },
+      {
+        "relpath": "TA0040-Impact/T1486-Data Encrypted for Impact/ID 768,775,793,796,817,840-BitLocker encryption activated.evtx",
+        "tactic_id": "TA0040",
+        "technique_id": "T1486"
+      },
+      {
+        "relpath": "TA0040-Impact/T1490-Inhibit System Recovery/ID800-4103-4104-Delete VSS backup (PowerShell).evtx",
+        "tactic_id": "TA0040",
+        "technique_id": "T1490"
+      },
+      {
+        "relpath": "TA0040-Impact/T1565-Data manipulation/ID11-DNS hosts files modified.evtx",
+        "tactic_id": "TA0040",
+        "technique_id": "T1565"
+      }
+    ]
+  }
+}

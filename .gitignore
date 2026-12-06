@@ -45,6 +45,8 @@ Thumbs.db
 /tmp/
 /artifact-work/
 /ir-collect-work/
+/validation/work/
+/validation/results/**/raw/
 *.evtx
 *.pf
 *.E01

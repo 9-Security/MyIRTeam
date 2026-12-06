@@ -1,0 +1,4 @@
+{
+  "_comment": "Map posix relpath -> {expected_event_ids, note}. Applied after filename parsing.",
+  "overrides": {}
+}

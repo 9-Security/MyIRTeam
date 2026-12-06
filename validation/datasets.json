@@ -1,0 +1,32 @@
+{
+  "datasets": [
+    {
+      "id": "evtx-to-mitre-attack",
+      "title": "EVTX-to-MITRE-Attack",
+      "url": "https://github.com/mdecrevoisier/EVTX-to-MITRE-Attack",
+      "pinned_ref": "474856008f037ccd42753f02a631b42690195829",
+      "license": "CC0-1.0",
+      "role": "labeled_attack",
+      "circularity": "This corpus is copied into Yamato-Security/hayabusa-sample-evtx for Hayabusa CI, and its author also authors Sigma rules against it. Phase A therefore measures pipeline and recall of MyIRTeam's artifact-forensic tool layer, not independent ground-truth accuracy. Hayabusa runs with the standard profile via MyIRTeam and does not expose ATT&CK tags in tool output, so technique-level detection matching is out of scope for phase A."
+    },
+    {
+      "id": "evtx-baseline",
+      "title": "NextronSystems evtx-baseline (goodware)",
+      "url": "https://github.com/NextronSystems/evtx-baseline",
+      "pinned_ref": "v0.8.5",
+      "archives": [
+        {
+          "name": "win10-client.tgz",
+          "sha256": "d48f1b328d48db6c6dfaa9b6e232dbb454d93e833c6e1248efc0faf690b6808e"
+        },
+        {
+          "name": "win2022-evtx.tgz",
+          "sha256": "29406757f9761b56372d40550c9bef4eb2bf82ec21ba15115910742b03c4aab2"
+        }
+      ],
+      "license": "Apache-2.0",
+      "role": "benign_baseline",
+      "circularity": "SigmaHQ runs detection rules against evtx-baseline and whitelists known false positives. Alerts on this corpus therefore overlap the same Sigma/Hayabusa ecosystem phase A exercises; treat rates as noise benchmarks, not absolute false-positive truth."
+    }
+  ]
+}

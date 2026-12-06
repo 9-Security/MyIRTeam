@@ -86,6 +86,7 @@ files = [
     "artifact-forensic-mcp/artifact_forensic",
     "ir-collect-mcp/ir_collect",
     "mcp-server/local_forensic",
+    "validation",
 ]
 mypy_path = "artifact-forensic-mcp:ir-collect-mcp:mcp-server:packages/mcp-evidence-ledger/src"
 ignore_missing_imports = true

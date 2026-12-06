@@ -807,6 +807,7 @@ def analyze_evtx_with_hayabusa_impl(
             level,
             "-p",
             "standard",
+            "-A",
         ]
         exit_code, stdout, stderr = run_hayabusa(cfg, args)
         if not output_path.is_file():
@@ -863,6 +864,7 @@ def analyze_evtx_with_hayabusa_impl(
                 "analyzer_sha256": integrity["sha256"],
                 "output_format": "jsonl",
                 "profile": "standard",
+                "rule_channel_filter": "disabled",
             },
         }
     except subprocess.TimeoutExpired:

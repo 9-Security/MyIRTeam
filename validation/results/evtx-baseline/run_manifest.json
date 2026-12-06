@@ -1,0 +1,43 @@
+{
+  "artifact_max_file_bytes_default": 268435456,
+  "artifact_max_file_bytes_effective": 1073741824,
+  "core_version": "1.7.0",
+  "dataset": {
+    "archives": [
+      {
+        "name": "win10-client.tgz",
+        "sha256": "d48f1b328d48db6c6dfaa9b6e232dbb454d93e833c6e1248efc0faf690b6808e"
+      },
+      {
+        "name": "win2022-evtx.tgz",
+        "sha256": "29406757f9761b56372d40550c9bef4eb2bf82ec21ba15115910742b03c4aab2"
+      }
+    ],
+    "id": "evtx-baseline",
+    "pinned_ref": "v0.8.5"
+  },
+  "ended_at_utc": "2026-12-06T08:40:21.103122+00:00",
+  "external_tools_manifest_sha256": "e4b4f216c7e28d9f0857ce5a71db0f36ce1ba0e660f39ec70ba7a1e8bbc07ab0",
+  "git": {
+    "commit": "f0df7276fd034dd5ae0e99552629fa9c8a495a7c",
+    "dirty": false
+  },
+  "max_records": 1000,
+  "non_default_settings": {
+    "max_file_bytes": 1073741824,
+    "results_dir": true
+  },
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python_version": "3.14.2 (tags/v3.14.2:df79316, Dec  5 2025, 17:18:21) [MSC v.1944 64 bit (AMD64)]",
+  "started_at_utc": "2026-12-06T07:07:08.580486+00:00",
+  "tool_provenance": {
+    "evtxecmd": {
+      "analyzer_sha256": "8d3ea1c692cca1c2c8ac84d06c669532f17ed51a552f0f48417f59647a232f91",
+      "version": "2026.11.0"
+    },
+    "hayabusa": {
+      "analyzer_sha256": "8542ae4b444e83fae10db3f0a492f6ca0be67871bf522f6904444c5e6c42db20",
+      "version": "3.10.0"
+    }
+  }
+}

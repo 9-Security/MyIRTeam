@@ -251,7 +251,7 @@ or the suite fails.
 python -m pip install -r requirements-dev.txt            # or: uv sync --extra dev
 python -m pytest -q -rs                                  # all source + MCP SDK tests (SKIP without the SDK)
 python -m ruff check .                                   # lint
-python -m mypy                                           # myirteam_common, portable_*.py, and the three server packages
+python -m mypy                                           # myirteam_common, portable_*.py, validation, and the three server packages
 python portable_setup.py --check-reference               # committed MCP configs match the tool pins
 ```
 

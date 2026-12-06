@@ -9,6 +9,28 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Added
+
+- Phase A **tool-level** validation harness under [`validation/`](validation/): public
+  dataset registry, EVTX-to-MITRE-Attack answer-key builder, deterministic scorer, and a
+  runner that exercises `parse_windows_artifact_with_eztools_impl` and
+  `analyze_evtx_with_hayabusa_impl` through a normal artifact-forensic `Config` (no LLM).
+  Documented circularity limits relative to Hayabusa/Sigma pipelines; committed metrics
+  formats only — no raw EVTX or full tool payloads in the repo.
+
+### Fixed
+
+- `analyze_evtx_with_hayabusa` and `analyze_evtx_archive_member_with_hayabusa` now pass Hayabusa
+  `-A` (`--enable-all-rules`) so the rule channel filter no longer skips rules that match the
+  file. Without it, 13 files of the public EVTX-to-MITRE-Attack corpus lost their medium-or-higher
+  detections, mostly PowerShell 800/4103/4104 logs (for example a Defender exclusion added
+  through PowerShell) and the channel-agnostic "Mimikatz Use" keyword rule. With `-A` the
+  corpus goes from 147 to 160 of 291 files with a medium-or-higher alert, no file loses one,
+  and the evtx-baseline benign corpus alert rate is unchanged. Found with the phase A
+  tool-level validation harness. Provenance records `rule_channel_filter: disabled`.
+
 ## 1.7.0 — 2026-12-05
 
 ### Added
