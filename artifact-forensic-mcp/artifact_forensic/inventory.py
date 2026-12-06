@@ -170,7 +170,12 @@ def inventory_evidence_path_impl(
         return 1 if types else 2
 
     candidates.sort(key=lambda item: (listing_rank(item), str(item).lower()))
-    matching = [path for path in candidates if selection.matches_text(relative_name(path))]
+    def name_matches(path: Path) -> bool:
+        # The returned relative_path uses the platform separator; accept either form.
+        posix = relative_name(path)
+        return selection.matches_text(posix) or selection.matches_text(posix.replace("/", "\\"))
+
+    matching = [path for path in candidates if name_matches(path)]
     page = matching[selection.offset : selection.offset + file_limit]
     next_file_offset = next_offset(
         len(matching), selection.offset, len(page), selection.max_offset

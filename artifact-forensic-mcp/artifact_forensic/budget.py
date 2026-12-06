@@ -27,7 +27,10 @@ PAGING_PREFIXES = (
     "Archive inventory was truncated at max_members",
     "Inventory was truncated at max_files",
 )
-UNREACHABLE_MARKER = "lie beyond the largest record_offset"
+UNREACHABLE_MARKER = "lie beyond the largest"
+SHORTENED_PREFIX = "Long values in returned rows were shortened"
+# One row may use at most this share of the budget; wider rows keep their first fields.
+MAX_ROW_CHARS = 20_000
 
 
 @dataclass(frozen=True)
@@ -144,8 +147,8 @@ def fit_page_to_budget(data: Any, shape: PageShape, budget: int = MAX_RESPONSE_L
             shaped["unreachable_record_count"] = unreachable
         warnings.append(
             f"Returned {shape.list_key} were limited to about {budget} characters to fit the "
-            f"client's result size; {unreachable} matching row(s) {UNREACHABLE_MARKER}; narrow "
-            f"the request with {shape.narrowing}."
+            f"client's result size; {unreachable} matching row(s) {UNREACHABLE_MARKER} "
+            f"{shape.offset_key}; narrow the request with {shape.narrowing}."
         )
     shaped["warnings"] = warnings
     shaped["note"] = "; ".join(warnings)
@@ -164,10 +167,52 @@ def fit_page_to_budget(data: Any, shape: PageShape, budget: int = MAX_RESPONSE_L
     return shaped
 
 
+def bound_row(row: Any, limit: int = MAX_ROW_CHARS) -> tuple[Any, bool]:
+    """Shorten long strings, then keep a row's leading fields within ``limit`` characters."""
+    shortened = shorten_strings(row)
+    changed = shortened != row
+    if _size(shortened) <= limit:
+        return shortened, changed
+    if isinstance(shortened, dict):
+        kept: dict[str, Any] = {}
+        used = _size({"_omitted_field_count": 0})
+        for key, value in shortened.items():
+            size = _size({key: value})
+            if used + size > limit:
+                continue
+            kept[key] = value
+            used += size
+        kept["_omitted_field_count"] = len(shortened) - len(kept)
+        return kept, True
+    if isinstance(shortened, list):
+        items: list[Any] = []
+        used = 2
+        for value in shortened:
+            size = _size(value)
+            if used + size > limit:
+                break
+            items.append(value)
+            used += size
+        return items + [f"[{len(shortened) - len(items)} ITEMS TRUNCATED]"], True
+    return "[ROW TRUNCATED]", True
+
+
 def fit_records(data: Any) -> Any:
-    """Shorten long strings in returned rows, then fit the page to the budget."""
+    """Bound each returned row, then fit the page to the budget."""
     if isinstance(data, dict) and isinstance(data.get("records"), list):
-        data = {**data, "records": [shorten_strings(row) for row in data["records"]]}
+        bounded = [bound_row(row) for row in data["records"]]
+        data = {**data, "records": [row for row, _ in bounded]}
+        if any(changed for _, changed in bounded):
+            warnings = [str(warning) for warning in data.get("warnings") or []]
+            warnings.append(
+                f"{SHORTENED_PREFIX} (strings over {MAX_TEXT_FIELD} characters, rows over "
+                f"{MAX_ROW_CHARS}); ask for fewer fields to see more of one row."
+            )
+            data["warnings"] = warnings
+            data["note"] = "; ".join(warnings)
+            data["values_shortened"] = True
+            if data.get("status") == "SUCCESS":
+                data["status"] = "DEGRADED"
     return fit_page_to_budget(data, RECORDS)
 
 
@@ -176,4 +221,18 @@ def fit_members(data: Any) -> Any:
 
 
 def fit_files(data: Any) -> Any:
-    return fit_page_to_budget(data, FILES)
+    """Fit a folder inventory and recount the per-file totals for the files kept."""
+    shaped = fit_page_to_budget(data, FILES)
+    if shaped is data or not isinstance(shaped, dict):
+        return shaped
+    files = [entry for entry in shaped["files"] if isinstance(entry, dict)]
+    extension_counts: dict[str, int] = {}
+    for entry in files:
+        suffix = str(entry.get("extension"))
+        extension_counts[suffix] = extension_counts.get(suffix, 0) + 1
+    shaped["extension_counts"] = dict(sorted(extension_counts.items()))
+    shaped["returned_total_bytes"] = sum(int(entry.get("size_bytes") or 0) for entry in files)
+    shaped["hashed_bytes"] = sum(
+        int(entry.get("size_bytes") or 0) for entry in files if entry.get("sha256")
+    )
+    return shaped

@@ -90,6 +90,9 @@ from artifact_forensic.common import (  # noqa: F401
     _bounded_list,
     _bounded_metadata,
     _bounded_text,
+    MAX_SEVERE_RULE_TITLES,
+    MAX_TRACKED_RULE_TITLES,
+    RuleTitleCounter,
     _match_count,
     decode_output,
     read_csv_outputs,
@@ -100,8 +103,10 @@ from artifact_forensic.selection import page_summary, validate_row_selection  # 
 from artifact_forensic.budget import (  # noqa: F401
     MAX_RECORD_OFFSET,
     MAX_RESPONSE_LIST_CHARS,
+    MAX_ROW_CHARS,
     MEMBERS,
     RECORDS,
+    SHORTENED_PREFIX,
     fit_files,
     fit_members,
     fit_page_to_budget,
@@ -929,10 +934,16 @@ def analyze_evtx_with_hayabusa_impl(
             warnings.append("One or more JSONL rows could not be parsed.")
         warnings.extend(paging_warnings(parsed, record_limit))
         if not parsed["rule_title_count_complete"]:
+            bound = "at least " if parsed["untracked_rule_title_rows"] else ""
+            severe = (
+                "every high or critical title"
+                if parsed["severe_rule_titles_complete"]
+                else "only some high or critical titles"
+            )
             warnings.append(
-                f"rule_title_counts lists {len(parsed['rule_title_counts'])} of "
-                f"{parsed['distinct_rule_title_count']} rule titles (the busiest, plus every high "
-                "or critical one); narrow the request with contains_any to count the rest."
+                f"rule_title_counts lists {len(parsed['rule_title_counts'])} of {bound}"
+                f"{parsed['distinct_rule_title_count']} rule titles (the busiest, plus {severe}); "
+                "narrow the request with contains_any to count the rest."
             )
         if source_kind == "file" and source_digest_after != source_digest_before:
             warnings.append("The source EVTX changed during Hayabusa analysis.")

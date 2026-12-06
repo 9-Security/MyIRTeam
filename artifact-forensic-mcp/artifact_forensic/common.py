@@ -151,17 +151,25 @@ def _match_count(value: Any) -> int:
 
 
 MAX_TRACKED_RULE_TITLES = 1000
+MAX_TRACKED_SEVERE_RULE_TITLES = 1000
 MAX_RETURNED_RULE_TITLES = 50
-MAX_SEVERE_RULE_TITLES = 50
+MAX_SEVERE_RULE_TITLES = 200
 SEVERE_LEVELS = frozenset({"crit", "critical", "high"})
 
 
 class RuleTitleCounter:
-    """Count matching rows per (rule title, level), over every row, not only returned ones."""
+    """Count matching rows per (rule title, level), over every row, not only returned ones.
+
+    High and critical titles have their own tracking space, so a flood of other titles
+    cannot crowd out a rare severe one.
+    """
 
     def __init__(self) -> None:
         self.counts: dict[tuple[str, str], int] = {}
+        self.severe_tracked = 0
+        self.other_tracked = 0
         self.overflow_rows = 0
+        self.severe_overflow_rows = 0
         self.rows_without_title = 0
 
     def add(self, row: dict[str, Any]) -> None:
@@ -170,13 +178,22 @@ class RuleTitleCounter:
             self.rows_without_title += 1
             return
         key = (str(_bounded_text(title, 300)), str(_bounded_text(row.get("Level"), 40) or ""))
-        if key in self.counts or len(self.counts) < MAX_TRACKED_RULE_TITLES:
-            self.counts[key] = self.counts.get(key, 0) + 1
+        if key in self.counts:
+            self.counts[key] += 1
+            return
+        severe = key[1].casefold() in SEVERE_LEVELS
+        if severe and self.severe_tracked < MAX_TRACKED_SEVERE_RULE_TITLES:
+            self.severe_tracked += 1
+        elif not severe and self.other_tracked < MAX_TRACKED_RULE_TITLES:
+            self.other_tracked += 1
         else:
             self.overflow_rows += 1
+            self.severe_overflow_rows += int(severe)
+            return
+        self.counts[key] = 1
 
     def summary(self) -> dict[str, Any]:
-        """The busiest titles, plus every high or critical title however rare."""
+        """The busiest titles, plus high and critical titles however rare."""
         ranked = sorted(self.counts.items(), key=lambda item: (-item[1], item[0]))
         chosen = ranked[:MAX_RETURNED_RULE_TITLES]
         chosen_keys = {key for key, _ in chosen}
@@ -186,17 +203,22 @@ class RuleTitleCounter:
             if item[0][1].casefold() in SEVERE_LEVELS and item[0] not in chosen_keys
         ]
         chosen += severe[:MAX_SEVERE_RULE_TITLES]
-        # Rows without a title are reported in rows_without_rule_title; they have no
-        # title to list, so they do not make the title list incomplete.
-        complete = self.overflow_rows == 0 and len(chosen) == len(self.counts)
+        severe_total = sum(1 for key in self.counts if key[1].casefold() in SEVERE_LEVELS)
+        severe_listed = sum(1 for key, _ in chosen if key[1].casefold() in SEVERE_LEVELS)
         return {
             "rule_title_counts": [
                 {"rule_title": title, "level": level or None, "count": count}
                 for (title, level), count in chosen
             ],
-            "distinct_rule_title_count": len(self.counts) + (1 if self.overflow_rows else 0),
+            # A lower bound when rows were left untracked (untracked_rule_title_rows > 0).
+            "distinct_rule_title_count": len(self.counts),
+            "untracked_rule_title_rows": self.overflow_rows,
+            "severe_rule_titles_listed": severe_listed,
+            "severe_rule_titles_complete": severe_listed == severe_total
+            and self.severe_overflow_rows == 0,
             "rows_without_rule_title": self.rows_without_title,
-            "rule_title_count_complete": complete,
+            # Rows without a title have none to list, so they do not make the list incomplete.
+            "rule_title_count_complete": self.overflow_rows == 0 and len(chosen) == len(self.counts),
         }
 
 

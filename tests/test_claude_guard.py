@@ -108,7 +108,8 @@ def run_argv(argv: list[str], project: Path, payload: dict, cwd: Path | None = N
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     return subprocess.run(
         argv,
-        input=json.dumps(payload),
+        # Real UTF-8 bytes, as Claude Code sends them, not escaped ASCII.
+        input=json.dumps(payload, ensure_ascii=False),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -194,7 +195,8 @@ def test_settings_wiring() -> None:
             },
         )
         output = json.loads(denied.stdout) if denied.stdout.strip() else {}
-        assert denied.returncode == 2 or decision(output) == "deny", (denied.returncode, denied.stdout)
+        # A deny is a clean decision (exit 0 with JSON), not a crash that happens to block.
+        assert denied.returncode == 0 and decision(output) == "deny", (denied.returncode, denied.stdout)
 
         # A Chinese end marker prompt decodes as UTF-8 and ends the mode.
         ended = run_argv(

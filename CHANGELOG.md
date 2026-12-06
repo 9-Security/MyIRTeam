@@ -34,18 +34,20 @@ Changes to the standalone ledger package are listed in
   `artifact_type=amcache`.
 - Hayabusa results carry `rule_title_counts`: every matching row counted per rule title and
   level, so a burst of low-level failed logons shows even when only a few rows are returned.
-  The list holds the 50 busiest titles plus every high or critical title, and
-  `rule_title_count_complete` says whether any title was left out.
-- `inventory_evidence_path` accepts `name_contains_any` and `file_offset` and returns
-  `matched_file_count` / `next_file_offset`; counts still cover every discovered file.
+  The list holds the 50 busiest titles plus high and critical titles, and
+  `rule_title_count_complete` / `severe_rule_titles_complete` say whether any were left out.
   The workflows ask for `min_level="low"` on Security and other logon logs.
+- `inventory_evidence_path` accepts `name_contains_any` and `file_offset` and returns
+  `matched_file_count` / `next_file_offset`; artifact candidate counts still cover every
+  discovered file. The sidecar lookup narrows by the ZIP's file name.
 
 ### Fixed
 
 - Parser and inventory responses are trimmed to about 40,000 characters of rows
   (`max_response_list_chars`), with `next_record_offset` / `next_member_offset` /
   `next_file_offset` pointing at the first row left out, and long strings in a returned row
-  are shortened, so one large row cannot overflow the response either. A larger result was saved by the client to a file outside the project,
+  are shortened and a very wide row keeps only its leading fields, so one large row cannot
+  overflow the response either. A larger result was saved by the client to a file outside the project,
   which the investigation guard refuses to read, so those rows were lost to the session.
 - `portable_mcp.py` no longer uses `os.execv` on Windows, where it starts a new process and ends
   the launcher, so the client lost the stdio pipe and every server timed out. On Windows the

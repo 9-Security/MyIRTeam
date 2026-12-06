@@ -441,6 +441,7 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     # Trimming below the ceiling makes earlier unreachable rows reachable again.
     back = m.fit_page_to_budget(
         dict(data, record_offset=m.MAX_RECORD_OFFSET - 5, unreachable_record_count=5,
+             matched_record_count=m.MAX_RECORD_OFFSET + 5,
              warnings=["5 matching record(s) lie beyond the largest record_offset; narrow it."]),
         m.RECORDS,
         budget=3500,
@@ -453,6 +454,17 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     assert len(json.dumps(single["records"])) < 10_000, len(json.dumps(single["records"]))
     assert single["records"][0]["ScriptBlockText"].endswith("[TRUNCATED]")
     assert single["records"][0]["nested"][0]["s"].endswith("[TRUNCATED]")
+    assert single["values_shortened"] is True and single["status"] == "DEGRADED"
+    assert any(w.startswith(m.SHORTENED_PREFIX) for w in single["warnings"]), single["warnings"]
+    # A wide row of moderate strings, or a long list, is cut to its leading fields.
+    wide = m.fit_records(dict(data, records=[{f"c{i:03d}": "w" * 1500 for i in range(80)}, {"n": 1}]))
+    assert len(json.dumps(wide["records"][0])) <= m.MAX_ROW_CHARS + 100
+    assert wide["records"][0]["_omitted_field_count"] > 0 and "c000" in wide["records"][0]
+    listy = m.fit_records(dict(data, records=[["v" * 20] * 3000]))
+    assert len(json.dumps(listy["records"])) <= m.MAX_ROW_CHARS + 100
+    assert listy["records"][0][-1].endswith("ITEMS TRUNCATED]")
+    plain = m.fit_records(dict(data, records=[{"n": 1}], warnings=[]))
+    assert "values_shortened" not in plain and plain["status"] == "SUCCESS"
     assert m.fit_records({"error": "boom"}) == {"error": "boom"}
 
     def fake_hayabusa(config, args):
@@ -505,6 +517,19 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     titles = [entry["rule_title"] for entry in crowded["rule_title_counts"]]
     assert "Security Log Cleared" in titles and len(titles) == 51, titles
     assert crowded["rule_title_count_complete"] is False and crowded["distinct_rule_title_count"] == 81
+    assert crowded["severe_rule_titles_complete"] is True
+
+    counter = m.RuleTitleCounter()
+    for index in range(m.MAX_TRACKED_RULE_TITLES + 20):
+        counter.add({"RuleTitle": f"Other {index}", "Level": "low"})
+    for index in range(m.MAX_SEVERE_RULE_TITLES + 5):
+        counter.add({"RuleTitle": f"Severe {index}", "Level": "high"})
+    summary = counter.summary()
+    # Late severe titles are still tracked after 1000 other titles; 5 do not fit the list.
+    assert summary["untracked_rule_title_rows"] == 20
+    assert summary["distinct_rule_title_count"] == m.MAX_TRACKED_RULE_TITLES + m.MAX_SEVERE_RULE_TITLES + 5
+    assert summary["severe_rule_titles_listed"] == m.MAX_SEVERE_RULE_TITLES
+    assert summary["severe_rule_titles_complete"] is False and summary["rule_title_count_complete"] is False
     assert any(warning.startswith("rule_title_counts lists 51 of 81") for warning in crowded["warnings"])
 
     archive = files["zip"].parent / "wide.zip"
@@ -532,6 +557,14 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     narrow = m.inventory_evidence_path_impl(cfg, str(folder), False, False, 10, 0, ["0299"])
     assert narrow["matched_file_count"] == 1 and narrow["discovered_file_count"] == 300
     assert narrow["files"][0]["relative_path"].endswith("0299.txt") and narrow["next_file_offset"] is None
+    assert listing["extension_counts"] == {".txt": listing["returned_file_count"]}
+    assert listing["returned_total_bytes"] == listing["returned_file_count"]
+    nested = folder / "sub dir"
+    nested.mkdir()
+    (nested / "Security.evtx").write_bytes(b"x")
+    for term in ("sub dir/security", "sub dir\\security"):
+        hit = m.inventory_evidence_path_impl(cfg, str(folder), True, False, 10, 0, [term])
+        assert hit["matched_file_count"] == 1, (term, hit["matched_file_count"])
 
 
 def main() -> None:

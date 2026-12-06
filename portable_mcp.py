@@ -8,9 +8,9 @@ On POSIX the launcher replaces itself with the server (``os.execv``).  Windows
 has no such call: ``os.execv`` starts a new process and ends this one, so the
 client sees its child exit and loses the stdio pipe.  There the launcher runs
 the server as a child on its own stdin/stdout/stderr, waits for it, and returns
-its exit code.  The child is placed in a Job Object that kills it when the
-launcher's handle closes, so a client that terminates the launcher never leaves
-an orphaned server holding the pipes or the evidence ledger.
+its exit code.  The launcher first joins a Job Object that kills its members
+when the launcher ends, so a client that terminates the launcher never leaves an
+orphaned server holding the pipes or the evidence ledger.
 """
 
 from __future__ import annotations
@@ -87,10 +87,35 @@ def _std_handles() -> dict[str, Any]:
     for name in ("stdin", "stdout", "stderr"):
         stream = getattr(sys, name, None)
         try:
-            handles[name] = stream.fileno() if stream is not None else None
+            descriptor = stream.fileno() if stream is not None else None
         except (AttributeError, OSError, ValueError):
-            handles[name] = None
+            descriptor = None
+        # Negative values would be read as subprocess.PIPE / STDOUT / DEVNULL.
+        handles[name] = descriptor if descriptor is not None and descriptor >= 0 else None
     return handles
+
+
+def _kernel32() -> Any:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+    kernel32.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    ]
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    return kernel32
 
 
 def _kill_on_close_job() -> Any:
@@ -134,16 +159,7 @@ def _kill_on_close_job() -> Any:
             ("PeakJobMemoryUsed", ctypes.c_size_t),
         ]
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
-    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-    kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
-    kernel32.SetInformationJobObject.restype = wintypes.BOOL
-    kernel32.SetInformationJobObject.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        wintypes.LPVOID,
-        wintypes.DWORD,
-    ]
+    kernel32 = _kernel32()
     job = kernel32.CreateJobObjectW(None, None)
     if not job:
         return None
@@ -155,35 +171,49 @@ def _kill_on_close_job() -> Any:
     return job
 
 
-def _assign_to_job(job: Any, process: subprocess.Popen) -> bool:
-    import ctypes
-    from ctypes import wintypes
+def _join_kill_on_close_job() -> bool:
+    """Put the launcher in a kill-on-close Job Object; the server it starts joins too.
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
-    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
-    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    handle = getattr(process, "_handle", None)
-    return bool(handle is not None and kernel32.AssignProcessToJobObject(job, int(handle)))
+    The job handle is deliberately left open for the launcher's lifetime: closing it
+    kills every process in the job, the launcher included. When the launcher ends, for
+    any reason, Windows closes the handle and ends the server with it. Joining before
+    the server starts leaves no moment in which the server is outside the job.
+    """
+    try:
+        job = _kill_on_close_job()
+        if job is None:
+            return False
+        kernel32 = _kernel32()
+        if kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
+            return True
+        kernel32.CloseHandle(job)
+    except (AttributeError, OSError):
+        pass
+    return False
+
+
+def _warn(message: str) -> None:
+    # Never fall back to stdout: it carries the MCP protocol.
+    if sys.stderr is not None:
+        print(message, file=sys.stderr)
 
 
 def run_windows_child(command: list[str]) -> int:
     """Run the server as a child that cannot outlive the launcher."""
-    job = _kill_on_close_job()
+    if not _join_kill_on_close_job():
+        _warn("portable_mcp: could not tie the server to the launcher; it may outlive a killed client.")
     process = subprocess.Popen(command, **_std_handles())
-    if job is None or not _assign_to_job(job, process):
-        print(
-            "portable_mcp: could not tie the server to the launcher; it may outlive a killed client.",
-            file=sys.stderr,
-        )
     try:
         return process.wait()
     except KeyboardInterrupt:
-        # Ctrl+C reaches the server too; give it time to finish its cleanup.
-        try:
-            return process.wait(timeout=CTRL_C_GRACE_SECONDS)
-        except subprocess.TimeoutExpired:
-            process.terminate()
-            return process.wait()
+        pass
+    # Ctrl+C reaches the server too; give it time to finish its cleanup. A second
+    # Ctrl+C, or the grace period running out, ends it at once.
+    try:
+        return process.wait(timeout=CTRL_C_GRACE_SECONDS)
+    except (KeyboardInterrupt, subprocess.TimeoutExpired):
+        process.terminate()
+        return process.wait()
 
 
 if __name__ == "__main__":

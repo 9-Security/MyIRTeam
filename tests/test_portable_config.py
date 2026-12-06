@@ -67,19 +67,48 @@ def check_windows_child_dies_with_launcher(launcher_path: Path) -> None:
                 subprocess.run(["taskkill", "/F", "/PID", str(child_pid)], capture_output=True, check=False)
 
 
+
+def check_windows_child_uses_launcher_pipes(launcher_path: Path) -> None:
+    """The server reads and writes the client's pipes and its exit code comes back."""
+    if os.name != "nt":
+        return
+    child = "import sys; sys.stdout.write(sys.stdin.read().upper()); sys.stdout.flush(); sys.exit(7)"
+    host = (
+        "import importlib.util, sys\n"
+        f"spec = importlib.util.spec_from_file_location('launcher', {str(launcher_path)!r})\n"
+        "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+        f"sys.exit(module.run_windows_child([sys.executable, '-c', {child!r}]))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", host],
+        input=b'{"jsonrpc": "2.0"}',
+        capture_output=True,
+        timeout=60,
+        check=False,
+        creationflags=0x08000000,  # CREATE_NO_WINDOW: no console, as under a GUI client
+    )
+    assert result.returncode == 7, (result.returncode, result.stderr)
+    assert result.stdout == b'{"JSONRPC": "2.0"}', result.stdout
+    assert result.stderr == b"", result.stderr
+
 def _windows_pid_alive(pid: int) -> bool:
     import ctypes
+    from ctypes import wintypes
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
-    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     handle = kernel32.OpenProcess(0x1000 | 0x00100000, False, pid)  # QUERY_LIMITED | SYNCHRONIZE
     if not handle:
         return False
     try:
-        return kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0x102  # WAIT_TIMEOUT
+        return kernel32.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT
     finally:
-        kernel32.CloseHandle(ctypes.c_void_p(handle))
-
+        kernel32.CloseHandle(handle)
 
 def main() -> None:
     launcher = load_module("portable_mcp_test", ROOT / "portable_mcp.py")
@@ -119,6 +148,7 @@ def main() -> None:
     )
     assert calls == [("execv", [sys.executable, "-B", str(entry)])], calls
     check_windows_child_dies_with_launcher(ROOT / "portable_mcp.py")
+    check_windows_child_uses_launcher_pipes(ROOT / "portable_mcp.py")
 
     assert setup.resolve_portable_path(ROOT, "evidence") == (ROOT / "evidence").resolve()
     absolute = ROOT / "absolute-case"
