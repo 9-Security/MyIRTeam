@@ -231,11 +231,11 @@ reading guide are in [`results/szechuan-case001/`](results/szechuan-case001/READ
    (the run script also disables file tools), and an MCP config with only `myirteam-core`, `ir-collect` and
    `artifact-forensic`, evidence roots set to the triage folder, and each server started
    directly with the MCP SDK v2 interpreter: `<python> -B core-mcp/server.py`,
-   `ir-collect-mcp/server.py` and `artifact-forensic-mcp/server.py`. Do not use
-   `portable_mcp.py` here: on Windows its `os.execv` loses the client's stdio pipe and the
-   servers time out. If Git is not under `Program Files`, set `CLAUDE_CODE_GIT_BASH_PATH`
-   to its `bash.exe`, or Claude Code runs the project's hooks in PowerShell and the guard
-   blocks every tool.
+   `ir-collect-mcp/server.py` and `artifact-forensic-mcp/server.py`. The recorded runs did
+   this because `portable_mcp.py` then used `os.execv`, which on Windows loses the client's
+   stdio pipe; the launcher now waits for the server instead, so either way works. The
+   recorded runs also set `CLAUDE_CODE_GIT_BASH_PATH`, because the project's hooks were
+   shell commands that failed in PowerShell; they now run without a shell.
 4. Edit a copy of [`e2e/szechuan-prompt.txt`](e2e/szechuan-prompt.txt) if the packages
    are elsewhere (it names their paths), run [`e2e/run_e2e.sh`](e2e/run_e2e.sh) `1 3`,
    save each `result` as a report, and score

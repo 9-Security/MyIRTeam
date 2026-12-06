@@ -97,6 +97,12 @@ from artifact_forensic.common import (  # noqa: F401
     utc_now,
 )
 from artifact_forensic.selection import page_summary, validate_row_selection  # noqa: F401
+from artifact_forensic.budget import (  # noqa: F401
+    MAX_RESPONSE_LIST_CHARS,
+    fit_members,
+    fit_page_to_budget,
+    fit_records,
+)
 from artifact_forensic.paths import (  # noqa: F401
     archive_member_candidate_types,
     is_under_roots,
@@ -821,6 +827,7 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
             "archive_coverage_types": list(ARCHIVE_COVERAGE_TYPES),
             "max_static_output_bytes": MAX_STATIC_OUTPUT_BYTES,
             "max_eztool_output_bytes": MAX_EZTOOL_OUTPUT_BYTES,
+            "max_response_list_chars": MAX_RESPONSE_LIST_CHARS,
             "max_rule_files": MAX_RULE_FILES,
             "max_inventory_files": MAX_INVENTORY_FILES,
             "max_inventory_hash_bytes": MAX_INVENTORY_HASH_BYTES,
@@ -1387,7 +1394,7 @@ def inventory_archive_members(
     return artifact_response(
         response_format,
         "inventory_archive_members",
-        data,
+        fit_members(data),
         "artifact_archive",
         archive_path,
     )
@@ -1502,7 +1509,7 @@ def parse_windows_artifact_with_eztools(
     return artifact_response(
         response_format,
         "parse_windows_artifact_with_eztools",
-        data,
+        fit_records(data),
         "artifact_file",
         input_path,
     )
@@ -1552,7 +1559,7 @@ def parse_archive_member_with_eztools(
     return artifact_response(
         response_format,
         "parse_archive_member_with_eztools",
-        data,
+        fit_records(data),
         "archive_member",
         f"{archive_path}::{member_path}",
     )
@@ -1589,7 +1596,7 @@ def analyze_evtx_with_hayabusa(
     return artifact_response(
         response_format,
         "analyze_evtx_with_hayabusa",
-        data,
+        fit_records(data),
         target_type,
         input_path,
     )
@@ -1627,7 +1634,7 @@ def analyze_evtx_archive_member_with_hayabusa(
     return artifact_response(
         response_format,
         "analyze_evtx_archive_member_with_hayabusa",
-        data,
+        fit_records(data),
         "archive_member",
         f"{archive_path}::{member_path}",
     )

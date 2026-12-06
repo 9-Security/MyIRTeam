@@ -326,7 +326,11 @@ packages to `artifact-forensic`.
    per input and report the rest as a gap. Narrow a large result with
    `contains_any` and `fields` first; up to 5 follow-up calls per item may
    change `contains_any` or page with `record_offset`, do not count as a new
-   item, and rows still left (`next_record_offset` not null) are a gap. For `mixed`, keep the engine result
+   item, and rows still left (`next_record_offset` not null) are a gap. A
+   response trimmed to fit the client's result size also continues from
+   `next_record_offset`. For Security and other logon logs, run Hayabusa with
+   `min_level="low"` (failed-logon bursts are low-level rules) and read
+   `rule_title_counts`, which covers every matching row, before paging records. For `mixed`, keep the engine result
    and do this for its `unmarked_subtrees`; record a `uac` collection without
    facts as a limitation, because these parsers are for Windows.
 6. (Verified engine only.) Use `correlate_hosts` for two or more hosts, and

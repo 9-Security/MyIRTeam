@@ -32,9 +32,24 @@ Changes to the standalone ledger package are listed in
   counts and coverage still describe the whole archive.
 - `parse_archive_member_with_eztools` accepts `Amcache.hve.LOG1`/`.LOG2` companions for
   `artifact_type=amcache`.
+- Hayabusa results carry `rule_title_counts`: every matching row counted per rule title and
+  level, so a burst of low-level failed logons shows even when only a few rows are returned.
+  The workflows ask for `min_level="low"` on Security and other logon logs.
 
 ### Fixed
 
+- Parser and ZIP-inventory responses are trimmed to about 48,000 characters of rows
+  (`max_response_list_chars`), with `next_record_offset` / `next_member_offset` pointing at the
+  first row left out. A larger result was saved by the client to a file outside the project,
+  which the investigation guard refuses to read, so those rows were lost to the session.
+- `portable_mcp.py` no longer uses `os.execv` on Windows, where it starts a new process and ends
+  the launcher, so the client lost the stdio pipe and every server timed out. On Windows the
+  launcher now runs the server as a child on the same stdio and returns its exit code.
+- The Claude Code hooks run without a shell (`command` + `args`). As shell commands they failed
+  in PowerShell, which Claude Code uses when it cannot find Git Bash: `$CLAUDE_PROJECT_DIR` was
+  empty there, python could not open the guard and exited 2, and every tool call was blocked.
+  PreToolUse still fails closed (`onFailure: "block"`, and a missing guard exits 2); PostToolUse
+  and UserPromptSubmit run the guard only when it exists, so prompts are never blocked.
 - A dirty `Amcache.hve` without its transaction logs no longer fails: AmcacheParser runs with
   `--nl` unless logs were supplied, as RECmd already did for Registry hives.
 - EZ Tools CSV output may use up to 1 GiB on disk (`max_eztool_output_bytes`); the shared

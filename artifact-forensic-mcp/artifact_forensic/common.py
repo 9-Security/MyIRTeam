@@ -150,6 +150,28 @@ def _match_count(value: Any) -> int:
     return 1 if value else 0
 
 
+MAX_TRACKED_RULE_TITLES = 1000
+MAX_RETURNED_RULE_TITLES = 50
+
+
+def _count_rule_title(counts: dict[tuple[str, str], int], row: dict[str, Any]) -> None:
+    """Count matching rows per (rule title, level), over every row, not only returned ones."""
+    title = row.get("RuleTitle")
+    if title is None:
+        return
+    key = (str(_bounded_text(title, 300)), str(_bounded_text(row.get("Level"), 40) or ""))
+    if key in counts or len(counts) < MAX_TRACKED_RULE_TITLES:
+        counts[key] = counts.get(key, 0) + 1
+
+
+def _top_rule_titles(counts: dict[tuple[str, str], int]) -> list[dict[str, Any]]:
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [
+        {"rule_title": title, "level": level or None, "count": count}
+        for (title, level), count in ranked[:MAX_RETURNED_RULE_TITLES]
+    ]
+
+
 def read_jsonl(
     path: Path,
     max_records: int,
@@ -163,6 +185,7 @@ def read_jsonl(
     matched = 0
     line_count = 0
     seen_fields: set[str] = set()
+    title_counts: dict[tuple[str, str], int] = {}
     with open(path, "rb") as handle:
         for line_number, raw_line in enumerate(handle, start=1):
             line_count += 1
@@ -188,6 +211,7 @@ def read_jsonl(
             if not selection.matches_json(row):
                 continue
             matched += 1
+            _count_rule_title(title_counts, row)
             if matched <= selection.offset or len(records) >= max_records:
                 continue
             records.append(selection.project(row))
@@ -198,6 +222,8 @@ def read_jsonl(
         "returned_record_count": len(records),
         **summary,
         "unknown_fields": selection.unknown_fields(seen_fields),
+        "rule_title_counts": _top_rule_titles(title_counts),
+        "rule_title_count_complete": len(title_counts) < MAX_TRACKED_RULE_TITLES,
         "records": records,
         "parse_errors": errors,
         "truncated": matched > selection.offset + len(records),

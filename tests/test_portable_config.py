@@ -42,6 +42,25 @@ def main() -> None:
     else:
         raise AssertionError("portable launcher accepted an arbitrary entrypoint")
 
+    # Windows has no exec: the launcher must wait for a child on the same stdio.
+    calls: list[tuple[str, list[str]]] = []
+    entry = ROOT / "core-mcp" / "server.py"
+    code = launcher.launch_server(
+        entry,
+        platform_name="nt",
+        execv=lambda path, args: calls.append(("execv", list(args))),
+        run_child=lambda args: calls.append(("child", list(args))) or 7,
+    )
+    assert code == 7 and calls == [("child", [sys.executable, "-B", str(entry)])], calls
+    calls.clear()
+    launcher.launch_server(
+        entry,
+        platform_name="posix",
+        execv=lambda path, args: calls.append(("execv", list(args))),
+        run_child=lambda args: calls.append(("child", list(args))) or 0,
+    )
+    assert calls == [("execv", [sys.executable, "-B", str(entry)])], calls
+
     assert setup.resolve_portable_path(ROOT, "evidence") == (ROOT / "evidence").resolve()
     absolute = ROOT / "absolute-case"
     assert setup.resolve_portable_path(ROOT / "ignored", absolute) == absolute.resolve()

@@ -398,6 +398,85 @@ def check_output_limit(m: types.ModuleType, root: Path) -> None:
     assert roomy["output_limited"] is False and roomy["exit_code"] == 0, roomy
 
 
+def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    """Large pages are trimmed at the tail and continue from the first trimmed row."""
+    rows = [{"n": index, "text": "x" * 1000} for index in range(10)]
+    data = {
+        "status": "SUCCESS",
+        "records": rows,
+        "returned_record_count": 10,
+        "record_offset": 20,
+        "next_record_offset": None,
+        "truncated": False,
+        "warnings": [],
+    }
+    fitted = m.fit_page_to_budget(
+        data,
+        list_key="records",
+        offset_key="record_offset",
+        next_key="next_record_offset",
+        returned_key="returned_record_count",
+        budget=3500,
+    )
+    assert [row["n"] for row in fitted["records"]] == [0, 1, 2], fitted["records"]
+    assert fitted["next_record_offset"] == 23 and fitted["returned_record_count"] == 3
+    assert fitted["status"] == "DEGRADED" and fitted["response_size_limited"] is True
+    assert "record_offset=23" in fitted["note"] and data["records"] is rows and len(rows) == 10
+    single = m.fit_page_to_budget(
+        dict(data, records=[{"text": "y" * 9000}]),
+        list_key="records",
+        offset_key="record_offset",
+        next_key="next_record_offset",
+        returned_key="returned_record_count",
+        budget=100,
+    )
+    assert len(single["records"]) == 1 and "response_size_limited" not in single
+    assert m.fit_records({"error": "boom"}) == {"error": "boom"}
+
+    def fake_hayabusa(config, args):
+        output = Path(args[args.index("-o") + 1])
+        lines = [
+            {"RuleTitle": "Logon Failure (Wrong Password)", "Level": "low", "Details": "d" * 2000, "n": n}
+            for n in range(60)
+        ]
+        lines += [{"RuleTitle": "Service Installed", "Level": "high", "n": 60 + n} for n in range(2)]
+        output.write_text("\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8")
+        return 0, "", ""
+
+    original = m.run_hayabusa
+    m.run_hayabusa = fake_hayabusa
+    try:
+        envelope = m.analyze_evtx_with_hayabusa(str(files["evtx"]), "low", 1000, response_format="evidence_v1")
+        page = envelope["data"]
+        assert page["response_size_limited"] is True and 0 < page["returned_record_count"] < 62, page["note"]
+        assert page["next_record_offset"] == page["returned_record_count"]
+        assert len(json.dumps(page["records"])) <= m.MAX_RESPONSE_LIST_CHARS + 5000
+        assert page["rule_title_counts"] == [
+            {"rule_title": "Logon Failure (Wrong Password)", "level": "low", "count": 60},
+            {"rule_title": "Service Installed", "level": "high", "count": 2},
+        ], page["rule_title_counts"]
+        assert page["rule_title_count_complete"] is True
+        rest = m.analyze_evtx_with_hayabusa(
+            str(files["evtx"]), "low", 1000, response_format="evidence_v1",
+            record_offset=page["next_record_offset"], fields=["n"],
+        )
+        assert rest["data"]["records"][0] == {"n": page["next_record_offset"]}
+        assert rest["data"]["next_record_offset"] is None and "response_size_limited" not in rest["data"]
+        filtered = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "low", 5, contains_any=["service"])
+        assert filtered["rule_title_counts"] == [{"rule_title": "Service Installed", "level": "high", "count": 2}]
+    finally:
+        m.run_hayabusa = original
+
+    archive = files["zip"].parent / "wide.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for index in range(400):
+            handle.writestr(f"C/Windows/Prefetch/{'A' * 60}{index:04d}.EXE-11111111.pf", b"SCCA")
+    inventory = m.inventory_archive_members(str(archive), 1000, False, "evidence_v1")["data"]
+    assert inventory["response_size_limited"] is True and inventory["member_count"] == 400
+    assert inventory["next_member_offset"] == inventory["returned_member_count"] < 400
+    assert "member_offset=" in inventory["note"]
+
+
 def main() -> None:
     t = load_tools_test()
     m = t.load_module()
@@ -413,6 +492,7 @@ def main() -> None:
             check_eztools(m, t, cfg, files)
             check_hayabusa(m, cfg, files)
             check_inventory(m, cfg, files)
+            check_budget(m, cfg, files)
         finally:
             m.CONFIG = original_config
     print("artifact-forensic selection tests passed.")

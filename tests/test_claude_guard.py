@@ -83,22 +83,69 @@ def activate(
     return output
 
 
+def hook_argv(entry: dict, project: Path) -> list[str]:
+    """The argument vector Claude Code spawns for an exec-form hook (no shell)."""
+    assert entry["command"] == "python" and isinstance(entry.get("args"), list), entry
+    args = [str(arg).replace("${CLAUDE_PROJECT_DIR}", str(project)) for arg in entry["args"]]
+    return [sys.executable, *args]
+
+
+def run_argv(argv: list[str], payload: dict) -> subprocess.CompletedProcess:
+    environment = dict(os.environ)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    return subprocess.run(
+        argv,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=environment,
+        timeout=30,
+        check=False,
+    )
+
+
 def test_settings_wiring() -> None:
     settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
     hooks = settings["hooks"]
     pre_matcher = hooks["PreToolUse"][0]["matcher"]
     for tool in ("Bash", "PowerShell", "Write", "Edit", "Agent", "Read", "mcp__"):
         assert tool in pre_matcher, tool
-    assert "pre-tool-use" in hooks["PreToolUse"][0]["hooks"][0]["command"]
-    assert hooks["PostToolUse"][0]["matcher"] == "mcp__myirteam-core__resolve_investigation_intent"
-    assert "post-tool-use" in hooks["PostToolUse"][0]["hooks"][0]["command"]
-    assert "user-prompt-submit" in hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
     for tool in ("ListMcpResourcesTool", "ReadMcpResourceTool"):
         assert tool in pre_matcher, tool
-    # Only PreToolUse may block; a hook that cannot start must never block prompts.
-    assert hooks["PostToolUse"][0]["hooks"][0]["command"].endswith("|| exit 0")
-    assert hooks["UserPromptSubmit"][0]["hooks"][0]["command"].endswith("|| exit 0")
-    assert not hooks["PreToolUse"][0]["hooks"][0]["command"].endswith("|| exit 0")
+    assert hooks["PostToolUse"][0]["matcher"] == "mcp__myirteam-core__resolve_investigation_intent"
+    pre_hook = hooks["PreToolUse"][0]["hooks"][0]
+    post_hook = hooks["PostToolUse"][0]["hooks"][0]
+    prompt_hook = hooks["UserPromptSubmit"][0]["hooks"][0]
+    # Exec form: no shell, so the hooks behave the same in Git Bash, sh, and PowerShell.
+    for entry in (pre_hook, post_hook, prompt_hook):
+        assert "shell" not in entry and "|" not in entry["command"], entry
+        assert all("$CLAUDE_PROJECT_DIR" not in str(arg) for arg in entry["args"]), entry
+    assert pre_hook["args"] == ["${CLAUDE_PROJECT_DIR}/.claude/hooks/investigation_guard.py", "pre-tool-use"]
+    assert pre_hook["onFailure"] == "block"
+    assert post_hook["args"][-1] == "post-tool-use" and prompt_hook["args"][-1] == "user-prompt-submit"
+
+    # Only PreToolUse may block; a guard that cannot start must never block prompts.
+    with tempfile.TemporaryDirectory() as temp_dir:
+        project = Path(temp_dir).resolve()
+        missing_prompt = run_argv(hook_argv(prompt_hook, project), {"prompt": "hello"})
+        assert missing_prompt.returncode == 0, missing_prompt.stderr
+        missing_post = run_argv(hook_argv(post_hook, project), {"tool_name": "x"})
+        assert missing_post.returncode == 0, missing_post.stderr
+        missing_pre = run_argv(hook_argv(pre_hook, project), {"tool_name": "Bash"})
+        assert missing_pre.returncode == 2, missing_pre.returncode
+
+        hooks_dir = project / ".claude" / "hooks"
+        hooks_dir.mkdir(parents=True)
+        (hooks_dir / GUARD.name).write_bytes(GUARD.read_bytes())
+        present_prompt = run_argv(
+            hook_argv(prompt_hook, project),
+            {"session_id": SESSION, "hook_event_name": "UserPromptSubmit", "prompt": "hello"},
+        )
+        assert present_prompt.returncode == 0, present_prompt.stderr
+        unknown = run_argv([*hook_argv(prompt_hook, project)[:-1], "no-such-event"], {})
+        assert unknown.returncode == 0 and "unknown event" in unknown.stderr, unknown.stderr
+
     assert "mcp__ir-collect__collect_triage_package" in settings["permissions"]["ask"]
     # The guard, its configuration, its state, and the ledger are never editable
     # through Claude Code file tools, in or outside investigation mode.
