@@ -65,6 +65,7 @@ def read_csv_outputs(
     deadline = None if time_budget_seconds is None else time.monotonic() + time_budget_seconds
     output_files = sorted(run_dir.glob("*.csv"), key=lambda item: item.name.lower())
     records: list[dict[str, Any]] = []
+    shortened_rows: list[int] = []
     errors: list[str] = []
     record_count = 0
     matched = 0
@@ -96,6 +97,13 @@ def read_csv_outputs(
                     projected = selection.project(
                         {field: _bounded_text(value) for field, value in zip(fields, padded, strict=True)}
                     )
+                    cut = {
+                        field
+                        for field, value in zip(fields, padded, strict=True)
+                        if value is not None and len(str(value)) > MAX_TEXT_FIELD
+                    }
+                    if cut.intersection(projected):
+                        shortened_rows.append(len(records))
                     records.append({"source_csv": path.name, **projected})
         except (OSError, csv.Error) as exc:
             if len(errors) < MAX_PARSE_ERRORS:
@@ -109,6 +117,8 @@ def read_csv_outputs(
         "scan_complete": scan_complete,
         "unknown_fields": selection.unknown_fields(seen_fields),
         "records": records,
+        # Indexes into records of rows with a value cut to MAX_TEXT_FIELD characters.
+        "shortened_record_indexes": shortened_rows,
         "parse_errors": errors,
         "truncated": matched > selection.offset + len(records) or not scan_complete,
     }
@@ -158,6 +168,7 @@ SEVERE_LEVELS = frozenset({"crit", "critical", "high"})
 # rule_title_counts sits beside the page of records, which has its own budget; keep the
 # two together under the client's result size.
 MAX_RULE_TITLE_COUNTS_CHARS = 12_000
+PROTECTED_BUSIEST_TITLES = 10
 
 
 def _fit_rule_titles(
@@ -169,13 +180,20 @@ def _fit_rule_titles(
         return sum(len(json.dumps([title, level, count])) + 40 for (title, level), count in items)
 
     kept = list(chosen)
-    for severe_pass in (False, True):
+    busiest = {key for key, _ in sorted(chosen, key=lambda item: -item[1])[:PROTECTED_BUSIEST_TITLES]}
+
+    def is_severe(key: tuple[str, str]) -> bool:
+        return key[1].casefold() in SEVERE_LEVELS
+
+    # Drop order: other titles outside the busiest few, then high and critical, then the rest.
+    passes = (
+        lambda key: not is_severe(key) and key not in busiest,
+        is_severe,
+        lambda key: True,
+    )
+    for droppable in passes:
         while kept and size(kept) > MAX_RULE_TITLE_COUNTS_CHARS:
-            candidates = [
-                index
-                for index, ((_, level), _) in enumerate(kept)
-                if (level.casefold() in SEVERE_LEVELS) == severe_pass
-            ]
+            candidates = [index for index, (key, _) in enumerate(kept) if droppable(key)]
             if not candidates:
                 break
             rarest = min(candidates, key=lambda index: (kept[index][1], -index))

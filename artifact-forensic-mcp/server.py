@@ -91,6 +91,7 @@ from artifact_forensic.common import (  # noqa: F401
     _bounded_metadata,
     _bounded_text,
     MAX_RULE_TITLE_COUNTS_CHARS,
+    PROTECTED_BUSIEST_TITLES,
     MAX_SEVERE_RULE_TITLES,
     MAX_TRACKED_RULE_TITLES,
     RuleTitleCounter,
@@ -943,7 +944,7 @@ def analyze_evtx_with_hayabusa_impl(
             )
             warnings.append(
                 f"rule_title_counts lists {len(parsed['rule_title_counts'])} of {bound}"
-                f"{parsed['distinct_rule_title_count']} rule titles (the busiest, plus {severe}); "
+                f"{parsed['distinct_rule_title_count']} rule titles, including {severe}; "
                 "narrow the request with contains_any to count the rest."
             )
         if source_kind == "file" and source_digest_after != source_digest_before:

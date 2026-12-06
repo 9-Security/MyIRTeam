@@ -24,7 +24,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/investigation_guard.py\" pre-tool-use",
+            "command": "python",
+            "args": [
+              "-I",
+              "-X",
+              "utf8",
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/investigation_guard.py",
+              "pre-tool-use"
+            ],
+            "onFailure": "block",
             "timeout": 15
           }
         ]
@@ -36,7 +44,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/investigation_guard.py\" post-tool-use || exit 0",
+            "command": "python",
+            "args": [
+              "-I",
+              "-X",
+              "utf8",
+              "-c",
+              "import os, runpy, sys; script = sys.argv[1]; sys.argv = sys.argv[1:]; os.path.isfile(script) and runpy.run_path(script, run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/investigation_guard.py",
+              "post-tool-use"
+            ],
             "timeout": 15
           }
         ]
@@ -47,7 +64,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/investigation_guard.py\" user-prompt-submit || exit 0",
+            "command": "python",
+            "args": [
+              "-I",
+              "-X",
+              "utf8",
+              "-c",
+              "import os, runpy, sys; script = sys.argv[1]; sys.argv = sys.argv[1:]; os.path.isfile(script) and runpy.run_path(script, run_name='__main__')",
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/investigation_guard.py",
+              "user-prompt-submit"
+            ],
             "timeout": 15
           }
         ]

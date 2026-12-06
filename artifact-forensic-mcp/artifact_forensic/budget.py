@@ -31,7 +31,11 @@ UNREACHABLE_MARKER = "lie beyond the largest"
 SHORTENED_PREFIX = "Long values in returned rows were shortened"
 # One row may use at most this share of the budget; wider rows keep their first fields.
 MAX_ROW_CHARS = 20_000
-HASH_WARNING_PREFIXES = ("SHA-256 hashing stopped", "SHA-256 could not be computed")
+HASH_WARNING_PREFIXES = (
+    "SHA-256 hashing stopped",
+    "SHA-256 could not be computed",
+    "SHA-256 is missing",
+)
 
 
 @dataclass(frozen=True)
@@ -174,7 +178,6 @@ def _mark_limited(shaped: dict[str, Any]) -> None:
 
 
 MIN_NESTED_CHARS = 200
-TRUNCATION_MARKERS = ("TRUNCATED]",)  # "...[TRUNCATED]", "[n ITEMS TRUNCATED]", ...
 
 
 def _bound_value(value: Any, limit: int) -> Any:
@@ -195,52 +198,59 @@ def _bound_value(value: Any, limit: int) -> Any:
                 continue
             kept[key] = item
             used += size
-        kept["_omitted_field_count"] = omitted
+        if omitted:
+            kept["_omitted_field_count"] = omitted
         return kept
     if isinstance(value, list):
         items: list[Any] = []
         used = _size(["[0 ITEMS TRUNCATED]"])
         for item in value:
+            room = limit - used
+            if _size(item) > room and isinstance(item, (dict, list)) and room >= MIN_NESTED_CHARS:
+                item = _bound_value(item, room)
             size = _size(item)
             if used + size > limit:
                 break
             items.append(item)
             used += size
-        return items + [f"[{len(value) - len(items)} ITEMS TRUNCATED]"]
+        if len(items) < len(value):
+            items.append(f"[{len(value) - len(items)} ITEMS TRUNCATED]")
+        return items
     return "[VALUE TRUNCATED]"
 
 
-def bound_row(row: Any, limit: int = MAX_ROW_CHARS) -> Any:
-    """Shorten long strings, then keep a row within ``limit`` characters."""
-    return _bound_value(shorten_strings(row), limit)
+def bound_row(row: Any, limit: int = MAX_ROW_CHARS) -> tuple[Any, bool]:
+    """Shorten long strings, then keep a row within ``limit`` characters.
 
-
-def _was_shortened(value: Any, depth: int = 0) -> bool:
-    """True when a value carries a truncation mark, from here or from the parser."""
-    if depth >= MAX_JSON_DEPTH:
-        return True
-    if isinstance(value, str):
-        return value.endswith(TRUNCATION_MARKERS)
-    if isinstance(value, dict):
-        return "_omitted_field_count" in value or any(
-            _was_shortened(item, depth + 1) for item in value.values()
-        )
-    if isinstance(value, list):
-        return any(_was_shortened(item, depth + 1) for item in value)
-    return False
+    Returns the row and whether anything in it was changed.
+    """
+    bounded = _bound_value(shorten_strings(row), limit)
+    return bounded, bounded != row
 
 
 def fit_records(data: Any) -> Any:
-    """Bound each returned row, fit the page to the budget, and report shortened values."""
+    """Bound each returned row, fit the page to the budget, and report shortened values.
+
+    Shortening is tracked where it happens (here, and in the CSV reader's
+    shortened_record_indexes), never inferred from the evidence text itself.
+    """
     if not isinstance(data, dict) or not isinstance(data.get("records"), list):
         return data
-    shaped = fit_page_to_budget({**data, "records": [bound_row(row) for row in data["records"]]}, RECORDS)
-    if any(_was_shortened(row) for row in shaped["records"]):
-        shaped = dict(shaped)
+    bounded = [bound_row(row) for row in data["records"]]
+    shortened = {index for index, (_, changed) in enumerate(bounded) if changed}
+    shortened.update(
+        index for index in data.get("shortened_record_indexes") or [] if isinstance(index, int)
+    )
+    shaped = dict(fit_page_to_budget({**data, "records": [row for row, _ in bounded]}, RECORDS))
+    returned = sorted(index for index in shortened if 0 <= index < len(shaped["records"]))
+    if "shortened_record_indexes" in data or returned:
+        shaped["shortened_record_indexes"] = returned
+    if returned:
         warnings = [str(warning) for warning in shaped.get("warnings") or []]
         warnings.append(
-            f"{SHORTENED_PREFIX} (strings over {MAX_TEXT_FIELD} characters, rows over "
-            f"{MAX_ROW_CHARS}); ask for fewer fields to see more of one row."
+            f"{SHORTENED_PREFIX} in {len(returned)} returned row(s) (strings over {MAX_TEXT_FIELD} "
+            f"characters, rows over {MAX_ROW_CHARS}; see shortened_record_indexes); ask for fewer "
+            "fields to see more of one row."
         )
         shaped["warnings"] = warnings
         shaped["note"] = "; ".join(warnings)
@@ -268,13 +278,15 @@ def fit_files(data: Any) -> Any:
     shaped["hashed_bytes"] = sum(
         int(entry.get("size_bytes") or 0) for entry in files if entry.get("sha256")
     )
-    if files and all(entry.get("sha256") for entry in files):
-        # Every kept file has a digest: hashing gaps were in files left out of this page.
-        warnings = [
-            warning
-            for warning in shaped.get("warnings") or []
-            if not str(warning).startswith(HASH_WARNING_PREFIXES)
-        ]
+    warnings = [str(warning) for warning in shaped.get("warnings") or []]
+    if any(warning.startswith(HASH_WARNING_PREFIXES) for warning in warnings):
+        # Those warnings counted files that may be off this page; restate them for the kept files.
+        warnings = [warning for warning in warnings if not warning.startswith(HASH_WARNING_PREFIXES)]
+        missing = sum(1 for entry in files if not entry.get("sha256"))
+        if missing:
+            warnings.append(
+                f"SHA-256 is missing for {missing} returned file(s) (hashing budget or read errors)."
+            )
         shaped["warnings"] = warnings
         shaped["note"] = "; ".join(warnings) if warnings else None
     return shaped

@@ -463,10 +463,25 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     listy = m.fit_records(dict(data, records=[["v" * 20] * 3000]))
     assert len(json.dumps(listy["records"])) <= m.MAX_ROW_CHARS + 100
     assert listy["records"][0][-1].endswith("ITEMS TRUNCATED]")
-    # A cell the CSV reader already cut carries the same mark and is reported too.
-    csv_cut = m.fit_records(dict(data, records=[{"Payload": "p" * 2000 + "...[TRUNCATED]"}], warnings=[]))
+    # A cell the CSV reader already cut is reported through shortened_record_indexes.
+    csv_dir = files["zip"].parent / "csv-out"
+    csv_dir.mkdir()
+    (csv_dir / "out.csv").write_text(
+        "Id,Payload\n1,short\n2," + "p" * 5000 + "\n", encoding="utf-8"
+    )
+    read = m.read_csv_outputs(csv_dir, 10)
+    assert read["shortened_record_indexes"] == [1], read["shortened_record_indexes"]
+    csv_cut = m.fit_records(dict(data, **read, warnings=[]))
     assert csv_cut["values_shortened"] is True and csv_cut["status"] == "DEGRADED"
+    assert csv_cut["shortened_record_indexes"] == [1]
     assert csv_cut["artifact_coverage"]["evtx"]["parse_status"] == "PARSED_WITH_LIMITATIONS"
+    projected = m.read_csv_outputs(csv_dir, 10, m.validate_row_selection(0, None, ["Id"]))
+    assert projected["shortened_record_indexes"] == [], "a cut field that was not returned is not reported"
+    # Evidence text that merely looks like a truncation mark is not a limitation.
+    literal = m.fit_records(
+        dict(data, records=[{"Message": "Argument list [TRUNCATED]", "_omitted_field_count": 3}], warnings=[])
+    )
+    assert "values_shortened" not in literal and literal["status"] == "SUCCESS", literal.get("warnings")
     # A long value in a row trimmed off the page is not reported for the returned rows.
     later = [{"n": i, "text": "x" * 1000} for i in range(60)] + [{"n": 60, "text": "L" * 5000}]
     paged = m.fit_records(dict(data, records=later, record_offset=0, warnings=[]))
@@ -477,6 +492,11 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     kept_details = nested_row["records"][0]["Details"]
     assert "k00" in kept_details and kept_details["_omitted_field_count"] > 0, kept_details.keys()
     assert nested_row["records"][0]["RuleTitle"] == "t"
+    assert "_omitted_field_count" not in nested_row["records"][0], "nothing was omitted at the top level"
+    # A large object inside a list keeps its leading fields too.
+    in_list = m.fit_records(dict(data, records=[{"RuleTitle": "t", "Events": [details]}], warnings=[]))
+    event = in_list["records"][0]["Events"][0]
+    assert isinstance(event, dict) and "k00" in event and event["_omitted_field_count"] > 0, event
     plain = m.fit_records(dict(data, records=[{"n": 1}], warnings=[]))
     assert "values_shortened" not in plain and plain["status"] == "SUCCESS"
     assert m.fit_records({"error": "boom"}) == {"error": "boom"}
@@ -544,8 +564,9 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     assert summary["distinct_rule_title_count"] == m.MAX_TRACKED_RULE_TITLES + m.MAX_SEVERE_RULE_TITLES + 5
     assert 0 < summary["severe_rule_titles_listed"] <= m.MAX_SEVERE_RULE_TITLES
     assert len(json.dumps(summary["rule_title_counts"])) <= m.MAX_RULE_TITLE_COUNTS_CHARS
-    # The size cap drops other levels before high and critical ones.
-    assert all(entry["level"] == "high" for entry in summary["rule_title_counts"])
+    # The size cap drops other levels before high and critical ones, but keeps the busiest few.
+    other_levels = [entry for entry in summary["rule_title_counts"] if entry["level"] != "high"]
+    assert len(other_levels) == m.PROTECTED_BUSIEST_TITLES, len(other_levels)
 
     long_titles = m.RuleTitleCounter()
     for index in range(300):
@@ -596,6 +617,20 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     )
     assert hashed_page["response_size_limited"] is True
     assert not any(w.startswith("SHA-256") for w in hashed_page["warnings"]), hashed_page["warnings"]
+    mixed = m.fit_files(
+        {
+            "status": "DEGRADED",
+            "files": [{"relative_path": "b" * 300, "extension": ".bin", "size_bytes": 4, "sha256": None}]
+            + [{"relative_path": "a" * 300, "extension": ".bin", "size_bytes": 4, "sha256": "f" * 64}] * 199,
+            "file_offset": 0,
+            "matched_file_count": 400,
+            "returned_file_count": 200,
+            "warnings": ["SHA-256 could not be computed for 5 readable files."],
+        }
+    )
+    assert [w for w in mixed["warnings"] if w.startswith("SHA-256")] == [
+        "SHA-256 is missing for 1 returned file(s) (hashing budget or read errors)."
+    ], mixed["warnings"]
     assert any(w.startswith("Skipped 1 symbolic") for w in hashed_page["warnings"])
     nested = folder / "sub dir"
     nested.mkdir()
