@@ -148,8 +148,16 @@ def _root_pattern(root: PurePath) -> re.Pattern[str] | None:
         end = r"(?=[\\/])"
     else:
         end = r"(?=$|[\\/\s:'\"),;\]}>]|\.(?:$|[\s'\"),;\]}>]))"
-    # Never start inside a word or a longer path.
-    return re.compile(r"(?<![\w\\/.-])" + prefix + body + end, re.IGNORECASE)
+    if prefix:
+        # Never start inside a word, a longer path, or after "C:" or "https:".
+        start = r"(?<![\w\\/.:-])"
+    elif re.fullmatch(r"[A-Za-z]:", parts[0]):
+        # A drive path may follow \\?\ or file:///, but never a word character.
+        start = r"(?<![\w.-])"
+    else:
+        # A relative root never starts inside a word or a longer path.
+        start = r"(?<![\w\\/.-])"
+    return re.compile(start + prefix + body + end, re.IGNORECASE)
 
 
 def redact_local_paths(text: str, roots: dict[str, Path]) -> str:

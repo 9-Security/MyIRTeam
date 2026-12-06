@@ -1000,9 +1000,17 @@ def test_review_round7_fixes() -> None:
     assert nested.sub("<dataset>", "/home/a/ds/a.evtx and /other/home/a/ds/b.evtx") == (
         "<dataset>/a.evtx and /other/home/a/ds/b.evtx"
     )
-    unc = _root_pattern(PureWindowsPath(r"\server\share\data"))
+    unc = _root_pattern(PureWindowsPath(r"\\server\share\data"))
     assert unc is not None
     assert unc.sub("<dataset>", r"denied: '\\server\share\data\a.evtx'") == r"denied: '<dataset>\a.evtx'"
+    assert unc.sub("<dataset>", r"denied: '\\\\server\\share\\data\\a.evtx'") == r"denied: '<dataset>\\a.evtx'"
+    repr_drive = r"OSError: 'C:\\server\\share\\data\\a.evtx'"
+    assert unc.sub("<dataset>", repr_drive) == repr_drive
+    assert posix.sub("<work>", "See https://work/docs") == "See https://work/docs"
+    # Drive paths behind a verbatim prefix or in a file URI are still redacted.
+    users = {"dataset": Path("C:/Users/x/ds")}
+    assert redact_local_paths(r"Failed to open \\?\C:\Users\x\ds\a.evtx", users) == r"Failed to open \\?\<dataset>\a.evtx"
+    assert redact_local_paths("file:///C:/Users/x/ds/a.evtx", users) == "file:///<dataset>/a.evtx"
     # Paths followed by a sentence end or a closing bracket are redacted; siblings are not.
     roots = {"dataset": Path("D:/data/set")}
     assert redact_local_paths(r"Missing directory D:\data\set.", roots) == "Missing directory <dataset>."
@@ -1024,6 +1032,16 @@ def test_review_round7_fixes() -> None:
         )
         stats = read_evtx_header(gap_over_bad)
         assert stats["record_count"] == 10 and stats["chunks_contiguous_beyond_header"] == 0
+        gap_over_empty = Path(tmp) / "gap_over_empty.evtx"
+        gap_over_empty.write_bytes(
+            build_synthetic_evtx(
+                [(1, 10, CHUNK_MAGIC), (11, 0xFFFFFFFFFFFFFFFF, CHUNK_MAGIC), (11, 20, CHUNK_MAGIC)],
+                header_chunk_count=2,
+            )
+        )
+        stats = read_evtx_header(gap_over_empty)
+        assert stats["record_count"] == 10 and stats["chunks_contiguous_beyond_header"] == 0
+        assert stats["chunks_beyond_header"] == 1 and stats["records_beyond_header"] == 10
 
     # Indeterminate non-attack files are listed, but only attack files widen the lower bound.
     key_av = {"expected_event_ids": ["1151"], "category": "antivirus"}
