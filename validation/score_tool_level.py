@@ -102,6 +102,24 @@ def evtx_ecmd_byte_limited(evtx_block: dict[str, Any]) -> bool:
     return any("byte limit" in str(w).lower() for w in warnings)
 
 
+_EVTX_ECMD_HARD_WARNING_MARKERS = (
+    "returned exit code",
+    "timeout",
+    "could not be fully parsed",
+    "source artifact changed",
+)
+
+
+def evtx_ecmd_failed(evtx_block: dict[str, Any]) -> bool:
+    if evtx_block.get("error"):
+        return True
+    for warning in evtx_block.get("warnings") or []:
+        lower = str(warning).lower()
+        if any(marker in lower for marker in _EVTX_ECMD_HARD_WARNING_MARKERS):
+            return True
+    return False
+
+
 def header_record_count(item: dict[str, Any]) -> int | None:
     block = item.get("evtx_header")
     if not isinstance(block, dict) or block.get("error"):
@@ -109,29 +127,41 @@ def header_record_count(item: dict[str, Any]) -> int | None:
     return int(block.get("record_count") or 0)
 
 
-def resolve_event_denominator(items: list[dict[str, Any]]) -> tuple[int, str, int, list[dict[str, Any]]]:
-    """Return (denominator, source, evtx_ecmd_sum, ecmd_below_header_list)."""
+def item_event_records(item: dict[str, Any]) -> tuple[int, str]:
+    """Return (record count for denominators, source tag)."""
+    evtx = item.get("evtx_ecmd") or {}
+    if evtx_ecmd_failed(evtx):
+        return 0, "evtx_ecmd_fallback"
+    header_count = header_record_count(item)
+    if header_count is not None:
+        return header_count, "evtx_header"
+    _ids, ecmd_count, _trunc = extract_evtx_event_ids(evtx)
+    return ecmd_count, "evtx_ecmd_fallback"
+
+
+def resolve_event_denominator(
+    items: list[dict[str, Any]],
+) -> tuple[int, str, int, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (denominator, source, evtx_ecmd_sum, below_header, above_header)."""
     ecmd_total = 0
     denominator = 0
     below_header: list[dict[str, Any]] = []
+    above_header: list[dict[str, Any]] = []
+    sources: set[str] = set()
 
     if not items:
-        return 0, "evtx_ecmd_fallback", 0, []
-
-    use_header = all("evtx_header" in item for item in items)
+        return 0, "evtx_ecmd_fallback", 0, [], []
 
     for item in items:
         evtx = item.get("evtx_ecmd") or {}
-        if evtx.get("error"):
+        if evtx_ecmd_failed(evtx):
             continue
         _ids, ecmd_count, _trunc = extract_evtx_event_ids(evtx)
         ecmd_total += ecmd_count
         header_count = header_record_count(item)
-        if use_header:
-            if header_count is not None:
-                denominator += header_count
-            else:
-                denominator += ecmd_count
+        count, source = item_event_records(item)
+        denominator += count
+        sources.add(source)
         if header_count is not None and ecmd_count < header_count:
             below_header.append(
                 {
@@ -140,10 +170,24 @@ def resolve_event_denominator(items: list[dict[str, Any]]) -> tuple[int, str, in
                     "header_record_count": header_count,
                 }
             )
+        if header_count is not None and ecmd_count > header_count:
+            above_header.append(
+                {
+                    "relpath": item.get("relpath"),
+                    "evtx_ecmd_record_count": ecmd_count,
+                    "header_record_count": header_count,
+                }
+            )
 
-    if use_header:
-        return denominator, "evtx_header", ecmd_total, below_header
-    return ecmd_total, "evtx_ecmd_fallback", ecmd_total, below_header
+    if not sources:
+        return 0, "evtx_ecmd_fallback", ecmd_total, below_header, above_header
+    if sources == {"evtx_header"}:
+        denom_source = "evtx_header"
+    elif sources == {"evtx_ecmd_fallback"}:
+        denom_source = "evtx_ecmd_fallback"
+    else:
+        denom_source = "mixed"
+    return denominator, denom_source, ecmd_total, below_header, above_header
 
 
 def extract_evtx_event_ids(evtx_block: dict[str, Any]) -> tuple[set[str], int, bool]:
@@ -167,12 +211,19 @@ def hayabusa_has_level(hayabusa: dict[str, Any], minimum: str) -> bool:
     return False
 
 
+def _hayabusa_rows_for_expected_medium(hayabusa: dict[str, Any]) -> list[dict[str, Any]]:
+    medium_rows = hayabusa.get("medium_alert_events")
+    if medium_rows is not None:
+        return [r for r in medium_rows if isinstance(r, dict)]
+    return [
+        r
+        for r in (hayabusa.get("alert_events") or [])
+        if isinstance(r, dict) and level_at_least(r.get("level"), "medium")
+    ]
+
+
 def hayabusa_on_expected_medium(hayabusa: dict[str, Any], expected_ids: list[str]) -> bool:
-    for row in hayabusa.get("alert_events") or []:
-        if not isinstance(row, dict):
-            continue
-        if not level_at_least(row.get("level"), "medium"):
-            continue
+    for row in _hayabusa_rows_for_expected_medium(hayabusa):
         if any(expected_id_matches_event(row.get("event_id"), token) for token in expected_ids):
             return True
     return False
@@ -203,7 +254,7 @@ def score_labeled_file(per_file: dict[str, Any], key_entry: dict[str, Any]) -> d
     hayabusa = per_file.get("hayabusa") or {}
 
     hayabusa_tool_error = hayabusa_failed(hayabusa)
-    evtxecmd_tool_error = bool(evtx.get("error"))
+    evtxecmd_tool_error = evtx_ecmd_failed(evtx)
 
     event_ids, record_count, evtx_truncated = extract_evtx_event_ids(evtx)
     evtx_truncated = evtx_truncated or evtx_ecmd_byte_limited(evtx)
@@ -217,13 +268,22 @@ def score_labeled_file(per_file: dict[str, Any], key_entry: dict[str, Any]) -> d
     )
 
     on_expected = hayabusa_on_expected_medium(hayabusa, expected) if has_expected else False
-    hayabusa_truncated = bool(hayabusa.get("truncated") or hayabusa.get("partial"))
-    detected_on_expected_id_indeterminate = bool(
-        has_expected
-        and not hayabusa_tool_error
-        and hayabusa_truncated
-        and not on_expected
-    )
+    uses_medium_rows = hayabusa.get("medium_alert_events") is not None
+    if uses_medium_rows:
+        detected_on_expected_id_indeterminate = bool(
+            has_expected
+            and not hayabusa_tool_error
+            and bool(hayabusa.get("medium_truncated"))
+            and not on_expected
+        )
+    else:
+        hayabusa_truncated = bool(hayabusa.get("truncated") or hayabusa.get("partial"))
+        detected_on_expected_id_indeterminate = bool(
+            has_expected
+            and not hayabusa_tool_error
+            and hayabusa_truncated
+            and not on_expected
+        )
 
     return {
         "parsed": parsed,
@@ -280,7 +340,9 @@ def _pack_group(
         if labeled_file_excluded(item):
             continue
         rel = str(item["relpath"])
-        key_entry = key_by.get(rel, {})
+        if rel not in key_by:
+            continue
+        key_entry = key_by[rel]
         if not predicate(key_entry):
             continue
         scores = score_labeled_file(item, key_entry)
@@ -302,7 +364,12 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
 
     tactics = sorted({str(k.get("tactic_id") or "_none") for k in key_by.values()} | {"_none"})
     per_tactic = {
-        tactic: _pack_group(per_files, key_by, lambda k, t=tactic: str(k.get("tactic_id") or "_none") == t)
+        tactic: _pack_group(
+            per_files,
+            key_by,
+            lambda k, t=tactic: str(k.get("tactic_id") or "_none") == t
+            and str(k.get("category") or "tactic") in ATTACK_CATEGORIES,
+        )
         for tactic in tactics
         if any(
             str(key_by.get(str(item["relpath"]), {}).get("tactic_id") or "_none") == tactic
@@ -335,7 +402,9 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
         if labeled_file_excluded(item):
             excluded_files.append(labeled_file_exclusion(item))
             continue
-        key_entry = key_by.get(rel, {})
+        if rel not in key_by:
+            continue
+        key_entry = key_by[rel]
         scores = score_labeled_file(item, key_entry)
         if scores.get("expected_ids_truncated"):
             truncated_expected.append(rel)
@@ -346,8 +415,16 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
             hayabusa_tool_errors.append({"relpath": rel, "error": hayabusa_failure_text(hayabusa)})
         if scores.get("evtxecmd_tool_error"):
             evtx = item.get("evtx_ecmd") or {}
+            detail = evtx.get("error")
+            if not detail:
+                hard = [
+                    str(w)
+                    for w in (evtx.get("warnings") or [])
+                    if any(m in str(w).lower() for m in _EVTX_ECMD_HARD_WARNING_MARKERS)
+                ]
+                detail = "; ".join(hard) if hard else "EvtxECmd failed"
             evtxecmd_tool_errors.append(
-                {"relpath": rel, "error": truncate_tool_error_text(evtx.get("error"))}
+                {"relpath": rel, "error": truncate_tool_error_text(detail)}
             )
         category = str(key_entry.get("category") or "tactic")
         if category not in ATTACK_CATEGORIES:
@@ -371,7 +448,7 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
         if labeled_file_excluded(item):
             continue
         evtx = item.get("evtx_ecmd") or {}
-        if evtx.get("error"):
+        if evtx_ecmd_failed(evtx):
             continue
         header_count = header_record_count(item)
         if header_count is None:
@@ -390,6 +467,16 @@ def accumulate_labeled(per_files: list[dict[str, Any]], key_by: dict[str, dict[s
                     "header_record_count": header_count,
                 }
             )
+
+    expected_medium = overall["detected_on_expected_id_medium"]
+    indeterminate_n = len(indeterminate_expected)
+    hit_n = int(expected_medium.get("hits") or 0)
+    scored_n = int(expected_medium.get("n") or 0)
+    lower_denom = scored_n + indeterminate_n
+    overall["detected_on_expected_id_medium_lower_bound"] = metric(
+        hit_n,
+        lower_denom,
+    )
 
     return {
         "overall": overall,
@@ -428,9 +515,7 @@ def baseline_breakdown(items: list[dict[str, Any]]) -> dict[str, Any]:
     for item in items:
         raw_header = item.get("evtx_header")
         header: dict[str, Any] = raw_header if isinstance(raw_header, dict) else {}
-        records = header_record_count(item)
-        if records is None:
-            _ids, records, _trunc = extract_evtx_event_ids(item.get("evtx_ecmd") or {})
+        records, _src = item_event_records(item)
         beyond_header += int(header.get("records_beyond_header") or 0)
         if records > 0:
             non_empty += 1
@@ -465,8 +550,7 @@ def score_baseline(per_files: list[dict[str, Any]]) -> dict[str, Any]:
     alert_counts: Counter[str] = Counter()
     medium_plus = 0
     high_plus = 0
-    title_counter: Counter[str] = Counter()
-    title_levels: dict[str, str] = {}
+    title_counter: Counter[tuple[str, str | None]] = Counter()
     rule_titles_partial_files: list[dict[str, Any]] = []
 
     for item in per_files:
@@ -482,12 +566,22 @@ def score_baseline(per_files: list[dict[str, Any]]) -> dict[str, Any]:
 
         evtx = item.get("evtx_ecmd") or {}
         hayabusa = item.get("hayabusa") or {}
-        evtx_err = evtx.get("error")
+        evtx_err = evtx.get("error") if evtx_ecmd_failed(evtx) else None
+        evtx_warnings_hard = (
+            evtx_ecmd_failed(evtx) and not evtx.get("error")
+        )
         hayabusa_err = hayabusa_failure_text(hayabusa) if hayabusa_failed(hayabusa) else None
-        if evtx_err or hayabusa_err:
+        if evtx_ecmd_failed(evtx) or hayabusa_err:
             entry: dict[str, Any] = {"relpath": item.get("relpath")}
             if evtx_err:
                 entry["evtx_ecmd_error"] = truncate_tool_error_text(evtx_err)
+            elif evtx_warnings_hard:
+                hard = [
+                    str(w)
+                    for w in (evtx.get("warnings") or [])
+                    if any(m in str(w).lower() for m in _EVTX_ECMD_HARD_WARNING_MARKERS)
+                ]
+                entry["evtx_ecmd_error"] = truncate_tool_error_text("; ".join(hard))
             if hayabusa_err:
                 entry["hayabusa_error"] = truncate_tool_error_text(hayabusa_err)
             files_tool_error.append(entry)
@@ -496,7 +590,11 @@ def score_baseline(per_files: list[dict[str, Any]]) -> dict[str, Any]:
         analyzed += 1
         analyzed_items.append(item)
         level_counts = hayabusa_level_counts(hayabusa)
-        if hayabusa.get("partial"):
+        medium_rows_used = hayabusa.get("medium_rule_title_counts") is not None
+        partial_titles = bool(hayabusa.get("medium_truncated")) if medium_rows_used else bool(
+            hayabusa.get("partial") or hayabusa.get("truncated")
+        )
+        if partial_titles:
             rule_titles_partial_files.append(
                 {
                     "relpath": str(item.get("relpath")),
@@ -509,17 +607,24 @@ def score_baseline(per_files: list[dict[str, Any]]) -> dict[str, Any]:
                 medium_plus += count
             if level_at_least(level, "high"):
                 high_plus += count
-        for alert in hayabusa.get("rule_title_counts") or []:
+        title_source = hayabusa.get("medium_rule_title_counts")
+        if title_source is None:
+            title_source = hayabusa.get("rule_title_counts") or []
+        for alert in title_source:
             if not isinstance(alert, dict):
                 continue
-            title = str(alert.get("rule_title"))
+            title = alert.get("rule_title")
+            if title is None or not str(title).strip():
+                continue
+            title_key = str(title)
             alert_level = alert.get("level")
             count = int(alert.get("count") or 0)
-            if level_at_least(str(alert_level) if alert_level else None, "medium") and title:
-                title_counter[title] += count
-                title_levels.setdefault(title, str(alert_level))
+            if level_at_least(str(alert_level) if alert_level is not None else None, "medium"):
+                title_counter[(title_key, str(alert_level) if alert_level is not None else None)] += count
 
-    denominator, denominator_source, ecmd_total, ecmd_below_header = resolve_event_denominator(analyzed_items)
+    denominator, denominator_source, ecmd_total, ecmd_below_header, ecmd_above_header = (
+        resolve_event_denominator(analyzed_items)
+    )
 
     return {
         "files_analyzed": analyzed,
@@ -530,12 +635,13 @@ def score_baseline(per_files: list[dict[str, Any]]) -> dict[str, Any]:
         "total_event_records": denominator,
         "total_evtx_ecmd_events": ecmd_total,
         "evtx_ecmd_record_count_below_header_files": ecmd_below_header,
+        "evtx_ecmd_record_count_above_header_files": ecmd_above_header,
         "hayabusa_alert_counts_by_level": dict(alert_counts),
         "alerts_per_1000_events_medium_plus": (1000.0 * medium_plus / denominator) if denominator else None,
         "alerts_per_1000_events_high_plus": (1000.0 * high_plus / denominator) if denominator else None,
         "top_rule_titles_medium_plus": [
-            {"rule_title": t, "count": c, "level": title_levels.get(t)}
-            for t, c in title_counter.most_common(25)
+            {"rule_title": t, "count": c, "level": level}
+            for (t, level), c in title_counter.most_common(25)
         ],
         "top_rule_titles_complete": not rule_titles_partial_files,
         "rule_titles_partial_files": rule_titles_partial_files,
@@ -543,6 +649,8 @@ def score_baseline(per_files: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def build_summary(per_files: list[dict[str, Any]], key_path: Path | None, dataset_id: str) -> dict[str, Any]:
+    if dataset_id not in LABELED_DATASETS and dataset_id != "evtx-baseline":
+        raise SystemExit(f"unknown dataset id: {dataset_id}")
     if dataset_id in LABELED_DATASETS:
         path = key_path or DEFAULT_KEYS[dataset_id]
         key = json.loads(path.read_text(encoding="utf-8"))
@@ -560,7 +668,11 @@ def main() -> None:
     parser.add_argument("--per-file", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--key", type=Path, default=None)
-    parser.add_argument("--dataset", default="evtx-to-mitre-attack")
+    parser.add_argument(
+        "--dataset",
+        default="evtx-to-mitre-attack",
+        choices=["evtx-to-mitre-attack", "evtx-baseline"],
+    )
     args = parser.parse_args()
 
     per_files = json.loads(args.per_file.read_text(encoding="utf-8"))

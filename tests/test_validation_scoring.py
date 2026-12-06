@@ -27,14 +27,17 @@ from validation.label_grammar import (  # noqa: E402
     token_is_short_for_review,
 )
 from validation.repo_paths import is_path_inside_repo, resolve_work_dir  # noqa: E402
+from validation.dataset_files import iter_dataset_evtx  # noqa: E402
 from validation.run_tool_level import (  # noqa: E402
     _derive_level_counts_from_record_counts,
     hayabusa_metrics_from_result,
+    redact_local_paths,
     run_hayabusa_with_exact_counts,
 )
 from validation.score_tool_level import (  # noqa: E402
     accumulate_labeled,
     build_summary,
+    evtx_ecmd_failed,
     metric,
     resolve_event_denominator,
     score_baseline,
@@ -148,7 +151,7 @@ def test_baseline_event_denominator_header_and_fallback() -> None:
         "evtx_ecmd": {"record_count": 100, "truncated": False, "event_ids": []},
         "hayabusa": {"alert_counts_by_level": {"medium": 2}, "rule_title_counts": []},
     }
-    denom, source, ecmd_sum, below = resolve_event_denominator([with_header])
+    denom, source, ecmd_sum, below, above = resolve_event_denominator([with_header])
     assert source == "evtx_header"
     assert denom == 200
     assert ecmd_sum == 100
@@ -596,6 +599,231 @@ def check_work_dir_guard() -> None:
         outside.rmdir()
 
 
+def test_dataset_file_listing_guards() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        normal = root / "nested" / "file.evtx"
+        normal.parent.mkdir(parents=True)
+        normal.write_bytes(b"x")
+        upper = root / "UPPER.EVTX"
+        upper.write_bytes(b"y")
+        fake_dir = root / "x.evtx"
+        fake_dir.mkdir()
+        listed = {p.name for p in iter_dataset_evtx(root)}
+        assert listed == {"file.evtx", "UPPER.EVTX"}
+
+        try:
+            import os
+
+            link_target = root / "outside.evtx"
+            link_target.write_bytes(b"z")
+            symlink = root / "linked.evtx"
+            os.symlink(link_target, symlink)
+            if symlink.is_symlink():
+                listed2 = {p.name for p in iter_dataset_evtx(root)}
+                assert "linked.evtx" not in listed2
+        except (OSError, NotImplementedError):
+            pass
+
+
+def test_redact_local_paths_substitutes_roots() -> None:
+    dataset = Path("D:/datasets/evtx").resolve()
+    text = f"failed under {dataset}\\subdir\\a.evtx and {dataset}/b.evtx"
+    redacted = redact_local_paths(
+        text,
+        {"dataset": dataset, "work": Path("C:/work"), "repo": ROOT, "home": Path.home()},
+    )
+    assert str(dataset) not in redacted
+    assert "<dataset>" in redacted
+
+
+def test_evtx_ecmd_failed_hard_warnings() -> None:
+    soft = {"record_count": 5, "warnings": ["truncated at max_records"], "event_ids": ["1"]}
+    assert not evtx_ecmd_failed(soft)
+    hard = {"warnings": ["EvtxECmd returned exit code 2"], "event_ids": []}
+    assert evtx_ecmd_failed(hard)
+    labeled = accumulate_labeled(
+        [
+            {
+                "relpath": "w.evtx",
+                "evtx_ecmd": hard,
+                "hayabusa": {"alert_counts_by_level": {}, "alert_events": []},
+            }
+        ],
+        {
+            "w.evtx": {
+                "expected_event_ids": ["1"],
+                "category": "tactic",
+                "tactic_id": "TA0001",
+            }
+        },
+    )
+    assert labeled["overall"]["expected_ids_seen"]["n"] == 0
+    assert len(labeled["evtxecmd_tool_errors"]) == 1
+
+
+def test_unkeyed_per_file_excluded_from_labeled_groups() -> None:
+    item = {
+        "relpath": "orphan.evtx",
+        "evtx_ecmd": {"record_count": 1, "event_ids": ["1"], "truncated": False},
+        "hayabusa": {
+            "truncated": False,
+            "alert_counts_by_level": {"medium": 1},
+            "alert_events": [],
+        },
+    }
+    labeled = accumulate_labeled([item], {})
+    assert labeled["overall"]["parsed"]["n"] == 0
+    assert labeled["key_coverage"]["per_file_missing_from_key"] == ["orphan.evtx"]
+    assert labeled["undetected_at_medium"] == []
+
+
+def test_per_tactic_respects_attack_category() -> None:
+    tactic_file = {
+        "relpath": "tactic.evtx",
+        "evtx_ecmd": {"record_count": 1, "event_ids": ["1"], "truncated": False},
+        "hayabusa": {
+            "truncated": False,
+            "alert_counts_by_level": {"medium": 1},
+            "alert_events": [],
+        },
+    }
+    av_file = {
+        "relpath": "av.evtx",
+        "evtx_ecmd": {"record_count": 1, "event_ids": ["1"], "truncated": False},
+        "hayabusa": {
+            "truncated": False,
+            "alert_counts_by_level": {"medium": 1},
+            "alert_events": [],
+        },
+    }
+    key_by = {
+        "tactic.evtx": {"category": "tactic", "expected_event_ids": ["1"], "tactic_id": "TA0001"},
+        "av.evtx": {"category": "antivirus", "expected_event_ids": ["1"], "tactic_id": "TA0099"},
+    }
+    labeled = accumulate_labeled([tactic_file, av_file], key_by)
+    assert labeled["per_tactic"]["TA0001"]["detected_medium"]["n"] == 1
+    assert labeled["per_tactic"].get("TA0099", {}).get("detected_medium", {}).get("n", 0) == 0
+
+
+def test_medium_alert_rows_and_lower_bound() -> None:
+    key = {"expected_event_ids": ["4688"], "category": "tactic", "tactic_id": "TA0002"}
+    hit = {
+        "relpath": "hit.evtx",
+        "evtx_ecmd": {"record_count": 1, "event_ids": ["4688"], "truncated": False},
+        "hayabusa": {
+            "truncated": True,
+            "medium_truncated": False,
+            "alert_counts_by_level": {"medium": 1},
+            "alert_events": [{"level": "medium", "event_id": "9999", "rule_title": "noise"}],
+            "medium_alert_events": [{"level": "medium", "event_id": "4688", "rule_title": "good"}],
+        },
+    }
+    miss = {
+        "relpath": "miss.evtx",
+        "evtx_ecmd": {"record_count": 1, "event_ids": ["4688"], "truncated": False},
+        "hayabusa": {
+            "truncated": True,
+            "medium_truncated": True,
+            "alert_counts_by_level": {"medium": 1},
+            "alert_events": [{"level": "medium", "event_id": "4688", "rule_title": "low only"}],
+            "medium_alert_events": [],
+        },
+    }
+    labeled = accumulate_labeled([hit, miss], {"hit.evtx": key, "miss.evtx": key})
+    bucket = labeled["overall"]["detected_on_expected_id_medium"]
+    assert bucket["hits"] == 1 and bucket["n"] == 1
+    assert labeled["detected_on_expected_id_indeterminate_files"] == ["miss.evtx"]
+    lower = labeled["overall"]["detected_on_expected_id_medium_lower_bound"]
+    assert lower["hits"] == 1 and lower["n"] == 2
+
+
+def test_label_description_unconsumed_remainder() -> None:
+    ids, desc, source = parse_expected_event_ids_from_stem("ID4688-7zip execution")
+    assert ids == ["4688"]
+    assert desc == "7zip execution"
+    assert source == "filename"
+    assert not expected_id_matches_event(1234, "x")
+    assert not expected_id_matches_event(1234, "4x8")
+
+
+def test_evtx_header_round6_behaviors() -> None:
+    chunk0_invalid_first = build_synthetic_evtx([(0, 5, CHUNK_MAGIC)])
+    with tempfile.NamedTemporaryFile(suffix=".evtx", delete=False) as tmp:
+        path = Path(tmp.name)
+        path.write_bytes(chunk0_invalid_first)
+    try:
+        stats = read_evtx_header(path)
+        assert stats["chunks_valid"] == 0
+        assert stats["error"] == "no valid chunk headers"
+    finally:
+        path.unlink(missing_ok=True)
+
+    contiguous = build_synthetic_evtx(
+        [(1, 10, CHUNK_MAGIC), (11, 20, CHUNK_MAGIC)],
+        header_chunk_count=1,
+    )
+    with tempfile.NamedTemporaryFile(suffix=".evtx", delete=False) as tmp:
+        path = Path(tmp.name)
+        path.write_bytes(contiguous)
+    try:
+        stats = read_evtx_header(path)
+        assert stats["record_count"] == 20
+        assert stats["chunks_contiguous_beyond_header"] == 1
+        assert stats["records_beyond_header"] == 0
+    finally:
+        path.unlink(missing_ok=True)
+
+    header_lists_more = build_synthetic_evtx([(1, 10, CHUNK_MAGIC)], header_chunk_count=5)
+    with tempfile.NamedTemporaryFile(suffix=".evtx", delete=False) as tmp:
+        path = Path(tmp.name)
+        path.write_bytes(header_lists_more)
+    try:
+        stats = read_evtx_header(path)
+        assert stats["error"] == "file holds fewer chunks than its header lists"
+    finally:
+        path.unlink(missing_ok=True)
+
+    header = bytearray(FILE_HEADER_BLOCK_SIZE)
+    header[0:8] = FILE_HEADER_MAGIC
+    struct.pack_into("<H", header, 42, 1)
+    struct.pack_into("<I", header, 120, 0x3)
+    chunk = bytearray(CHUNK_SIZE)
+    chunk[0:8] = CHUNK_MAGIC
+    struct.pack_into("<QQ", chunk, 8, 1, 3)
+    blob = bytes(header) + bytes(chunk)
+    with tempfile.NamedTemporaryFile(suffix=".evtx", delete=False) as tmp:
+        path = Path(tmp.name)
+        path.write_bytes(blob)
+    try:
+        stats = read_evtx_header(path)
+        assert stats["file_flags"] == 0x3
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_hayabusa_degraded_skips_supplemental_reruns() -> None:
+    class _DegradedModule:
+        def analyze_evtx_with_hayabusa_impl(
+            self,
+            _cfg: Any,
+            _path: str,
+            level: str,
+            _max_records: int,
+        ) -> dict[str, Any]:
+            assert level == "low"
+            return {
+                "status": "DEGRADED",
+                "truncated": True,
+                "warnings": ["Hayabusa returned non-zero exit code 1."],
+                "records": [],
+            }
+
+    result = run_hayabusa_with_exact_counts(_DegradedModule(), None, Path("x.evtx"), 1000)
+    assert result.get("supplemental_runs") is None
+    assert result["counts_exact"] == {"low": False, "medium": False, "high": False, "critical": False}
+
+
 def test_review_round5_fixes() -> None:
     key = {"expected_event_ids": ["4688"], "category": "tactic", "tactic_id": "TA0002"}
     degraded = {
@@ -692,6 +920,15 @@ def main() -> None:
     test_labeled_evtx_header_consistency()
     test_baseline_rule_titles_partial_files()
     test_review_round5_fixes()
+    test_dataset_file_listing_guards()
+    test_redact_local_paths_substitutes_roots()
+    test_evtx_ecmd_failed_hard_warnings()
+    test_unkeyed_per_file_excluded_from_labeled_groups()
+    test_per_tactic_respects_attack_category()
+    test_medium_alert_rows_and_lower_bound()
+    test_label_description_unconsumed_remainder()
+    test_evtx_header_round6_behaviors()
+    test_hayabusa_degraded_skips_supplemental_reruns()
     print("OK: validation scoring tests passed")
 
 

@@ -22,12 +22,12 @@ Changes to the standalone ledger package are listed in
 
 ### Fixed
 
-- `analyze_evtx_with_hayabusa` now passes Hayabusa `-A` (`--enable-all-rules`) so the
-  rule channel filter no longer skips rules that match the file. Without it, 12 files of the
-  public EVTX-to-MITRE-Attack corpus lost their detections, mostly PowerShell 800/4103/4104
-  logs (for example a Defender exclusion added through PowerShell) and the channel-agnostic
-  "Mimikatz Use" keyword rule. Found with the phase A tool-level validation harness. Success
-  provenance now records `rule_channel_filter: disabled`.
+- `analyze_evtx_with_hayabusa` and `analyze_evtx_archive_member_with_hayabusa` now pass Hayabusa
+  `-A` (`--enable-all-rules`) so the rule channel filter no longer skips rules that match the
+  file. Without it, 12 files of the public EVTX-to-MITRE-Attack corpus lost their detections,
+  mostly PowerShell 800/4103/4104 logs (for example a Defender exclusion added through
+  PowerShell) and the channel-agnostic "Mimikatz Use" keyword rule. Found with the phase A
+  tool-level validation harness. Provenance records `rule_channel_filter: disabled`.
 
 ## 1.7.0 — 2026-12-05
 

@@ -17,7 +17,7 @@
 - `parse_windows_artifact_with_eztools`：依 `artifact_type` 選用 EvtxECmd（EVTX）、PECmd（Prefetch）、AmcacheParser、RECmd（Registry）或 MFTECmd（MFT／USN），回傳 bounded CSV facts。
 - `parse_archive_member_with_eztools`：只將一個明確 ZIP member 串流到內部暫存副本，經 Zip-Slip／symlink／加密／重名／大小／壓縮比檢查後交給同一組 EZ Tools；Registry 可明確加帶同目錄、同 hive 名稱的 `.LOG1/.LOG2`，此時 RECmd 才啟用 transaction-log replay（未提供時保留 `--nl`），所有副本回傳前刪除並核對來源 ZIP 前後 SHA-256。
 - `inspect_archive_member_binary`：對單一安全 ZIP member 暫存副本執行 bounded binary／PE／strings 檢查。
-- `analyze_evtx_archive_member_with_hayabusa`：對單一安全 EVTX member 暫存副本產生 bounded Hayabusa leads。
+- `analyze_evtx_archive_member_with_hayabusa`：對單一安全 EVTX member 暫存副本產生 bounded Hayabusa leads（與 `analyze_evtx_with_hayabusa` 相同，使用 Hayabusa `-A` / `--enable-all-rules`）。
 - `analyze_archive_member_with_capa`、`scan_archive_member_with_yara`：對單一安全檔案 member 暫存副本執行 capa 或 allowlisted YARA 靜態補證。
 - `analyze_evtx_with_hayabusa`：輸出有上限的 JSONL timeline/rule matches；不論 Hayabusa 在檔案中偵測到哪些 channel，皆載入全部規則（`-A`），但 noisy、deprecated 與 unsupported 規則仍維持停用；結果是調查 leads，不是惡意判決。
 - `analyze_file_with_capa`：辨識單一檔案的靜態 capabilities，省略巨大 match tree，保留 ATT&CK／MBC／namespace 與 provenance。

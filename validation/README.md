@@ -91,6 +91,9 @@ The runner loads `artifact-forensic-mcp/server.py` through `tests/mcp_source_stu
 import path as other server tests). It does **not** require the MCP SDK package. Raw tool JSON
 must go **outside** the repo (`--work-dir` is refused if it lies under the repository root).
 
+`run_manifest.json` records the Git commit at the **start** of the run (`git.commit` /
+`git.dirty`). Untracked files under `validation/results/` alone do not mark the tree dirty.
+
 Before loading tool configuration, the runner sets `ARTIFACT_WORK_DIR` to
 `<work-dir>/tool-tmp` so Hayabusa and EvtxECmd temporary output stays under your chosen work
 directory (exclude that folder from antivirus real-time scanning when possible). Analyzing
@@ -107,7 +110,12 @@ detection from retained low-run rows when that error is set.
 A Hayabusa result with `status: DEGRADED` (non-zero exit code, JSONL rows that could not be
 parsed, or a source file that changed during the run) is also a tool error, never a clean run
 with zero detections. The runner stores Hayabusa `warnings` per file so the reason is visible.
-The runner skips symlinked `.evtx` files.
+The runner discovers `.evtx` files with `validation/dataset_files.py`: case-insensitive extension,
+no symlink/junction directories or files, and paths must stay inside the resolved dataset root.
+Oversized files are skipped **before** any header read or SHA-256; skipped entries record
+`sha256: null` and `size_bytes`. Keyed SHA-256 mismatches return immediately without EvtxECmd
+or Hayabusa. Local paths in stored `error`, `warnings`, and related strings are redacted to
+`<dataset>`, `<work>`, `<repo>`, and `<home>`.
 
 ### What the labeled metrics mean
 
@@ -118,6 +126,12 @@ event-matched metric: a medium-or-higher alert on an event ID from the filename 
 whose retained Hayabusa rows were truncated without such a hit cannot be decided; they are left
 out of that metric's `n` and listed in `detected_on_expected_id_indeterminate_files`.
 `expected_ids_seen` leaves out files whose EvtxECmd output was truncated or hit the byte limit.
+Per-file rows missing from the answer key are not scored (listed in
+`key_coverage.per_file_missing_from_key`). `detected_on_expected_id_medium` uses medium-run Hayabusa
+rows when present; indeterminate files apply only when those medium rows were truncated without a
+hit. `detected_on_expected_id_medium_lower_bound` treats indeterminate files as misses.
+EvtxECmd hard failures include selected warnings (exit code, timeout, unparseable output, source
+changed); byte-limit and max-records truncation are not tool errors.
 A metric with `n == 0` has `rate` and `wilson95` set to `null`. Each labeled summary repeats
 these definitions under `metric_definitions` and lists answer-key mismatches under
 `key_coverage`. The scorer refuses to score the labeled set without a non-empty answer key
@@ -144,17 +158,22 @@ Optional: `--limit N`, `--max-file-bytes BYTES` (recorded in `run_manifest.json`
 
 | Location | Content |
 |----------|---------|
-| `--work-dir` | Per-file raw EvtxECmd + Hayabusa JSON (do not commit) |
+| `--work-dir` | Per-file raw EvtxECmd + Hayabusa JSON (`NNNNN__<hash>.json` plus `index.json`; do not commit) |
 | `--work-dir/tool-tmp` | Tool temporary files (Hayabusa timeline, etc.) |
 | `--results-dir/per_file.json` | Metrics only: status, event-id set, Hayabusa counts, rule titles |
 | `--results-dir/summary.json` | Wilson-scored aggregates |
 | `--results-dir/run_manifest.json` | Git commit, tool pins, dataset pin, environment |
 
 Each `per_file.json` entry also stores `evtx_header`: a bounded header-only record count used
-as the benign-baseline event denominator (EvtxECmd `record_count` can be low when derived JSON
-hits the byte limit). Hayabusa `alert_counts_by_level` on truncated (`partial`) runs are still
-exact when supplemental level reruns succeed; `top_rule_titles_medium_plus` is built only from
-returned timeline rows (capped at `max_records`, default 1000), so baseline summaries include
+as the benign-baseline event denominator (EvtxECmd `record_count` can be low when derived CSV
+hits the byte limit). Contiguous chunks written past the header chunk count after a dirty log
+are included in `record_count`; stale non-contiguous tail chunks stay in
+`records_beyond_header`. The header reader sets `error` when the file holds fewer chunks than
+the header lists or when no chunk headers are valid (scoring falls back to EvtxECmd counts).
+Hayabusa `alert_counts_by_level` on truncated (`partial`) runs are still exact when supplemental
+level reruns succeed; `top_rule_titles_medium_plus` prefers `medium_rule_title_counts` when the
+runner stored medium-run rows, otherwise returned timeline rows (capped at `max_records`, default
+1000), so baseline summaries include
 `rule_titles_partial_files` and `top_rule_titles_complete` when any analyzed file had partial
 Hayabusa rows. Re-scoring older `per_file.json` without `evtx_header` falls back to EvtxECmd
 counts (`event_denominator_source`: `evtx_ecmd_fallback`).

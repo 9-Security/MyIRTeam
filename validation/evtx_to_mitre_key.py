@@ -10,9 +10,11 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "validation"))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from label_grammar import (  # noqa: E402
+from validation.dataset_files import iter_dataset_evtx  # noqa: E402
+from validation.label_grammar import (  # noqa: E402
     classify_category,
     normalize_technique_id,
     parse_expected_event_ids_from_stem,
@@ -90,7 +92,7 @@ def main() -> None:
     entries: list[dict[str, object]] = []
     review: list[str] = []
 
-    for evtx in sorted(dataset_dir.rglob("*.evtx")):
+    for evtx in iter_dataset_evtx(dataset_dir):
         entry = build_entry(evtx, dataset_dir)
         rel = str(entry["relpath"])
         if rel in overrides:

@@ -11,6 +11,7 @@ Category = Literal["tactic", "antivirus", "apt_multi_step"]
 TA_RE = re.compile(r"^(TA\d{4})-", re.I)
 TECHNIQUE_RE = re.compile(r"^(T\d{4})(?:\.\S+)?-", re.I)
 ID_TOKEN_RE = re.compile(r"^[0-9]+x?$", re.I)
+_PREFIX_ID_RE = re.compile(r"^[0-9]+x$", re.I)
 
 LEVEL_ALIASES: dict[str, str] = {
     "info": "info",
@@ -65,6 +66,9 @@ def token_is_short_for_review(token: str) -> bool:
     return len(_numeric_part(token)) < 3
 
 
+_LEADING_ID_TOKEN_RE = re.compile(r"([0-9]+[xX]?)(?=[,\s\-]|$)[,\s\-]*")
+
+
 def parse_expected_event_ids_from_stem(stem: str) -> tuple[list[str], str, LabelSource]:
     """Extract expected event ID tokens from an EVTX filename stem.
 
@@ -85,31 +89,23 @@ def parse_expected_event_ids_from_stem(stem: str) -> tuple[list[str], str, Label
     if not work:
         return [], stem, "none"
 
-    parts = re.split(r"[, \-]+", work)
+    # Consume numeric tokens (optionally ending in a single prefix ``x``) only when each is
+    # followed by a delimiter or the end, so "ID4688-7zip execution" keeps "7zip execution".
     ids: list[str] = []
-    consumed = 0
-    for part in parts:
-        if not part:
-            continue
-        if ID_TOKEN_RE.fullmatch(part):
-            ids.append(part.lower())
-            consumed += 1
-        else:
+    pos = 0
+    while pos < len(work):
+        token = _LEADING_ID_TOKEN_RE.match(work, pos)
+        if not token:
             break
+        ids.append(token.group(1).lower())
+        pos = token.end()
+    consumed_chars = pos
 
     if not ids:
         return [], stem, "none"
 
-    # Description: text after the ID run in the original stem.
-    id_run = re.match(
-        r"^(?:ID)?[\s\-]*((?:[0-9]+x?[\s,\-]*)+)",
-        stem,
-        flags=re.I,
-    )
-    if id_run:
-        remainder = stem[id_run.end() :].lstrip(" -")
-        description = remainder
-    else:
+    description = work[consumed_chars:].lstrip(" -,")
+    if not description:
         description = stem
 
     deduped: list[str] = []
@@ -130,6 +126,8 @@ def expected_id_matches_event(event_id: str | int | None, expected: str) -> bool
     exp = expected.strip().lower()
     if exp.endswith("x"):
         prefix = exp[:-1]
+        if not prefix or not prefix.isdigit() or exp.count("x") != 1:
+            return False
         return eid.isdigit() and eid.startswith(prefix)
     if not eid.isdigit() or not exp.replace("x", "").isdigit():
         return eid == exp
@@ -167,20 +165,21 @@ def summarize_rule_titles(records: list[dict[str, object]]) -> tuple[list[dict[s
     from collections import Counter
 
     alert_events: list[dict[str, object]] = []
-    title_counter: Counter[str] = Counter()
-    title_levels: dict[str, str] = {}
+    title_counter: Counter[tuple[str, str | None]] = Counter()
     for row in records:
         if not isinstance(row, dict):
             continue
         title = row.get("RuleTitle") or row.get("rule_title") or row.get("Rule Title")
         level_raw = row.get("Level") or row.get("level")
         level = normalize_alert_level(str(level_raw) if level_raw is not None else None)
-        event_id = row.get("EventID") or row.get("EventId") or row.get("Event ID")
-        if title:
+        event_id = row.get("EventID")
+        if event_id is None:
+            event_id = row.get("EventId")
+        if event_id is None:
+            event_id = row.get("Event ID")
+        if title is not None and str(title).strip():
             title_key = str(title)
-            title_counter[title_key] += 1
-            if level and title_key not in title_levels:
-                title_levels[title_key] = level
+            title_counter[(title_key, level)] += 1
         alert_events.append(
             {
                 "level": level,
@@ -189,7 +188,7 @@ def summarize_rule_titles(records: list[dict[str, object]]) -> tuple[list[dict[s
             }
         )
     aggregates: list[dict[str, object]] = [
-        {"rule_title": title, "count": count, "level": title_levels.get(title)}
-        for title, count in title_counter.most_common()
+        {"rule_title": title, "level": level, "count": count}
+        for (title, level), count in title_counter.most_common()
     ]
     return alert_events, aggregates

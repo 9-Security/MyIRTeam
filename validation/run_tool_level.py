@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -18,20 +19,23 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 VALIDATION = ROOT / "validation"
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(VALIDATION))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from label_grammar import normalize_alert_level, summarize_rule_titles  # noqa: E402  # type: ignore[import-untyped]
-from evtx_header import evtx_header_dict  # noqa: E402
-from repo_paths import repo_root_from_validation, resolve_work_dir  # noqa: E402
-from score_tool_level import build_summary  # noqa: E402
+from validation.dataset_files import iter_dataset_evtx  # noqa: E402
+from validation.evtx_header import evtx_header_dict  # noqa: E402
+from validation.label_grammar import normalize_alert_level, summarize_rule_titles  # noqa: E402
+from validation.repo_paths import repo_root_from_validation, resolve_work_dir  # noqa: E402
+from validation.score_tool_level import build_summary  # noqa: E402
 
 MODULE_PATH = ROOT / "artifact-forensic-mcp" / "server.py"
 HAYABUSA_LEVEL_ORDER = ("low", "medium", "high", "critical")
+MAX_FILE_BYTES_MIN = 1024
+MAX_FILE_BYTES_MAX = 4 * 1024**3
 
 
 def load_server_module() -> Any:
-    os.environ.setdefault("MYIRTEAM_LEDGER", "off")
+    os.environ["MYIRTEAM_LEDGER"] = "off"
     os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
     stub_path = ROOT / "tests" / "mcp_source_stub.py"
     spec = importlib.util.spec_from_file_location("mcp_source_stub", stub_path)
@@ -66,16 +70,38 @@ def git_revision() -> dict[str, Any]:
         text=True,
         check=False,
     )
-    dirty = subprocess.run(
-        ["git", "status", "--porcelain"],
+    tracked = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=no"],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
+    dirty = bool(tracked.stdout.strip()) if tracked.returncode == 0 else None
+    if dirty is not True:
+        all_status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if all_status.returncode == 0:
+            results_prefix = "validation/results/"
+            for line in all_status.stdout.splitlines():
+                if not line.startswith("??"):
+                    continue
+                raw_path = line[3:].strip().strip('"')
+                normalized = raw_path.replace("\\", "/")
+                if not normalized.startswith(results_prefix):
+                    dirty = True
+                    break
+            if dirty is None:
+                dirty = False
+
     return {
         "commit": head.stdout.strip() if head.returncode == 0 else None,
-        "dirty": bool(dirty.stdout.strip()) if dirty.returncode == 0 else None,
+        "dirty": dirty,
     }
 
 
@@ -106,20 +132,46 @@ def dataset_meta(dataset_id: str) -> dict[str, Any]:
     raise ValueError(f"unknown dataset id: {dataset_id}")
 
 
-def list_evtx_files(dataset_dir: Path, limit: int | None) -> list[Path]:
-    # Symlinks are skipped so a planted link cannot make the harness hash or read a file
-    # outside the dataset before the server's evidence-root check runs.
-    files = sorted(p for p in dataset_dir.rglob("*.evtx") if not p.is_symlink() and p.is_file())
-    if limit is not None:
-        return files[:limit]
-    return files
-
-
 def load_key(path: Path | None) -> dict[str, dict[str, Any]]:
     if path is None:
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
     return {str(e["relpath"]): e for e in data.get("entries", [])}
+
+
+def redact_local_paths(text: str, roots: dict[str, Path]) -> str:
+    if not text:
+        return text
+    out = text
+    for label, root in roots.items():
+        resolved = root.resolve()
+        variants = {str(resolved), resolved.as_posix()}
+        if label == "home":
+            home = Path.home()
+            variants.add(str(home))
+            variants.add(home.as_posix())
+        for variant in variants:
+            if not variant:
+                continue
+            pattern = re.compile(re.escape(variant), re.IGNORECASE)
+            out = pattern.sub(f"<{label}>", out)
+            alt = variant.replace("\\", "/")
+            if alt != variant:
+                out = re.compile(re.escape(alt), re.IGNORECASE).sub(f"<{label}>", out)
+            alt_win = variant.replace("/", "\\")
+            if alt_win != variant:
+                out = re.compile(re.escape(alt_win), re.IGNORECASE).sub(f"<{label}>", out)
+    return out
+
+
+def _redact_mapping(value: Any, roots: dict[str, Path]) -> Any:
+    if isinstance(value, str):
+        return redact_local_paths(value, roots)
+    if isinstance(value, list):
+        return [_redact_mapping(item, roots) for item in value]
+    if isinstance(value, dict):
+        return {k: _redact_mapping(v, roots) for k, v in value.items()}
+    return value
 
 
 def extract_event_ids_from_evtx_result(result: dict[str, Any]) -> set[str]:
@@ -150,7 +202,7 @@ def hayabusa_metrics_from_result(result: dict[str, Any]) -> dict[str, Any]:
                 event_level_counts[str(level)] += 1
         alert_by_level = dict(event_level_counts)
     partial = bool(result.get("partial_events") or result.get("truncated"))
-    return {
+    metrics: dict[str, Any] = {
         "status": "error" if result.get("error") else result.get("status", "SUCCESS"),
         "error": result.get("error"),
         "warnings": result.get("warnings") or [],
@@ -164,6 +216,13 @@ def hayabusa_metrics_from_result(result: dict[str, Any]) -> dict[str, Any]:
         "rule_title_counts": rule_title_counts,
         "alert_events": alert_events,
     }
+    medium_records = result.get("medium_records")
+    if medium_records is not None:
+        medium_alerts, medium_titles = summarize_rule_titles(medium_records)
+        metrics["medium_alert_events"] = medium_alerts
+        metrics["medium_rule_title_counts"] = medium_titles
+        metrics["medium_truncated"] = bool(result.get("medium_truncated"))
+    return metrics
 
 
 def _record_count_at_floor(run: dict[str, Any]) -> int:
@@ -187,7 +246,7 @@ def _derive_level_counts_from_record_counts(
 def run_hayabusa_with_exact_counts(module: Any, cfg: Any, path: Path, max_records: int) -> dict[str, Any]:
     levels = ("low", "medium", "high", "critical")
     base = module.analyze_evtx_with_hayabusa_impl(cfg, str(path), "low", max_records)
-    if base.get("error"):
+    if base.get("error") or str(base.get("status") or "").upper() == "DEGRADED":
         base["counts_exact"] = {level: False for level in levels}
         return base
 
@@ -200,11 +259,14 @@ def run_hayabusa_with_exact_counts(module: Any, cfg: Any, path: Path, max_record
     reruns_ok = True
     supplemental_error: str | None = None
     record_counts: dict[str, int] = {"low": _record_count_at_floor(base)}
+    rerun_medium: dict[str, Any] | None = None
 
     for level in HAYABUSA_LEVEL_ORDER[1:]:
         rerun = module.analyze_evtx_with_hayabusa_impl(cfg, str(path), level, max_records)
         supplemental[level] = rerun
         normalized = normalize_alert_level(level) or level
+        if level == "medium":
+            rerun_medium = rerun
         rerun_failure = rerun.get("error") or (
             "; ".join(str(w) for w in rerun.get("warnings") or []) or "DEGRADED"
             if str(rerun.get("status") or "").upper() == "DEGRADED"
@@ -232,9 +294,12 @@ def run_hayabusa_with_exact_counts(module: Any, cfg: Any, path: Path, max_record
     else:
         combined["counts_exact"] = {level: False for level in levels}
         if supplemental_error:
-            # Labeled scoring treats a Hayabusa tool error as a non-detection even when
-            # retained low-run alert_events would otherwise prove a level hit.
             combined["error"] = supplemental_error
+
+    if rerun_medium is not None and not rerun_medium.get("error"):
+        if str(rerun_medium.get("status") or "").upper() != "DEGRADED":
+            combined["medium_records"] = rerun_medium.get("records")
+            combined["medium_truncated"] = bool(rerun_medium.get("truncated"))
 
     combined["supplemental_runs"] = {
         k: {
@@ -268,52 +333,95 @@ def process_file(
     dataset_dir: Path,
     key_entry: dict[str, Any] | None,
     work_dir: Path,
+    index: int,
     max_records: int,
     max_file_bytes: int,
-    ) -> dict[str, Any]:
+    redact_roots: dict[str, Path],
+) -> dict[str, Any]:
     rel = path.relative_to(dataset_dir).as_posix()
     errors: list[str] = []
-    header_stats = evtx_header_dict(path)
+    size_bytes = path.stat().st_size
 
-    if path.stat().st_size > max_file_bytes:
-        skip = {
+    if size_bytes > max_file_bytes:
+        return {
             "relpath": rel,
-            "sha256": sha256_file(path),
+            "sha256": None,
+            "size_bytes": size_bytes,
             "status": "skipped",
-            "skip_reason": f"exceeds max file bytes ({max_file_bytes})",
-            "evtx_header": header_stats,
+            "skip_reason": redact_local_paths(
+                f"exceeds max file bytes ({max_file_bytes})",
+                redact_roots,
+            ),
+            "evtx_header": {},
             "evtx_ecmd": {},
             "hayabusa": {},
         }
-        return skip
 
+    file_sha: str | None = None
     if key_entry is not None:
-        actual = sha256_file(path)
+        file_sha = sha256_file(path)
         expected = str(key_entry.get("sha256"))
-        if actual != expected:
-            errors.append(f"sha256 mismatch (expected {expected}, got {actual})")
+        if file_sha != expected:
+            msg = redact_local_paths(
+                f"sha256 mismatch (expected {expected}, got {file_sha})",
+                redact_roots,
+            )
+            return {
+                "relpath": rel,
+                "sha256": file_sha,
+                "size_bytes": size_bytes,
+                "status": "error",
+                "errors": [msg],
+                "evtx_header": {},
+                "evtx_ecmd": {},
+                "hayabusa": {},
+            }
+    if file_sha is None:
+        file_sha = sha256_file(path)
+
+    header_stats = evtx_header_dict(path)
 
     evtx_raw = module.parse_windows_artifact_with_eztools_impl(
         cfg, str(path), artifact_type="evtx", max_records=max_records
     )
     hayabusa_raw = run_hayabusa_with_exact_counts(module, cfg, path, max_records)
 
-    raw_payload = {"evtx_ecmd": evtx_raw, "hayabusa": hayabusa_raw}
-    raw_name = rel.replace("/", "__") + ".json"
+    rel_digest = hashlib.sha256(rel.encode("utf-8")).hexdigest()
+    raw_name = f"{index:05d}__{rel_digest[:12]}.json"
     raw_path = work_dir / raw_name
     raw_path.parent.mkdir(parents=True, exist_ok=True)
-    raw_path.write_text(json.dumps(raw_payload, indent=2), encoding="utf-8")
+    raw_path.write_text(json.dumps({"evtx_ecmd": evtx_raw, "hayabusa": hayabusa_raw}, indent=2), encoding="utf-8")
 
-    per_file = {
+    evtx_block = evtx_metrics_from_result(evtx_raw)
+    hayabusa_block = hayabusa_metrics_from_result(hayabusa_raw)
+    header_block = dict(header_stats)
+
+    for block in (header_block, evtx_block, hayabusa_block):
+        if block.get("error"):
+            block["error"] = redact_local_paths(str(block["error"]), redact_roots)
+        block["warnings"] = [
+            redact_local_paths(str(w), redact_roots) for w in (block.get("warnings") or [])
+        ]
+
+    supplemental = hayabusa_raw.get("supplemental_runs") or {}
+    hayabusa_block["supplemental_runs"] = _redact_mapping(supplemental, redact_roots)
+
+    if header_block.get("error"):
+        header_block["error"] = redact_local_paths(str(header_block["error"]), redact_roots)
+
+    errors_redacted = [redact_local_paths(str(e), redact_roots) for e in errors]
+
+    return {
         "relpath": rel,
-        "sha256": sha256_file(path),
-        "status": "ok" if not errors else "error",
-        "errors": errors,
-        "evtx_header": header_stats,
-        "evtx_ecmd": evtx_metrics_from_result(evtx_raw),
-        "hayabusa": hayabusa_metrics_from_result(hayabusa_raw),
+        "sha256": file_sha,
+        "size_bytes": size_bytes,
+        "status": "ok" if not errors_redacted else "error",
+        "errors": errors_redacted,
+        "raw_artifact_name": raw_name,
+        "evtx_header": header_block,
+        "evtx_ecmd": evtx_block,
+        "hayabusa": hayabusa_block,
     }
-    return per_file
 
 
 def tool_provenance(module: Any, cfg: Any) -> dict[str, Any]:
@@ -349,7 +457,21 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None)
     args = parser.parse_args()
 
+    if args.limit is not None and args.limit < 0:
+        parser.error("--limit must be >= 0")
+    if args.max_file_bytes is not None and not (
+        MAX_FILE_BYTES_MIN <= args.max_file_bytes <= MAX_FILE_BYTES_MAX
+    ):
+        parser.error(
+            f"--max-file-bytes must be between {MAX_FILE_BYTES_MIN} and {MAX_FILE_BYTES_MAX}"
+        )
+
     dataset_dir = args.dataset_dir.resolve()
+    if not dataset_dir.is_dir():
+        parser.error(f"--dataset-dir is not a directory: {dataset_dir}")
+
+    git_info = git_revision()
+
     work_dir = resolve_work_dir(args.work_dir, repo_root_from_validation())
     results_dir = (
         args.results_dir.resolve()
@@ -377,29 +499,50 @@ def main() -> None:
     os.environ["ARTIFACT_WORK_DIR"] = str(tool_tmp)
     module = load_server_module()
     cfg = module.load_config()
+    artifact_max_file_bytes_default = int(cfg.max_file_bytes)
     if args.max_file_bytes is not None:
         cfg.max_file_bytes = args.max_file_bytes
 
-    default_max = int(os.environ.get("ARTIFACT_MAX_FILE_BYTES", str(cfg.max_file_bytes)))
     max_file_bytes = args.max_file_bytes if args.max_file_bytes is not None else cfg.max_file_bytes
     max_records = 1000
 
+    redact_roots = {
+        "dataset": dataset_dir,
+        "work": work_dir,
+        "repo": ROOT,
+        "home": Path.home(),
+    }
+
+    evtx_paths = iter_dataset_evtx(dataset_dir)
+    if args.limit is not None:
+        evtx_paths = evtx_paths[: args.limit]
+
     started = datetime.now(timezone.utc)
     per_files: list[dict[str, Any]] = []
-    for path in list_evtx_files(dataset_dir, args.limit):
+    index_map: dict[str, str] = {}
+    for index, path in enumerate(evtx_paths):
         rel = path.relative_to(dataset_dir).as_posix()
-        per_files.append(
-            process_file(
-                module,
-                cfg,
-                path,
-                dataset_dir,
-                key_by.get(rel),
-                work_dir,
-                max_records,
-                max_file_bytes,
-            )
+        result = process_file(
+            module,
+            cfg,
+            path,
+            dataset_dir,
+            key_by.get(rel),
+            work_dir,
+            index,
+            max_records,
+            max_file_bytes,
+            redact_roots,
         )
+        per_files.append(result)
+        raw_name = result.get("raw_artifact_name")
+        if isinstance(raw_name, str):
+            index_map[raw_name] = rel
+
+    (work_dir / "index.json").write_text(
+        json.dumps(index_map, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
 
     ended = datetime.now(timezone.utc)
     per_file_path = results_dir / "per_file.json"
@@ -422,7 +565,7 @@ def main() -> None:
     manifest = {
         "started_at_utc": started.isoformat(),
         "ended_at_utc": ended.isoformat(),
-        "git": git_revision(),
+        "git": git_info,
         "core_version": load_agent_core_version(),
         "external_tools_manifest_sha256": manifest_sha256(),
         "tool_provenance": tool_provenance(module, cfg),
@@ -430,7 +573,7 @@ def main() -> None:
         "python_version": sys.version,
         "platform": platform.platform(),
         "non_default_settings": non_default,
-        "artifact_max_file_bytes_default": default_max,
+        "artifact_max_file_bytes_default": artifact_max_file_bytes_default,
         "artifact_max_file_bytes_effective": max_file_bytes,
         "max_records": max_records,
     }

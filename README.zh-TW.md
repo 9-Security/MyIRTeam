@@ -156,7 +156,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 python -m pip install -r requirements-dev.txt            # 或 uv sync --extra dev
 python -m pytest -q -rs                                  # 全部 source + MCP SDK 測試（缺 SDK 時 SKIP）
 python -m ruff check .                                   # lint
-python -m mypy                                           # myirteam_common、portable_*.py 與三個 server package
+python -m mypy                                           # myirteam_common、portable_*.py、validation 與三個 server package
 python portable_setup.py --check-reference               # 已提交的 MCP config 與工具 pin 是否一致
 ```
 
