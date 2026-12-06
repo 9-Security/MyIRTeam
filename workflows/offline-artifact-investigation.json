@@ -79,7 +79,7 @@
       "id": "parse-archive-member",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Parse the exact ZIP member through an internal temporary copy using the verified EZ Tools backend selected by artifact_type. For Registry only, explicitly selected same-directory hive.LOG1/hive.LOG2 companions may be supplied; no other companion extraction is allowed.",
+      "description": "Parse the exact ZIP member through an internal temporary copy using the verified EZ Tools backend selected by artifact_type. For Registry hives and Amcache.hve only, explicitly selected same-directory hive.LOG1/hive.LOG2 companions may be supplied; no other companion extraction is allowed.",
       "tool": "artifact-forensic/parse_archive_member_with_eztools",
       "arguments": {},
       "outputs": ["parsed_records", "artifact_coverage", "archive_member_provenance", "parser_limitations"],
@@ -241,7 +241,7 @@
   "completion_criteria": [
     "The explicit artifact or archive/member path, type, size, SHA-256, parser, and parser SHA-256 are recorded.",
     "ZIP inventory and member analysis report explicit collection and parse coverage states.",
-    "ZIP members use ZIP-member enrichment tools, and Registry companions are restricted to the selected hive's same-directory .LOG1/.LOG2 files.",
+    "ZIP members use ZIP-member enrichment tools, and Registry and Amcache companions are restricted to the selected hive's same-directory .LOG1/.LOG2 files.",
     "Parsed facts and any enrichment leads are bounded and separated from assessment.",
     "Coverage gaps, counter-evidence, confidence, and limitations are reported."
   ],

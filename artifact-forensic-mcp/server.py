@@ -66,6 +66,7 @@ from artifact_forensic.limits import (  # noqa: F401
     MAX_RULE_FILES,
     MAX_STATIC_OUTPUT_BYTES,
     MAX_EZTOOL_OUTPUT_BYTES,
+    MAX_CSV_LINE_CHARS,
     MAX_TEXT_FIELD,
     MAX_YARA_MATCHES_LIMIT,
     MIN_LEVELS,
@@ -95,7 +96,7 @@ from artifact_forensic.common import (  # noqa: F401
     read_jsonl,
     utc_now,
 )
-from artifact_forensic.selection import validate_row_selection  # noqa: F401
+from artifact_forensic.selection import page_summary, validate_row_selection  # noqa: F401
 from artifact_forensic.paths import (  # noqa: F401
     archive_member_candidate_types,
     is_under_roots,
@@ -361,6 +362,30 @@ def run_hayabusa(
     return completed.returncode, decode_output(completed.stdout), decode_output(completed.stderr)
 
 
+def _tree_bytes(run_dir: Path) -> int:
+    try:
+        return sum(item.stat().st_size for item in run_dir.rglob("*") if item.is_file())
+    except OSError:
+        return 0
+
+
+def _stream_bytes(run_dir: Path) -> int:
+    total = 0
+    for name in ("stdout.bin", "stderr.bin"):
+        try:
+            total += (run_dir / name).stat().st_size
+        except OSError:
+            continue
+    return total
+
+
+def _read_prefix(path: Path, limit: int) -> bytes:
+    if limit <= 0:
+        return b""
+    with open(path, "rb") as handle:
+        return handle.read(limit)
+
+
 def run_static_tool(
     path: Path,
     args: list[str],
@@ -393,15 +418,8 @@ def run_static_tool(
         )
         deadline = time.monotonic() + timeout
         while process.poll() is None:
-            try:
-                output_size = sum(
-                    item.stat().st_size
-                    for item in run_dir.rglob("*")
-                    if item.is_file()
-                )
-            except OSError:
-                output_size = 0
-            if output_size > disk_limit:
+            output_size = _tree_bytes(run_dir)
+            if output_size > disk_limit or _stream_bytes(run_dir) > MAX_STATIC_OUTPUT_BYTES:
                 output_limited = True
                 process.kill()
                 break
@@ -412,9 +430,12 @@ def run_static_tool(
             time.sleep(0.05)
         exit_code = process.wait(timeout=10)
 
-    stdout_bytes = stdout_path.read_bytes()[:MAX_STATIC_OUTPUT_BYTES]
+    if _tree_bytes(run_dir) > disk_limit or _stream_bytes(run_dir) > MAX_STATIC_OUTPUT_BYTES:
+        # A burst just before exit can pass a limit between two polls.
+        output_limited = True
+    stdout_bytes = _read_prefix(stdout_path, MAX_STATIC_OUTPUT_BYTES)
     remaining = max(0, MAX_STATIC_OUTPUT_BYTES - len(stdout_bytes))
-    stderr_bytes = stderr_path.read_bytes()[:remaining]
+    stderr_bytes = _read_prefix(stderr_path, remaining)
     return {
         "exit_code": exit_code,
         "stdout": decode_output(stdout_bytes),
@@ -422,6 +443,25 @@ def run_static_tool(
         "timed_out": timed_out,
         "output_limited": output_limited,
     }
+
+
+def paging_warnings(parsed: dict[str, Any], record_limit: int) -> list[str]:
+    """Warnings for rows left out of this page, with the offset to continue from."""
+    if not parsed["truncated"]:
+        return []
+    following = parsed.get("next_record_offset")
+    if following is not None:
+        return [
+            f"Returned records were truncated at max_records={record_limit}; "
+            f"continue with record_offset={following}."
+        ]
+    unreachable = parsed.get("unreachable_record_count") or 0
+    if unreachable:
+        return [
+            f"{unreachable} matching record(s) lie beyond the largest record_offset; "
+            "narrow the request with contains_any."
+        ]
+    return []
 
 
 def eztool_descriptor(cfg: Config, artifact_type: str) -> dict[str, Any]:
@@ -525,7 +565,12 @@ def parse_windows_artifact_with_eztools_impl(
             cfg.static_timeout,
             output_limit=MAX_EZTOOL_OUTPUT_BYTES,
         )
-        parsed = read_csv_outputs(run_dir, record_limit, selection)
+        parsed = read_csv_outputs(
+            run_dir,
+            record_limit,
+            selection,
+            time_budget_seconds=float(cfg.static_timeout),
+        )
         source_digest_after = sha256_file(source)
         if not parsed["output_files"]:
             detail = (execution["stderr"] or execution["stdout"]).strip()[:4000]
@@ -544,11 +589,12 @@ def parse_windows_artifact_with_eztools_impl(
             warnings.append("Derived output reached the configured byte limit.")
         if parsed["parse_errors"]:
             warnings.append("One or more CSV outputs could not be fully parsed.")
-        if parsed["truncated"]:
+        if not parsed["scan_complete"]:
             warnings.append(
-                f"Returned records were truncated at max_records={record_limit}; "
-                f"continue with record_offset={parsed['next_record_offset']}."
+                f"Reading the CSV output stopped after {cfg.static_timeout} seconds; "
+                "counts are lower bounds. Narrow the request with contains_any."
             )
+        warnings.extend(paging_warnings(parsed, record_limit))
         if source_digest_before != source_digest_after:
             warnings.append("The source artifact changed during analysis.")
         return {
@@ -616,7 +662,7 @@ def parse_archive_member_with_eztools_impl(
     """Parse one exact ZIP member and optional hive transaction logs with EZ Tools."""
     try:
         record_limit = validate_max_records(max_records)
-        selection = validate_row_selection(record_offset, contains_any, fields)
+        validate_row_selection(record_offset, contains_any, fields)
         descriptor = eztool_descriptor(cfg, artifact_type)
         normalized_type = descriptor["artifact_type"]
         if companion_member_paths and normalized_type not in ("registry", "amcache"):
@@ -636,9 +682,9 @@ def parse_archive_member_with_eztools_impl(
             profile,
             record_limit,
             bool(companion_member_paths),
-            record_offset=selection.offset,
-            contains_any=list(selection.terms) or None,
-            fields=list(selection.fields) or None,
+            record_offset=record_offset,
+            contains_any=contains_any,
+            fields=fields,
         ),
         analysis_mode="offline_zip_member_windows_artifact_parser",
         coverage_type=normalized_type,
@@ -870,6 +916,7 @@ def analyze_evtx_with_hayabusa_impl(
             warnings.append(f"Hayabusa returned non-zero exit code {exit_code}.")
         if parsed["parse_errors"]:
             warnings.append("One or more JSONL rows could not be parsed.")
+        warnings.extend(paging_warnings(parsed, record_limit))
         if source_kind == "file" and source_digest_after != source_digest_before:
             warnings.append("The source EVTX changed during Hayabusa analysis.")
         return {

@@ -60,7 +60,8 @@ def validate_archive_companion_paths(
         pure = PurePosixPath(candidate)
         if pure.parent != primary.parent or pure.name.casefold() not in allowed_names:
             raise ValueError(
-                "Registry companions must be the selected hive's same-directory .LOG1/.LOG2 files."
+                "Companions must be the selected Registry hive's or Amcache.hve's "
+                "same-directory .LOG1/.LOG2 files."
             )
         folded = candidate.casefold()
         if folded in seen:

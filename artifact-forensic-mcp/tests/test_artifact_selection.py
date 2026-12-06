@@ -45,12 +45,26 @@ def check_validation(m: types.ModuleType) -> None:
         (0, ["a\x00"], None),
         (0, ["x"] * 11, None),
         (0, None, [1]),
+        (True, None, None),
+        (1.0, None, None),
+        (0, ["x" * 201], None),
+        (0, None, ["f"] * 51),
+        (0, None, [""]),
     ):
         try:
             validate(*args)
         except ValueError:
             continue
         raise AssertionError(f"expected ValueError for {args!r}")
+    named = None
+    try:
+        validate(-1, None, None, offset_name="member_offset", max_offset=5)
+    except ValueError as exc:
+        named = str(exc)
+    assert named is not None and "member_offset" in named and "5" in named
+    edge = validate(5, None, None, max_offset=5)
+    assert m.page_summary(10, edge, 1)["next_record_offset"] is None
+    assert m.page_summary(10, edge, 1)["unreachable_record_count"] == 4
 
 
 def check_readers(m: types.ModuleType, root: Path) -> None:
@@ -93,6 +107,54 @@ def check_readers(m: types.ModuleType, root: Path) -> None:
     assert page["next_record_offset"] is None
     all_rows = m.read_jsonl(jsonl, 2)
     assert all_rows["next_record_offset"] == 2 and all_rows["truncated"]
+
+    # Terms match values as written, not JSON syntax: backslashes and quotes stay single.
+    windows = root / "windows.jsonl"
+    windows.write_text(
+        json.dumps({"Details": {"Path": "C:\\Windows\\Temp\\coreupdater.exe", "Cmd": 'cmd /c "whoami"'}})
+        + "\n"
+        + json.dumps({"Channel": "Security", "Details": {"User": "CORP\\Administrator"}})
+        + "\n",
+        encoding="utf-8",
+    )
+    for term, expected in (
+        ("windows\\temp\\coreupdater", 1),
+        ('"whoami"', 1),
+        ("corp\\administrator", 1),
+        ("channel", 0),
+        ("details", 0),
+        ('"path"', 0),
+    ):
+        found = m.read_jsonl(windows, 5, m.validate_row_selection(0, [term], None))
+        assert found["matched_record_count"] == expected, (term, found["matched_record_count"])
+    unknown = m.read_jsonl(windows, 5, m.validate_row_selection(0, None, ["Channel", "Missing"]))
+    assert unknown["unknown_fields"] == ["Missing"] and unknown["records"][0] == {}
+
+    # source_csv is always known; a line past the length limit keeps earlier rows and the file summary.
+    named = m.read_csv_outputs(run_dir, 5, m.validate_row_selection(0, None, ["source_csv", "Name"]))
+    assert named["unknown_fields"] is None
+    broken_dir = root / "broken"
+    broken_dir.mkdir()
+    (broken_dir / "result.csv").write_text(
+        "A,B\nfirst,1\n" + "x" * (m.MAX_CSV_LINE_CHARS + 10) + "\nlast,2\n", encoding="utf-8"
+    )
+    broken = m.read_csv_outputs(broken_dir, 5)
+    assert broken["output_files"] and broken["output_files"][0]["name"] == "result.csv"
+    assert broken["records"][0]["A"] == "first" and broken["parse_errors"], broken["parse_errors"]
+
+    # Extra columns past the header are dropped; short rows are padded.
+    ragged_dir = root / "ragged"
+    ragged_dir.mkdir()
+    (ragged_dir / "result.csv").write_text("A,B\n1,2,3,4\n5\n", encoding="utf-8")
+    ragged = m.read_csv_outputs(ragged_dir, 5)
+    assert [row for row in ragged["records"]] == [
+        {"source_csv": "result.csv", "A": "1", "B": "2"},
+        {"source_csv": "result.csv", "A": "5", "B": None},
+    ], ragged["records"]
+
+    # An exhausted time budget stops the scan and marks the result incomplete.
+    budget = m.read_csv_outputs(run_dir, 5, time_budget_seconds=-1)
+    assert budget["scan_complete"] is False and budget["truncated"] is True
 
 
 def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
@@ -145,6 +207,25 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
             handle.writestr("C/Windows/Prefetch/APP.EXE-11111111.pf", b"SCCA")
         member = "C/Windows/AppCompat/Programs/Amcache.hve"
         logs = [member + ".LOG1", member + ".LOG2"]
+        member = "C/Windows/AppCompat/Programs/Amcache.hve"
+        plain = m.parse_archive_member_with_eztools_impl(cfg, str(archive), member, "amcache")
+        assert plain["status"] == "SUCCESS" and "--nl" in seen[-1], plain
+        expect_error(
+            m.parse_archive_member_with_eztools_impl(
+                cfg, str(archive), member, "amcache", companion_member_paths=["C/Windows/Prefetch/APP.EXE-11111111.pf"]
+            ),
+            "Amcache.hve",
+        )
+        runs_before = len(seen)
+        expect_error(
+            m.parse_archive_member_with_eztools_impl(cfg, str(archive), member, "amcache", record_offset=True),
+            "record_offset",
+        )
+        assert len(seen) == runs_before, "a refused selection must not start EZ Tools"
+        envelope = m.parse_archive_member_with_eztools(
+            str(archive), member, "amcache", response_format="evidence_v1", contains_any=["rdp"], fields=["B"]
+        )
+        assert envelope["status"] == "SUCCESS", envelope
         replayed = m.parse_archive_member_with_eztools_impl(
             cfg, str(archive), member, "amcache", companion_member_paths=logs, contains_any=["smb"]
         )
@@ -181,13 +262,20 @@ def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> Non
     m.run_hayabusa = fake_hayabusa
     try:
         page = m.analyze_evtx_with_hayabusa_impl(
-            cfg, str(files["evtx"]), "low", 2, record_offset=1, contains_any=['"EventID": 4625'], fields=["n"]
+            cfg, str(files["evtx"]), "low", 2, record_offset=1, contains_any=["4625"], fields=["n"]
         )
         assert page["records"] == [{"n": 1}, {"n": 2}] and page["next_record_offset"] is None, page
         member = m.analyze_evtx_archive_member_with_hayabusa_impl(
             cfg, str(files["zip"]), "HOST/Security.evtx", "low", 1, contains_any=["7045"]
         )
         assert member["status"] == "SUCCESS" and member["matched_record_count"] == 1, member
+        truncated = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "low", 1, contains_any=["4625"])
+        assert truncated["status"] == "DEGRADED" and "record_offset=1" in truncated["note"], truncated
+        assert truncated["next_record_offset"] == 1
+        archived = m.analyze_evtx_archive_member_with_hayabusa(
+            str(files["zip"]), "HOST/Security.evtx", "low", 1, response_format="evidence_v1", record_offset=3
+        )
+        assert archived["status"] == "SUCCESS", archived
         expect_error(
             m.analyze_evtx_archive_member_with_hayabusa_impl(
                 cfg, str(files["zip"]), "HOST/Security.evtx", "low", 1, contains_any="7045"
@@ -211,8 +299,17 @@ def check_inventory(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> No
         handle.writestr("C/$MFT", b"FILE0")
         handle.writestr("C/Windows/System32/winevt/Logs/Security.evtx", b"ElfFile\x00")
 
+    with zipfile.ZipFile(archive, "a") as handle:
+        handle.writestr("C/Windows/System32/config/SYSTEM.LOG1", b"HvLE")
+    logs = m.inventory_archive_members_impl(cfg, str(archive), 10, False, candidate_type="registry_log")
+    assert [row["member_path"] for row in logs["members"]] == ["C/Windows/System32/config/SYSTEM.LOG1"], logs
+    combined = m.inventory_archive_members_impl(
+        cfg, str(archive), 1, False, member_offset=1, name_contains_any=["app1", "app2"], candidate_type="prefetch"
+    )
+    assert [row["member_path"] for row in combined["members"]] == ["C/Windows/Prefetch/APP2.EXE-11111111.pf"]
+    assert combined["matched_member_count"] == 2 and combined["next_member_offset"] is None
     first = m.inventory_archive_members_impl(cfg, str(archive), 2, False, candidate_type="prefetch")
-    assert first["member_count"] == 7 and first["matched_member_count"] == 5
+    assert first["member_count"] == 8 and first["matched_member_count"] == 5
     assert first["returned_member_count"] == 2 and first["next_member_offset"] == 2
     assert first["status"] == "DEGRADED" and "member_offset=2" in first["note"]
     assert first["artifact_candidate_counts"]["prefetch"] == 5 and first["artifact_candidate_counts"]["ntfs"] == 1
@@ -229,7 +326,11 @@ def check_inventory(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> No
     assert named["member_filter"] == {"name_contains_any": ["$mft", "security"], "candidate_type": None}
 
     expect_error(m.inventory_archive_members_impl(cfg, str(archive), 10, False, candidate_type="pagefile"), "candidate_type")
-    expect_error(m.inventory_archive_members_impl(cfg, str(archive), 10, False, member_offset=-1), "record_offset")
+    expect_error(m.inventory_archive_members_impl(cfg, str(archive), 10, False, member_offset=-1), "member_offset")
+    expect_error(
+        m.inventory_archive_members_impl(cfg, str(archive), 10, False, name_contains_any="mft"), "name_contains_any"
+    )
+    expect_error(m.inventory_archive_members_impl(cfg, str(archive), 10, False, member_offset=10_001), "member_offset")
 
     m.CONFIG = cfg
     envelope = m.inventory_archive_members(str(archive), 2, False, "evidence_v1", 0, None, "ntfs")
@@ -241,6 +342,30 @@ def check_output_limit(m: types.ModuleType, root: Path) -> None:
     script = "import sys, time\nwhile True:\n    sys.stdout.write('x' * 65536); sys.stdout.flush(); time.sleep(0.01)"
     small = m.run_static_tool(Path(sys.executable), ["-c", script], root / "limited", 30, output_limit=4096)
     assert small["output_limited"] is True and small["timed_out"] is False, small["exit_code"]
+    # A large output_limit for files does not let stdout grow past MAX_STATIC_OUTPUT_BYTES.
+    original = m.MAX_STATIC_OUTPUT_BYTES
+    m.MAX_STATIC_OUTPUT_BYTES = 4096
+    try:
+        noisy = m.run_static_tool(
+            Path(sys.executable), ["-c", script], root / "noisy_stream", 30, output_limit=1024 * 1024 * 1024
+        )
+    finally:
+        m.MAX_STATIC_OUTPUT_BYTES = original
+    assert noisy["output_limited"] is True and noisy["timed_out"] is False
+    assert len(noisy["stdout"]) <= 4096
+    # A CSV file may pass MAX_STATIC_OUTPUT_BYTES when output_limit allows it.
+    writer = (
+        "import pathlib, sys\n"
+        "pathlib.Path(sys.argv[1], 'result.csv').write_bytes(b'x' * 8192)\n"
+    )
+    m.MAX_STATIC_OUTPUT_BYTES = 4096
+    try:
+        roomy = m.run_static_tool(
+            Path(sys.executable), ["-c", writer, str(root / "roomy")], root / "roomy", 30, output_limit=65536
+        )
+    finally:
+        m.MAX_STATIC_OUTPUT_BYTES = original
+    assert roomy["output_limited"] is False and roomy["exit_code"] == 0, roomy
 
 
 def main() -> None:
@@ -254,8 +379,8 @@ def main() -> None:
         cfg, files = t.make_fixture(m, root)
         original_config = m.CONFIG
         try:
-            check_eztools(m, t, cfg, files)
             m.CONFIG = cfg
+            check_eztools(m, t, cfg, files)
             check_hayabusa(m, cfg, files)
             check_inventory(m, cfg, files)
         finally:

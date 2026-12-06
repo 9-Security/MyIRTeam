@@ -361,7 +361,7 @@
       "id": "archive-member-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Select one exact, unique member at a time whose parsing or targeted enrichment can close a material evidence gap; return here after each member. For a package the engine could not parse, cover each PRESENT artifact type that matters to the question (for example Security and System EVTX, Prefetch, Amcache, the SYSTEM and SOFTWARE hives, and user hives) before stopping. Analyze at most 12 members per ZIP and never the same member twice; report the members left unanalyzed as a gap. A large result (for example $MFT, a hive, or the Security log) can be narrowed with contains_any and fields and paged with record_offset until next_record_offset is null; those follow-up calls on the same item do not count as a new item. A large member list can be narrowed with name_contains_any or candidate_type and paged with member_offset. Assign the matching artifact_type and, for Registry and Amcache, optional same-directory hive.LOG1/hive.LOG2 companions. A filename classification is routing metadata, not proof of content. When this ZIP is done, return to the input routing for the next input.",
+      "description": "Select one exact, unique member at a time whose parsing or targeted enrichment can close a material evidence gap; return here after each member. For a package the engine could not parse, cover each PRESENT artifact type that matters to the question (for example Security and System EVTX, Prefetch, Amcache, the SYSTEM and SOFTWARE hives, and user hives) before stopping. Analyze at most 12 members per ZIP and never the same member twice; report the members left unanalyzed as a gap. A large result (for example $MFT, a hive, or the Security log) should first be narrowed with contains_any and fields; up to 5 follow-up calls per item may change contains_any or page with record_offset, and they do not count as a new item. Report matching rows still left (next_record_offset not null) as a gap. To page or narrow a large member list (member_offset, name_contains_any, candidate_type), return to the inventory; to page Hayabusa leads for an EVTX member already parsed, return to the EVTX enrichment. Assign the matching artifact_type and, for Registry and Amcache, optional same-directory hive.LOG1/hive.LOG2 companions. A filename classification is routing metadata, not proof of content. When this ZIP is done, return to the input routing for the next input.",
       "outputs": [
         "selected_member_path",
         "selected_artifact_type",
@@ -371,7 +371,9 @@
       "transitions": {
         "member_selected": "parse-archive-member",
         "executable_member_selected": "archive-static-enrichment",
-        "no_member_needed": "input-layout-decision"
+        "no_member_needed": "input-layout-decision",
+        "member_list_page_needed": "archive-inventory",
+        "evtx_rules_page_needed": "archive-evtx-enrichment"
       }
     },
     {
@@ -485,7 +487,7 @@
       "id": "raw-folder-artifact-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Select one exact file at a time from the inventory and return here after each one. Cover each PRESENT artifact type that matters to the question (for example Security and System EVTX, Prefetch, Amcache, the SYSTEM and SOFTWARE hives, and user hives) before stopping; select an executable only when it is a concrete lead. Analyze at most 12 files per folder and never the same file twice; report the files left unanalyzed as a gap. A large result (for example $MFT, a hive, or the Security log) can be narrowed with contains_any and fields and paged with record_offset until next_record_offset is null; those follow-up calls on the same item do not count as a new item. A filename classification is routing metadata, not proof of content. When this folder is done, return to the input routing for the next input.",
+      "description": "Select one exact file at a time from the inventory and return here after each one. Cover each PRESENT artifact type that matters to the question (for example Security and System EVTX, Prefetch, Amcache, the SYSTEM and SOFTWARE hives, and user hives) before stopping; select an executable only when it is a concrete lead. Analyze at most 12 files per folder and never the same file twice; report the files left unanalyzed as a gap. A large result (for example $MFT, a hive, or the Security log) should first be narrowed with contains_any and fields; up to 5 follow-up calls per item may change contains_any or page with record_offset, and they do not count as a new item. Report matching rows still left (next_record_offset not null) as a gap. To page Hayabusa leads for an EVTX file already parsed, return to the EVTX enrichment. A filename classification is routing metadata, not proof of content. When this folder is done, return to the input routing for the next input.",
       "outputs": [
         "selected_file_path",
         "selected_artifact_type",
@@ -495,7 +497,8 @@
       "transitions": {
         "artifact_selected": "raw-folder-parse",
         "executable_selected": "raw-folder-static-enrichment",
-        "done": "input-layout-decision"
+        "done": "input-layout-decision",
+        "evtx_rules_page_needed": "raw-folder-evtx-enrichment"
       }
     },
     {
@@ -685,7 +688,7 @@
     "Missing source/entity count maps are labeled UNAVAILABLE and are not interpreted as artifact absence.",
     "When ZIP coverage is materially ambiguous, archive member inventory and any selected member parse retain archive/member digests and copy status.",
     "ZIP inventory reports per-artifact collection status, eligible and blocked candidate counts, while selected member tools report parse status.",
-    "ZIP members are enriched only through ZIP-member analyzers; Registry companions are limited to explicitly selected same-directory hive.LOG1/hive.LOG2 files.",
+    "ZIP members are enriched only through ZIP-member analyzers; Registry and Amcache companions are limited to explicitly selected same-directory hive.LOG1/hive.LOG2 files.",
     "Every supplied input is routed: each folder or ZIP the engine analyzed records its input_layout; for an unrecognized, undetermined, or mixed layout, an engine result without facts, or an engine or extraction failure, the report states that engine facts, Guided Hunt, cross-host correlation, and graph expansion do not cover that input or subtree, and its raw artifacts are analyzed with artifact-forensic.",
     "Raw-artifact analysis covers the PRESENT artifact types that matter to the question within the 12-item budget per input, and reports the candidates left unanalyzed.",
     "Guided Hunt matches remain labeled as investigative leads.",

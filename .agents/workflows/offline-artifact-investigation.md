@@ -11,7 +11,7 @@ This AGY alias maps to the agent-neutral `offline-artifact-investigation` workfl
 
 1. Verify the tools and their SHA-256 with `get_artifact_forensic_info`.
 2. For a standalone artifact, record the source metadata and SHA-256 with `inventory_evidence_path`; for a ZIP member, confirm an exact, unique, parseable member with `inventory_archive_members` and record the coverage of each artifact.
-3. Parse a standalone artifact with `parse_windows_artifact_with_eztools` and a ZIP member with `parse_archive_member_with_eztools` into bounded CSV. A registry companion is limited to the same-directory `.LOG1/.LOG2` with the same hive name.
+3. Parse a standalone artifact with `parse_windows_artifact_with_eztools` and a ZIP member with `parse_archive_member_with_eztools` into bounded CSV. A Registry or Amcache companion is limited to the same-directory `.LOG1/.LOG2` with the same hive name.
 4. Only when it would change the reading, add Hayabusa for EVTX, or binary inspection / capa / YARA for program files; standalone artifacts and ZIP members must each use their own tools.
 5. The main AI agent completes causality, counter-evidence, limitations, and the report; a tool hit is not a malicious verdict.
 

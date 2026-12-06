@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import csv
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
-from artifact_forensic.limits import MAX_CSV_COLUMNS, MAX_JSONL_LINE_BYTES, MAX_PARSE_ERRORS, MAX_TEXT_FIELD
+from artifact_forensic.limits import (
+    MAX_CSV_COLUMNS,
+    MAX_CSV_LINE_CHARS,
+    MAX_JSONL_LINE_BYTES,
+    MAX_PARSE_ERRORS,
+    MAX_TEXT_FIELD,
+)
 from artifact_forensic.selection import RowSelection, page_summary
 
 
@@ -29,57 +36,81 @@ def decode_output(output: bytes) -> str:
     return output.decode("utf-8", errors="replace")
 
 
+def _bounded_lines(handle: Any) -> Iterator[str]:
+    """Yield lines for csv.reader, refusing one longer than MAX_CSV_LINE_CHARS."""
+    while True:
+        line = handle.readline(MAX_CSV_LINE_CHARS + 1)
+        if not line:
+            return
+        if len(line) > MAX_CSV_LINE_CHARS:
+            raise csv.Error(f"a CSV line exceeded {MAX_CSV_LINE_CHARS} characters")
+        yield line
+
+
 def read_csv_outputs(
     run_dir: Path,
     max_records: int,
     selection: RowSelection | None = None,
+    time_budget_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Read bounded rows from one or more EZ Tools CSV outputs.
 
     ``selection`` filters rows (any term in any value), projects fields, and skips
-    the first ``offset`` matching rows; counts cover every row read.
+    the first ``offset`` matching rows; counts cover every row read. Lines are length
+    bounded and only the first MAX_CSV_COLUMNS columns are kept. When
+    ``time_budget_seconds`` runs out the scan stops and ``scan_complete`` is False, so
+    the counts are lower bounds.
     """
     selection = selection or RowSelection()
+    deadline = None if time_budget_seconds is None else time.monotonic() + time_budget_seconds
     output_files = sorted(run_dir.glob("*.csv"), key=lambda item: item.name.lower())
     records: list[dict[str, Any]] = []
     errors: list[str] = []
     record_count = 0
     matched = 0
-    seen_fields: set[str] = set()
+    scan_complete = True
+    seen_fields: set[str] = {"source_csv"}
     file_summaries: list[dict[str, Any]] = []
     for path in output_files:
+        if not scan_complete:
+            break
         try:
-            size = path.stat().st_size
+            file_summaries.append({"name": path.name, "size_bytes": path.stat().st_size})
             with open(path, "r", encoding="utf-8-sig", errors="replace", newline="") as handle:
-                reader = csv.DictReader(handle)
-                fields = list(reader.fieldnames or [])[:MAX_CSV_COLUMNS]
-                seen_fields.update(str(field).casefold() for field in fields)
+                reader = csv.reader(_bounded_lines(handle))
+                header = next(reader, None)
+                fields = [str(field) for field in (header or [])[:MAX_CSV_COLUMNS]]
+                seen_fields.update(field.casefold() for field in fields)
                 for row in reader:
+                    if deadline is not None and record_count % 1024 == 0 and time.monotonic() > deadline:
+                        scan_complete = False
+                        break
                     record_count += 1
-                    if not selection.matches_values(row.get(field) for field in fields):
+                    values = row[: len(fields)]
+                    if not selection.matches_values(values):
                         continue
                     matched += 1
                     if matched <= selection.offset or len(records) >= max_records:
                         continue
+                    padded = values + [None] * (len(fields) - len(values))
                     projected = selection.project(
-                        {str(field): _bounded_text(row.get(field)) for field in fields}
+                        {field: _bounded_text(value) for field, value in zip(fields, padded, strict=True)}
                     )
                     records.append({"source_csv": path.name, **projected})
-            file_summaries.append({"name": path.name, "size_bytes": size})
         except (OSError, csv.Error) as exc:
             if len(errors) < MAX_PARSE_ERRORS:
                 errors.append(f"{path.name}: {exc}")
     summary = page_summary(matched, selection, len(records))
-    unknown = [field for field in selection.fields if field.casefold() not in seen_fields]
     return {
         "output_files": file_summaries,
         "record_count": record_count,
         "returned_record_count": len(records),
         **summary,
-        "unknown_fields": unknown or None,
+        "scan_complete": scan_complete,
+        "unknown_fields": selection.unknown_fields(seen_fields),
         "records": records,
         "parse_errors": errors,
-        "truncated": summary["next_record_offset"] is not None,
+        "truncated": matched > selection.offset + len(records) or not scan_complete,
     }
 
 
@@ -131,6 +162,7 @@ def read_jsonl(
     valid_count = 0
     matched = 0
     line_count = 0
+    seen_fields: set[str] = set()
     with open(path, "rb") as handle:
         for line_number, raw_line in enumerate(handle, start=1):
             line_count += 1
@@ -151,6 +183,8 @@ def read_jsonl(
                     errors.append(f"line {line_number}: expected a JSON object")
                 continue
             valid_count += 1
+            if selection.fields:
+                seen_fields.update(str(key).casefold() for key in row)
             if not selection.matches_json(row):
                 continue
             matched += 1
@@ -163,7 +197,8 @@ def read_jsonl(
         "record_count": valid_count,
         "returned_record_count": len(records),
         **summary,
+        "unknown_fields": selection.unknown_fields(seen_fields),
         "records": records,
         "parse_errors": errors,
-        "truncated": summary["next_record_offset"] is not None,
+        "truncated": matched > selection.offset + len(records),
     }

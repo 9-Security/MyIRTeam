@@ -15,7 +15,7 @@
 - `verify_sha256_manifest`：驗證 `.sha256` sidecar 或 sha256sum manifest；所有 target 必須留在 evidence roots。
 - `inspect_binary_file`：不執行檔案，回傳格式、MD5／SHA-1／SHA-256、entropy、PE header／sections／overlay 與 bounded ASCII／UTF-16 strings。
 - `parse_windows_artifact_with_eztools`：依 `artifact_type` 選用 EvtxECmd（EVTX）、PECmd（Prefetch）、AmcacheParser、RECmd（Registry）或 MFTECmd（MFT／USN），回傳 bounded CSV facts。
-- `parse_archive_member_with_eztools`：只將一個明確 ZIP member 串流到內部暫存副本，經 Zip-Slip／symlink／加密／重名／大小／壓縮比檢查後交給同一組 EZ Tools；Registry 可明確加帶同目錄、同 hive 名稱的 `.LOG1/.LOG2`，此時 RECmd 才啟用 transaction-log replay（未提供時保留 `--nl`），所有副本回傳前刪除並核對來源 ZIP 前後 SHA-256。
+- `parse_archive_member_with_eztools`：只將一個明確 ZIP member 串流到內部暫存副本，經 Zip-Slip／symlink／加密／重名／大小／壓縮比檢查後交給同一組 EZ Tools；Registry 與 `Amcache.hve` 可明確加帶同目錄、同 hive 名稱的 `.LOG1/.LOG2`，此時 RECmd 與 AmcacheParser 才重播 transaction log（未提供時保留 `--nl`，dirty hive 依磁碟上的內容讀取），所有副本回傳前刪除並核對來源 ZIP 前後 SHA-256。
 - `inspect_archive_member_binary`：對單一安全 ZIP member 暫存副本執行 bounded binary／PE／strings 檢查。
 - `analyze_evtx_archive_member_with_hayabusa`：對單一安全 EVTX member 暫存副本產生 bounded Hayabusa leads（與 `analyze_evtx_with_hayabusa` 相同，使用 Hayabusa `-A` / `--enable-all-rules`）。
 - `analyze_archive_member_with_capa`、`scan_archive_member_with_yara`：對單一安全檔案 member 暫存副本執行 capa 或 allowlisted YARA 靜態補證。

@@ -19,7 +19,7 @@ from artifact_forensic.limits import (
     MAX_INVENTORY_HASH_BYTES,
     MAX_TEXT_FIELD,
 )
-from artifact_forensic.selection import validate_row_selection
+from artifact_forensic.selection import next_offset, validate_row_selection
 from artifact_forensic.paths import (
     archive_member_candidate_types,
     is_under_roots,
@@ -280,14 +280,20 @@ def inventory_archive_members_impl(
             name="max_members",
             maximum=MAX_ARCHIVE_MEMBERS,
         )
-        selection = validate_row_selection(member_offset, name_contains_any, None)
+        selection = validate_row_selection(
+            member_offset,
+            name_contains_any,
+            None,
+            offset_name="member_offset",
+            terms_name="name_contains_any",
+            max_offset=MAX_ARCHIVE_MEMBERS,
+        )
         wanted_type = None
         if candidate_type is not None:
+            allowed_types = (*ARCHIVE_COVERAGE_TYPES, "registry_log")
             wanted_type = str(candidate_type).strip().lower()
-            if wanted_type not in ARCHIVE_COVERAGE_TYPES:
-                raise ValueError(
-                    f"candidate_type must be one of: {', '.join(ARCHIVE_COVERAGE_TYPES)}"
-                )
+            if wanted_type not in allowed_types:
+                raise ValueError(f"candidate_type must be one of: {', '.join(allowed_types)}")
         archive_digest_before = sha256_file(source) if include_sha256 else None
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
@@ -397,10 +403,8 @@ def inventory_archive_members_impl(
         return {"error": f"could not re-hash ZIP after inventory: {exc}"}
 
     warnings: list[str] = []
-    next_member_offset = (
-        selection.offset + len(records)
-        if matched_member_count > selection.offset + len(records)
-        else None
+    next_member_offset = next_offset(
+        matched_member_count, selection.offset, len(records), MAX_ARCHIVE_MEMBERS
     )
     if next_member_offset is not None:
         warnings.append(
@@ -474,7 +478,7 @@ def inventory_archive_members_impl(
         "artifact_candidate_counts": dict(sorted(candidate_counts.items())),
         "artifact_coverage": artifact_coverage,
         "members": records,
-        "truncated": next_member_offset is not None,
+        "truncated": matched_member_count > selection.offset + len(records),
         "warnings": warnings,
         "note": "; ".join(warnings) if warnings else None,
         "disclaimer": (
