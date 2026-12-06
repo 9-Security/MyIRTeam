@@ -22,7 +22,7 @@ analysis, and never updates rules or parser maps.
 - `inspect_archive_member_binary`: runs the bounded binary / PE / strings checks on a temporary copy of one safe ZIP member.
 - `analyze_evtx_archive_member_with_hayabusa`: produces bounded Hayabusa leads from a temporary copy of one safe EVTX member.
 - `analyze_archive_member_with_capa`, `scan_archive_member_with_yara`: run capa or allowlisted YARA static corroboration on a temporary copy of one safe file member.
-- `analyze_evtx_with_hayabusa`: outputs a bounded JSONL timeline / rule matches; the results are investigation leads, not malware verdicts.
+- `analyze_evtx_with_hayabusa`: outputs a bounded JSONL timeline / rule matches; loads all rules regardless of the channels Hayabusa detects in the file (`-A`), while noisy, deprecated, and unsupported rules stay disabled; the results are investigation leads, not malware verdicts.
 - `analyze_file_with_capa`: identifies a single file's static capabilities, omitting the huge match tree but keeping ATT&CK / MBC / namespace and provenance.
 - `scan_file_with_yara`: scans a single file with allowlisted YARA rules; `backend="auto"` prefers a verified YARA-X and otherwise uses the pinned classic YARA.
 

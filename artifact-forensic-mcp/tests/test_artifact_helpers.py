@@ -742,6 +742,11 @@ def main() -> None:
             assert analysis_args[0] == "json-timeline"
             assert "-f" in analysis_args and "-l" not in analysis_args
             assert "-L" in analysis_args and "standard" in analysis_args
+            assert "-A" in analysis_args
+            assert "-n" not in analysis_args
+            assert "-D" not in analysis_args
+            assert "-u" not in analysis_args
+            assert result["provenance"]["rule_channel_filter"] == "disabled"
             assert result["provenance"]["evidence_digest"] == hashlib.sha256(b"mock").hexdigest()
             assert result["provenance"]["analyzer_sha256"] == digest
             assert not cfg.work_dir.exists() or not any(cfg.work_dir.iterdir())
