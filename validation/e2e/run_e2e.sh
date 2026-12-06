@@ -3,7 +3,7 @@
 #
 # Usage: run_e2e.sh <first_run> <last_run>
 # Environment:
-#   E2E_WORKTREE    clean checkout to run in (a worktree of main without validation keys)
+#   E2E_WORKTREE    clean checkout to run in: a worktree of main with validation/ deleted
 #   E2E_MCP_CONFIG  MCP config with only myirteam-core, ir-collect and artifact-forensic,
 #                   evidence roots set to the triage folder, and each server started
 #                   directly (core-mcp/server.py, ir-collect-mcp/server.py,
@@ -29,12 +29,15 @@ CONFIG="$(cd "$(dirname "$E2E_MCP_CONFIG")" && pwd)/$(basename "$E2E_MCP_CONFIG"
 PROMPT_FILE="${E2E_PROMPT:-$HERE/szechuan-prompt.txt}"
 PROMPT_FILE="$(cd "$(dirname "$PROMPT_FILE")" && pwd)/$(basename "$PROMPT_FILE")"
 MODEL="${E2E_MODEL:-claude-opus-5-5}"
+[[ -r "$CONFIG" ]] || { echo "MCP config not readable: $CONFIG" >&2; exit 2; }
+PROMPT="$(cat "$PROMPT_FILE")"
+[[ -n "${PROMPT//[[:space:]]/}" ]] || { echo "prompt is empty: $PROMPT_FILE" >&2; exit 2; }
 cd "$E2E_WORKTREE"
 failed=0
 for i in $(seq "$1" "$2"); do
   echo "run $i start $(date -u +%FT%TZ)"
   status=0
-  claude -p "$(cat "$PROMPT_FILE")" \
+  claude -p "$PROMPT" \
     --mcp-config "$CONFIG" --strict-mcp-config \
     --model "$MODEL" \
     --allowedTools "mcp__myirteam-core" "mcp__ir-collect" "mcp__artifact-forensic" \

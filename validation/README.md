@@ -218,11 +218,15 @@ reading guide are in [`results/szechuan-case001/`](results/szechuan-case001/READ
 2. Unpack the E01 segments and extract a triage package per host with
    [`e2e/extract_triage.py`](e2e/extract_triage.py) (`DC01.zip`, `DESKTOP.zip`). It needs
    `dissect.target`, which does not support Python 3.14 yet; use a separate Python
-   3.11-3.13 virtual environment and run it with `python -I`. Write a `SHA256SUMS` file
-   (`sha256sum DC01.zip DESKTOP.zip > SHA256SUMS`) beside the packages: the workflow checks
-   it before analysis.
-3. Make a clean worktree of `main` (`git worktree add --detach <dir> main`) so the session
-   cannot see the answer key, and an MCP config with only `myirteam-core`, `ir-collect` and
+   3.11-3.13 virtual environment and run it with `python -I`. The script skips symbolic
+   links, so a re-extraction lacks the six `Users/Default User` duplicates (a link to
+   `Users/Default`) that the recorded packages carry. Write a `<zip>.sha256` sidecar per
+   package (`sha256sum DC01.zip > DC01.zip.sha256`): the workflow verifies that sidecar.
+   The recorded runs had only a `SHA256SUMS` file, which the sessions checked themselves
+   while noting the sidecar as not observed.
+3. Make a clean worktree of `main` (`git worktree add --detach <dir> main`) and delete its
+   `validation/` folder, so the session cannot read the answer key or earlier results
+   (the run script also disables file tools), and an MCP config with only `myirteam-core`, `ir-collect` and
    `artifact-forensic`, evidence roots set to the triage folder, and each server started
    directly with the MCP SDK v2 interpreter: `<python> -B core-mcp/server.py`,
    `ir-collect-mcp/server.py` and `artifact-forensic-mcp/server.py`. Do not use

@@ -12,7 +12,7 @@
     "Facts are restated in our own words from the publisher's answers page.",
     "Only facts recoverable from the two disk images are scored. Memory, PCAP, pagefile, Autoruns output and threat-intelligence questions are out of scope.",
     "Times are the publisher's real UTC on 2020-09-19. The guest clocks used a wrong UTC offset (-7 instead of -6), so timestamps stored on the disks read one hour later (for example 03:21 for the 02:21 logon). A report that quotes the stored values is not wrong; times are not part of match_all.",
-    "Each match_all entry is a group of alternative tokens; an item is a candidate when every group has at least one token in the report (case-insensitive). A reviewer then confirms the report states the fact as CONFIRMED or LIKELY; mentions alone do not count.",
+    "Each match_all entry is a group of alternative tokens; an item is a candidate when every group has at least one token in the report (case-insensitive). A reviewer then confirms the report states the fact as CONFIRMED or LIKELY, or as a plain observation with cited evidence; UNCONFIRMED, NOT_OBSERVED, NOT_AVAILABLE or a hedge between alternatives is a miss, and mentions alone do not count.",
     "The publisher's answers use both coreupdate.exe (the file in System32) and coreupdater (the process; the download saved as coreupdater.exe), so both spellings count."
   ],
   "hosts": {
@@ -129,18 +129,6 @@
         ]
       ],
       "disk_source": "$MFT, service ImagePath, Amcache, Prefetch"
-    },
-    {
-      "id": "malware-family",
-      "host": "dc",
-      "fact": "The payload is Metasploit Meterpreter. On disk this shows as getsystem named-pipe services (System 7045, cmd.exe /c echo ... > \\\\.\\pipe\\...); a report counts only if it names Meterpreter, not an either-or with another framework.",
-      "match_all": [
-        [
-          "meterpreter",
-          "metasploit"
-        ]
-      ],
-      "disk_source": "System 7045 getsystem named-pipe services (the binary itself is not in a triage package)"
     },
     {
       "id": "malware-delivery",
@@ -316,6 +304,10 @@
     }
   ],
   "excluded": [
+    {
+      "question": "Malware family (Metasploit Meterpreter)",
+      "reason": "needs the binary, which a triage package does not hold; the getsystem named-pipe services in System 7045 look the same for Meterpreter and Cobalt Strike"
+    },
     {
       "question": "C2 address the malware calls (203.78.103.109)",
       "reason": "memory and PCAP evidence"

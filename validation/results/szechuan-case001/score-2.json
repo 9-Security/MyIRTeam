@@ -1,5 +1,5 @@
 {
-  "candidate_hits": 14,
+  "candidate_hits": 13,
   "confirmed_hits": 8,
   "dataset_id": "szechuan-case001",
   "items": [
@@ -67,15 +67,6 @@
       "matched_tokens": [
         "coreupdate",
         "system32"
-      ]
-    },
-    {
-      "candidate": true,
-      "confirmed": false,
-      "host": "dc",
-      "id": "malware-family",
-      "matched_tokens": [
-        "meterpreter"
       ]
     },
     {
@@ -194,6 +185,6 @@
       ]
     }
   ],
-  "n": 20,
-  "reviewed": 20
+  "n": 19,
+  "reviewed": 19
 }

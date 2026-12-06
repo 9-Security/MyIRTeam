@@ -22,12 +22,18 @@ if str(ROOT) not in sys.path:
 def item_candidate(report: str, item: dict[str, Any]) -> dict[str, Any]:
     """Return which token groups of ``item`` the report text matches."""
     text = report.casefold()
-    groups = item.get("match_all") or []
-    if not groups:
-        raise ValueError(f"key item {item.get('id')!r} has no match_all groups")
+    groups = item.get("match_all")
+    if not isinstance(groups, list) or not groups:
+        raise ValueError(f"key item {item.get('id')!r} needs a non-empty match_all list")
     for group in groups:
-        if not group or any(not str(token).strip() for token in group):
-            raise ValueError(f"key item {item.get('id')!r} has an empty group or blank token")
+        if (
+            not isinstance(group, list)
+            or not group
+            or any(not isinstance(token, str) or not token.strip() for token in group)
+        ):
+            raise ValueError(
+                f"key item {item.get('id')!r} needs each match_all group to be a non-empty list of non-blank strings"
+            )
     matched: list[str | None] = []
     for group in groups:
         hit = next((token for token in group if str(token).casefold() in text), None)

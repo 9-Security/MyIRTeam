@@ -1,6 +1,6 @@
 {
-  "candidate_hits": 8,
-  "confirmed_hits": 7,
+  "candidate_hits": 7,
+  "confirmed_hits": 6,
   "dataset_id": "szechuan-case001",
   "items": [
     {
@@ -67,15 +67,6 @@
       "matched_tokens": [
         null,
         null
-      ]
-    },
-    {
-      "candidate": true,
-      "confirmed": true,
-      "host": "dc",
-      "id": "malware-family",
-      "matched_tokens": [
-        "meterpreter"
       ]
     },
     {
@@ -194,6 +185,6 @@
       ]
     }
   ],
-  "n": 20,
-  "reviewed": 20
+  "n": 19,
+  "reviewed": 19
 }

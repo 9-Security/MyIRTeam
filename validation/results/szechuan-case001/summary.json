@@ -1,9 +1,9 @@
 {
-  "best_confirmed": 9,
+  "best_confirmed": 8,
   "dataset_id": "szechuan-case001",
-  "mean_confirmed": 8,
-  "mean_rate": 0.4,
-  "n_items": 20,
+  "mean_confirmed": 7.33,
+  "mean_rate": 0.386,
+  "n_items": 19,
   "per_item_runs_confirmed": {
     "beth-secret-swap": 0,
     "breach": 3,
@@ -14,7 +14,6 @@
     "exfil-desktop-loot-zip": 0,
     "lateral-rdp": 3,
     "malware-delivery": 1,
-    "malware-family": 2,
     "malware-file": 0,
     "malware-moved": 0,
     "os-dc": 1,
@@ -28,31 +27,31 @@
   },
   "runs": [
     {
-      "candidate_hits": 11,
-      "confirmed_hits": 9,
+      "candidate_hits": 10,
+      "confirmed_hits": 8,
       "cost_usd": 2.99,
       "duration_s": 371,
-      "n": 20,
+      "n": 19,
       "num_turns": 39,
       "permission_denials": 0,
       "run": 1
     },
     {
-      "candidate_hits": 14,
+      "candidate_hits": 13,
       "confirmed_hits": 8,
       "cost_usd": 2.63,
       "duration_s": 364,
-      "n": 20,
+      "n": 19,
       "num_turns": 38,
       "permission_denials": 0,
       "run": 2
     },
     {
-      "candidate_hits": 8,
-      "confirmed_hits": 7,
+      "candidate_hits": 7,
+      "confirmed_hits": 6,
       "cost_usd": 1.92,
       "duration_s": 277,
-      "n": 20,
+      "n": 19,
       "num_turns": 31,
       "permission_denials": 0,
       "run": 3
@@ -63,6 +62,6 @@
     "missed_confirmed_items": 0,
     "note": "Every reviewer-confirmed item was also a token candidate; many candidates were not confirmed (token mentions without the asserted fact)."
   },
-  "worst_confirmed": 7,
-  "worst_rate": 0.35
+  "worst_confirmed": 6,
+  "worst_rate": 0.316
 }

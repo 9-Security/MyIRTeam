@@ -57,16 +57,19 @@ def read_to_temp(handle: Any, limit: int) -> tuple[Any, int, str]:
     spool = tempfile.TemporaryFile()
     digest = hashlib.sha256()
     size = 0
-    while True:
-        block = handle.read(CHUNK)
-        if not block:
-            break
-        size += len(block)
-        if size > limit:
-            spool.close()
-            raise ValueError(f"larger than the {limit}-byte cap")
-        digest.update(block)
-        spool.write(block)
+    try:
+        while True:
+            block = handle.read(CHUNK)
+            if not block:
+                break
+            size += len(block)
+            if size > limit:
+                raise ValueError(f"larger than the {limit}-byte cap")
+            digest.update(block)
+            spool.write(block)
+    except BaseException:
+        spool.close()
+        raise
     spool.seek(0)
     return spool, size, digest.hexdigest()
 
@@ -98,27 +101,47 @@ class Package:
         self.files.append({"path": name, "size": size, "sha256": sha})
 
 
+def safe_relpath(path: Any, root: Any) -> str | None:
+    """Return the path below ``root`` as a/b/c, or None when it is unsafe to collect.
+
+    Every component from ``root`` down must be a plain name and not a symbolic link, so a
+    linked directory or a crafted name inside the image cannot redirect the walk or the
+    ZIP member name.
+    """
+    rel = str(path.relative_to(root)).replace("\\", "/")
+    parts = rel.split("/")
+    if not rel or any(part in {"", ".", ".."} or "\x00" in part for part in parts):
+        return None
+    current = root
+    for part in parts:
+        current = current.joinpath(part)
+        if current.is_symlink():
+            return None
+    return rel
+
+
 def collect(target: Any, package: Package) -> None:
     root = target.fs.path("sysvol")
     for pattern in GLOBS:
         try:
-            paths = list(root.glob(pattern))
+            for count, path in enumerate(root.glob(pattern)):
+                if count >= MAX_FILES:
+                    package.errors.append(f"glob {pattern}: stopped after {MAX_FILES} matches")
+                    break
+                try:
+                    rel = safe_relpath(path, root)
+                    if rel is None or not path.is_file():
+                        continue
+                except Exception as exc:  # noqa: BLE001
+                    package.errors.append(f"{path}: {exc}")
+                    continue
+                if path.suffix.casefold() in EXECUTABLE_SUFFIXES:
+                    continue
+                package.add("C/" + rel, path.open)
         except Exception as exc:  # noqa: BLE001
             package.errors.append(f"glob {pattern}: {exc}")
-            continue
-        for path in paths:
-            try:
-                if path.is_symlink() or not path.is_file():
-                    continue
-            except Exception as exc:  # noqa: BLE001
-                package.errors.append(f"{path}: {exc}")
-                continue
-            if path.suffix.casefold() in EXECUTABLE_SUFFIXES:
-                continue
-            rel = str(path.relative_to(root)).replace("\\", "/")
-            package.add("C/" + rel, path.open)
     for source, dest in NTFS.items():
-        package.add("C/" + dest, root.joinpath(source).open)
+        package.add("C/" + dest, lambda source=source: root.joinpath(source).open())
 
 
 def main() -> None:

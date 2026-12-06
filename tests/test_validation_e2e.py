@@ -43,6 +43,8 @@ def test_item_candidate_needs_every_group() -> None:
     expect_value_error(item_candidate, "text", {"id": "empty", "match_all": []})
     expect_value_error(item_candidate, "text", {"id": "empty-group", "match_all": [[]]})
     expect_value_error(item_candidate, "text", {"id": "blank-token", "match_all": [[" "]]})
+    expect_value_error(item_candidate, "text", {"id": "flat", "match_all": ["foo"]})
+    expect_value_error(item_candidate, "text", {"id": "null-token", "match_all": [[None]]})
 
 
 def test_review_merges_and_rejects_bad_input() -> None:

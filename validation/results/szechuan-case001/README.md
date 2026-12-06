@@ -3,7 +3,7 @@
 Three fresh Claude sessions each ran the `deep-analysis` workflow on two triage packages
 extracted from the case's disk images, and the reports were scored against
 [`../../answer_keys/szechuan-case001.json`](../../answer_keys/szechuan-case001.json)
-(20 facts recoverable from disk, restated from the publisher's answers page).
+(19 facts recoverable from a triage package, restated from the publisher's answers page).
 
 Case data: [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-szechuan-sauce/)
 by DFIR Madness, used with credit as its terms ask. The images and triage packages are not
@@ -11,19 +11,20 @@ in this repository; `run_manifest.json` pins their hashes.
 
 ## Result
 
-| Run | Facts confirmed (of 20) | Turns | Time | Cost (USD) |
+| Run | Facts confirmed (of 19) | Turns | Time | Cost (USD) |
 |---|---|---|---|---|
-| 1 | 9 | 39 | 6 min | 2.99 |
+| 1 | 8 | 39 | 6 min | 2.99 |
 | 2 | 8 | 38 | 6 min | 2.63 |
-| 3 | 7 | 31 | 5 min | 1.92 |
+| 3 | 6 | 31 | 5 min | 1.92 |
 
-Mean 8.0 of 20 (40%), worst 7 of 20 (35%). No report asserted a fact that the key
+Mean 7.3 of 19 (39%), worst 6 of 19 (32%). No report asserted a fact that the key
 contradicts; gaps were reported as `NOT_AVAILABLE` or `UNCONFIRMED` with the reason.
 
 Found in all three runs: the breach, RDP entry from 194.61.24.102, the Administrator
 account, RDP lateral movement from the DC to the desktop, and the users on both hosts.
-Runs 1 and 3 named the payload as Meterpreter from the getsystem named-pipe services; run 2
-left it as "Meterpreter or Cobalt Strike", which does not count. Every run also found
+Every run also identified getsystem named-pipe services as a Meterpreter- or Cobalt
+Strike-class implant; the family is not scored, because those services look the same for
+both and the binary is not in a triage package. Every run also found
 Defender real-time protection being disabled on the desktop, and correctly dismissed the
 "DC Shadow" alerts as domain-controller promotion noise and the AccessData driver as
 evidence collection; the key does not score these.
