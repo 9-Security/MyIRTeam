@@ -232,10 +232,12 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
         ], envelope["data"]
         standalone = m.parse_windows_artifact_with_eztools(
             str(files["evtx"]), "evtx", max_records=1, response_format="evidence_v1", record_offset=1,
-            contains_any=["rdp"], fields=["A"],
+            contains_any=["rdp"], fields=["B"],
         )
-        assert standalone["data"]["records"] == [{"source_csv": "result.csv", "A": "rdp"}], standalone["data"]
-        assert standalone["data"]["matched_record_count"] == 2
+        assert standalone["status"] == "SUCCESS", standalone
+        assert standalone["data"]["records"] == [{"source_csv": "result.csv", "B": "3"}], standalone["data"]
+        assert standalone["data"]["matched_record_count"] == 2 and standalone["data"]["record_offset"] == 1
+        assert standalone["data"]["next_record_offset"] is None
 
         assert m.paging_warnings({"truncated": False}, 5) == []
         unreachable = m.paging_warnings(

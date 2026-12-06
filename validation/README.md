@@ -132,7 +132,8 @@ Per-file rows missing from the answer key are not scored (listed in
 rows when present; indeterminate files apply only when those medium rows were truncated without a
 hit. `detected_on_expected_id_medium_lower_bound` treats indeterminate files as misses.
 EvtxECmd hard failures include selected warnings (exit code, timeout, unparseable output, source
-changed); byte-limit and max-records truncation are not tool errors.
+changed, CSV reading stopped at the time budget); byte-limit and max-records truncation are not
+tool errors.
 A metric with `n == 0` has `rate` and `wilson95` set to `null`. Each labeled summary repeats
 these definitions under `metric_definitions` and lists answer-key mismatches under
 `key_coverage`. The scorer refuses to score the labeled set without a non-empty answer key

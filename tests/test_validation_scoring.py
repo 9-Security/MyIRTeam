@@ -644,6 +644,14 @@ def test_evtx_ecmd_failed_hard_warnings() -> None:
     assert not evtx_ecmd_failed(soft)
     hard = {"warnings": ["EvtxECmd returned exit code 2"], "event_ids": []}
     assert evtx_ecmd_failed(hard)
+    stopped = (
+        "Reading the CSV output stopped after 180 seconds; counts are lower bounds. "
+        "Narrow the request with contains_any."
+    )
+    assert evtx_ecmd_failed({"record_count": 5, "warnings": [stopped], "event_ids": ["1"]})
+    assert evtx_ecmd_failed(
+        {"record_count": 5, "warnings": ["Derived output reached the configured byte limit.", stopped]}
+    )
     labeled = accumulate_labeled(
         [
             {
