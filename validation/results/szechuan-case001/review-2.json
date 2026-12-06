@@ -1,0 +1,22 @@
+{
+ "os-dc": false,
+ "os-desktop": true,
+ "breach": true,
+ "entry-rdp": true,
+ "entry-bruteforce": false,
+ "compromised-account": true,
+ "malware-file": false,
+ "malware-family": true,
+ "malware-delivery": true,
+ "malware-moved": false,
+ "persistence-dc": false,
+ "persistence-desktop": false,
+ "lateral-rdp": true,
+ "exfil-dc-secret-zip": false,
+ "szechuan-accessed": false,
+ "beth-secret-swap": false,
+ "timestomp": false,
+ "exfil-desktop-loot-zip": false,
+ "users-dc": true,
+ "users-desktop": true
+}

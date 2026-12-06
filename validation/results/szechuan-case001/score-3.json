@@ -1,0 +1,199 @@
+{
+  "candidate_hits": 9,
+  "confirmed_hits": 7,
+  "dataset_id": "szechuan-case001",
+  "items": [
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "dc",
+      "id": "os-dc",
+      "matched_tokens": [
+        null
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "desktop",
+      "id": "os-desktop",
+      "matched_tokens": [
+        null
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": true,
+      "host": "dc",
+      "id": "breach",
+      "matched_tokens": [
+        "\u906d\u5165\u4fb5"
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": true,
+      "host": "dc",
+      "id": "entry-rdp",
+      "matched_tokens": [
+        "194.61.24.102",
+        "rdp"
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": false,
+      "host": "dc",
+      "id": "entry-bruteforce",
+      "matched_tokens": [
+        "\u66b4\u529b\u7834\u89e3",
+        "4625"
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": true,
+      "host": "dc",
+      "id": "compromised-account",
+      "matched_tokens": [
+        "administrator"
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "dc",
+      "id": "malware-file",
+      "matched_tokens": [
+        null,
+        null
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": true,
+      "host": "dc",
+      "id": "malware-family",
+      "matched_tokens": [
+        "meterpreter"
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "dc",
+      "id": "malware-delivery",
+      "matched_tokens": [
+        "194.61.24.102",
+        null
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "dc",
+      "id": "malware-moved",
+      "matched_tokens": [
+        null,
+        null
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "dc",
+      "id": "persistence-dc",
+      "matched_tokens": [
+        "service",
+        null
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "desktop",
+      "id": "persistence-desktop",
+      "matched_tokens": [
+        "service",
+        null
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": true,
+      "host": "desktop",
+      "id": "lateral-rdp",
+      "matched_tokens": [
+        "10.42.85.10",
+        "rdp"
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "dc",
+      "id": "exfil-dc-secret-zip",
+      "matched_tokens": [
+        null
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "dc",
+      "id": "szechuan-accessed",
+      "matched_tokens": [
+        null
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": false,
+      "host": "dc",
+      "id": "beth-secret-swap",
+      "matched_tokens": [
+        "beth"
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "dc",
+      "id": "timestomp",
+      "matched_tokens": [
+        null,
+        "$fn"
+      ]
+    },
+    {
+      "candidate": false,
+      "confirmed": false,
+      "host": "desktop",
+      "id": "exfil-desktop-loot-zip",
+      "matched_tokens": [
+        null
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": true,
+      "host": "dc",
+      "id": "users-dc",
+      "matched_tokens": [
+        "administrator"
+      ]
+    },
+    {
+      "candidate": true,
+      "confirmed": true,
+      "host": "desktop",
+      "id": "users-desktop",
+      "matched_tokens": [
+        "administrator",
+        "rick"
+      ]
+    }
+  ],
+  "n": 20,
+  "reviewed": 20
+}

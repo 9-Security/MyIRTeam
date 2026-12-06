@@ -1,0 +1,33 @@
+{
+  "client": "2.1.337 (Claude Code)",
+  "dataset_id": "szechuan-case001",
+  "git": {
+    "commit": "ec3d83bdd10872147a20c95e975e977c54a32fef",
+    "note": "Runs used a clean worktree of main; the answer key was not in it."
+  },
+  "images": {
+    "DC01-E01.zip": {
+      "md5": "e57fc636e833c5f1ab58dface873bbde",
+      "sha256": "efe06d12388dbc000fa4ae306746ddaca3893a6cdbd55311b52f5833e717acd9"
+    },
+    "DESKTOP-E01.zip": {
+      "md5": "71c5c3509331f472abcdf81eb6efff07",
+      "sha256": "ade4c11a695bdcbe89d76ca0949ac918456549fcca9e4558502ffc286c8d16ad"
+    }
+  },
+  "mode": "claude -p, one fresh session per run, --strict-mcp-config with myirteam-core, ir-collect, artifact-forensic (no local-forensic); built-in file, shell, web and agent tools disabled; MCP tools allowed",
+  "model": "claude-opus-5-5",
+  "prompt": "請對以下兩台主機的離線鑑識資料包做深度分析（deep-analysis），並做跨主機關聯：\n\n- 網域控制站：D:\\dfir-datasets\\szechuan\\triage\\DC01.zip\n- 員工電腦：D:\\dfir-datasets\\szechuan\\triage\\DESKTOP.zip\n\n這兩台主機疑似遭到入侵。請在報告中說明：作業系統、是否遭入侵、初始入侵方式、使用的帳號、惡意程式（名稱、位置、來源、出現時間、是否被搬移、類型）、持久化機制、橫向移動、被存取或外洩的檔案、檔案時間戳是否遭竄改、登入過的使用者，以及完整時間軸（UTC）。每個結論標明評估狀態並引用證據。\n",
+  "run_window_utc": "2026-12-06T14:52:11Z to 2026-12-06T15:09:27Z",
+  "triage": {
+    "DC01.zip": {
+      "files": 265,
+      "sha256": "94e1ca3afe4dfea3829a5fbd48f8fc922ad1a55554dd31155539c76e45c021d0"
+    },
+    "DESKTOP.zip": {
+      "files": 730,
+      "sha256": "ecb17e0ffac8a4ba8950fa8f373901e6750a8fd55c7875a3e7f12c770aa31215"
+    },
+    "tool": "dissect.target + custom KapeTriage-like glob list (event logs, hives and logs, user hives, Amcache, Prefetch, $MFT, $J, $LogFile, LNK, Jump Lists, WebCache, SRUM, tasks; no executables)"
+  }
+}

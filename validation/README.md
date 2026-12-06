@@ -204,3 +204,26 @@ python -B validation/score_tool_level.py \
 ```
 
 Registry metadata: `validation/datasets.json`.
+# Phase B: end-to-end validation (Stolen Szechuan Sauce)
+
+Phase B runs the whole product: a fresh Claude session follows `deep-analysis` on triage
+packages and its report is scored against
+[`answer_keys/szechuan-case001.json`](answer_keys/szechuan-case001.json). Results and the
+reading guide are in [`results/szechuan-case001/`](results/szechuan-case001/README.md).
+
+1. Download `DC01-E01.zip` and `DESKTOP-E01.zip` from the
+   [case page](https://dfirmadness.com/the-stolen-szechuan-sauce/) with a browser (the site
+   refuses scripted downloads) and check the MD5 values it publishes. The images hold live
+   malware: keep them in a folder your antivirus excludes, outside this repository.
+2. Unpack the E01 segments and extract a triage package per host with
+   [`e2e/extract_triage.py`](e2e/extract_triage.py). It needs `dissect.target`, which
+   does not support Python 3.14 yet; use a separate Python 3.11-3.13 virtual environment
+   and run it with `python -I`.
+3. Make a clean worktree of `main` (`git worktree add --detach <dir> main`) so the session
+   cannot see the answer key, and an MCP config with only `myirteam-core`, `ir-collect` and
+   `artifact-forensic`, evidence roots set to the triage folder, and each server started
+   as `<python> -B <server>-mcp/server.py` with the MCP SDK v2 interpreter.
+4. Run [`e2e/run_e2e.sh`](e2e/run_e2e.sh) `1 3`, save each `result` as a report, and score
+   it with `python validation/score_e2e.py --key ... --report ... --review ... --out ...`.
+   Token matches only nominate items; record the reviewer's decision per item in a
+   review file.

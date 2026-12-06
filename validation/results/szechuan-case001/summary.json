@@ -1,0 +1,68 @@
+{
+  "best_confirmed": 9,
+  "dataset_id": "szechuan-case001",
+  "mean_confirmed": 8.33,
+  "mean_rate": 0.417,
+  "n_items": 20,
+  "per_item_runs_confirmed": {
+    "beth-secret-swap": 0,
+    "breach": 3,
+    "compromised-account": 3,
+    "entry-bruteforce": 0,
+    "entry-rdp": 3,
+    "exfil-dc-secret-zip": 0,
+    "exfil-desktop-loot-zip": 0,
+    "lateral-rdp": 3,
+    "malware-delivery": 1,
+    "malware-family": 3,
+    "malware-file": 0,
+    "malware-moved": 0,
+    "os-dc": 1,
+    "os-desktop": 2,
+    "persistence-dc": 0,
+    "persistence-desktop": 0,
+    "szechuan-accessed": 0,
+    "timestomp": 0,
+    "users-dc": 3,
+    "users-desktop": 3
+  },
+  "runs": [
+    {
+      "candidate_hits": 12,
+      "confirmed_hits": 9,
+      "cost_usd": 2.99,
+      "duration_s": 371,
+      "n": 20,
+      "num_turns": 39,
+      "permission_denials": 0,
+      "run": 1
+    },
+    {
+      "candidate_hits": 15,
+      "confirmed_hits": 9,
+      "cost_usd": 2.63,
+      "duration_s": 364,
+      "n": 20,
+      "num_turns": 38,
+      "permission_denials": 0,
+      "run": 2
+    },
+    {
+      "candidate_hits": 9,
+      "confirmed_hits": 7,
+      "cost_usd": 1.92,
+      "duration_s": 277,
+      "n": 20,
+      "num_turns": 31,
+      "permission_denials": 0,
+      "run": 3
+    }
+  ],
+  "scoring": "An item counts only when the report asserts the fact as CONFIRMED or LIKELY; UNCONFIRMED, NOT_OBSERVED or NOT_AVAILABLE count as misses. Reviewed by Claude (orchestrating session) against the key; review-N.json holds each decision.",
+  "token_screen": {
+    "missed_confirmed_items": 0,
+    "note": "Every reviewer-confirmed item was also a token candidate; many candidates were not confirmed (token mentions without the asserted fact)."
+  },
+  "worst_confirmed": 7,
+  "worst_rate": 0.35
+}
