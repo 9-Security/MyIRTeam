@@ -102,6 +102,15 @@ Shell, PowerShell, Python, or a tool's CLI.
   IR_Collect provenance. Old clients can pass `response_format="legacy"`
   explicitly only after the operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`
   (off by default).
+- Size and completeness: the whole envelope stays within 60,000 serialized
+  characters. When values or items are cut to fit, `data.response_budget` counts
+  them, the envelope carries a `RESPONSE_BUDGET_TRUNCATED` limitation and is
+  `DEGRADED`, and `truncated` is true. Fields with unexpected types are listed in
+  `data.shape_warnings` and items left out while shaping in `data.shaping_limits`;
+  either adds an `INPUT_FIELDS_NOT_USED` limitation. A cut or unusable field is an
+  evidence limitation, not proof the activity is absent. For an ingested report,
+  `provenance.report_claims` holds what the report says about itself (tool,
+  version, schema, digest); it is not measured provenance.
 - `collect_triage_package` is the only tool that is not read-only. It passes
   three gates (deployment, call, and human approval through MCP elicitation; see
   §5) and must never enter any default automatic workflow.
