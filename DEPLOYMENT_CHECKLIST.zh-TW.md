@@ -42,7 +42,7 @@ usb-collect\COLLECT.bat               2. 放到 evidence roots 內
 |---|---|---|---|
 | 1.1 | Windows 分析主機 | 外部工具皆為 Windows 執行檔 | ☐ |
 | 1.2 | Python 3.11 以上 | `python --version` | ☐ |
-| 1.3 | `python` 可直接在 PATH 執行 | Claude Code hooks 以 `python ".../investigation_guard.py"` 啟動。Claude Code 只把結束碼 2 視為阻擋，找不到 `python` 時的其他結束碼不會阻擋工具呼叫，調查模式的 guard 會失效；部署後以 7.3 確認 hook 確實生效 | ☐ |
+| 1.3 | `python` 可直接在 PATH 執行，且 Claude Code 支援 hook 的 `args` 與 `onFailure` | Claude Code 不經 shell，以 `python -I -X utf8 .../investigation_guard.py <event>` 啟動 hooks。`python` 無法啟動時，PreToolUse 會阻擋所有工具呼叫（`onFailure: "block"`），提示訊息仍可送出。不支援 hook `args` 的 Claude Code 版本會忽略這些參數，guard 不會執行（已在 2.1.337 測試；`onFailure` 需要 2.1.295 以上）；部署後以 7.3 確認 hook 確實生效 | ☐ |
 | 1.4 | 取得專案（clone 或複製到本機／USB） | 使用已通過 CI 的版本 | ☐ |
 
 ## 2. 安裝相依套件
