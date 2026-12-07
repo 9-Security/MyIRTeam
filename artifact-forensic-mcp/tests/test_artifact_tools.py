@@ -187,17 +187,21 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
 # Analyzer paths with fake runners
 # --------------------------------------------------------------------------- #
 def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    state: dict[str, Any] = {"mode": "ok", "args": []}
+    state: dict[str, Any] = {"mode": "ok", "args": [], "run_dirs": []}
 
-    def fake_hayabusa(_cfg, args, *, timeout=None):
+    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None):
         state["args"].append(list(args))
+        state["run_dirs"].append(run_dir)
         mode = state["mode"]
         if mode == "timeout":
             raise subprocess.TimeoutExpired("hayabusa", 1)
         if mode == "oserror":
             raise OSError("cannot start")
+        if mode == "output_limit":
+            raise m.HayabusaOutputLimitError("Hayabusa output passed the limit and the run was stopped.")
         if mode in {"ok", "nonzero", "tamper"}:
             output = Path(args[args.index("-o") + 1])
+            output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(json.dumps({"RuleTitle": "Lead", "Level": "high"}) + "\n", encoding="utf-8")
         if mode == "tamper":
             files["evtx"].write_bytes(files["evtx"].read_bytes() + b"!")
@@ -229,6 +233,11 @@ def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> Non
         assert "exceeded the configured timeout" in m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))["error"]
         state["mode"] = "oserror"
         assert "execution failed" in m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))["error"]
+        state["mode"] = "output_limit"
+        limited = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))
+        assert "run was stopped" in limited["error"] and "min_level" in limited["details"], limited
+        # The timeline run is bounded: it gets a run_dir, which it creates itself.
+        assert state["run_dirs"][-1] is not None and not state["run_dirs"][-1].exists()
 
         state["mode"] = "tamper"
         tampered = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "medium", 5)
@@ -429,7 +438,7 @@ def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None
 
 
 def check_info(m: types.ModuleType, cfg: Any) -> None:
-    def failing_probe(_cfg, args, *, timeout=None):
+    def failing_probe(_cfg, args, *, timeout=None, run_dir=None):
         raise OSError("probe blocked")
 
     original = m.run_hayabusa
@@ -460,9 +469,10 @@ def assert_envelope(envelope: Any, tool: str, target_type: str) -> dict:
 
 
 def check_tool_layer(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    def fake_hayabusa(_cfg, args, *, timeout=None):
+    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None):
         if args == ["help"]:
             return 0, "Hayabusa v3.10.0", ""
+        Path(args[args.index("-o") + 1]).parent.mkdir(parents=True, exist_ok=True)
         Path(args[args.index("-o") + 1]).write_text('{"RuleTitle": "Lead"}\n', encoding="utf-8")
         return 0, "", ""
 

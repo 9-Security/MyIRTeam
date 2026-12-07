@@ -483,7 +483,7 @@ def main() -> None:
 
         seen_args: list[list[str]] = []
 
-        def fake_run(_cfg, args, *, timeout=None):
+        def fake_run(_cfg, args, *, timeout=None, run_dir=None):
             seen_args.append(list(args))
             if args == ["help"]:
                 return 0, "Hayabusa v3.10.0 - Test", ""

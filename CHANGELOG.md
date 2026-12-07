@@ -27,6 +27,10 @@ Changes to the standalone ledger package are listed in
   now computed for at most the file's size in total, and sections past that budget report
   `entropy: null` with the observation `section_entropy_budget_exceeded`. Byte counting is
   also about three times faster.
+- `analyze_evtx_with_hayabusa` stops a Hayabusa timeline run that writes more than 1 GiB,
+  instead of letting crafted EVTX input fill the disk, and returns an error that suggests a
+  higher `min_level` or fewer files. The run directory is polled the same way as the
+  EZ Tools, capa and YARA runs.
 
 ## 1.8.2 — 2026-12-07
 

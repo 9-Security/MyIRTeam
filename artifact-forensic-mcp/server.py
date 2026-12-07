@@ -57,6 +57,7 @@ from artifact_forensic.limits import (  # noqa: F401
     MAX_HASH_MANIFEST_BYTES,
     MAX_HASH_MANIFEST_ENTRIES,
     MAX_HASH_VERIFICATION_BYTES,
+    MAX_HAYABUSA_OUTPUT_BYTES,
     MAX_INVENTORY_FILES,
     MAX_INVENTORY_HASH_BYTES,
     MAX_JSONL_LINE_BYTES,
@@ -362,19 +363,42 @@ def load_config() -> Config:
 CONFIG = load_config()
 
 
+class HayabusaOutputLimitError(Exception):
+    """Hayabusa wrote more than MAX_HAYABUSA_OUTPUT_BYTES and was stopped."""
+
+
 def run_hayabusa(
     cfg: Config,
     args: list[str],
     *,
     timeout: int | None = None,
+    run_dir: Path | None = None,
 ) -> tuple[int, str, str]:
+    """Run Hayabusa; with ``run_dir``, output under it is bounded.
+
+    ``run_dir`` must not exist yet. A run that writes more than
+    MAX_HAYABUSA_OUTPUT_BYTES under it is killed and raises
+    HayabusaOutputLimitError; a run past the timeout raises TimeoutExpired.
+    """
+    limit = timeout or cfg.timeout
+    if run_dir is not None:
+        execution = run_static_tool(
+            cfg.exe_path, args, run_dir, limit, output_limit=MAX_HAYABUSA_OUTPUT_BYTES
+        )
+        if execution["timed_out"]:
+            raise subprocess.TimeoutExpired([str(cfg.exe_path), *args], limit)
+        if execution["output_limited"]:
+            raise HayabusaOutputLimitError(
+                f"Hayabusa output passed {MAX_HAYABUSA_OUTPUT_BYTES} bytes and the run was stopped."
+            )
+        return execution["exit_code"], execution["stdout"], execution["stderr"]
     completed = subprocess.run(
         [str(cfg.exe_path), *args],
         cwd=str(cfg.exe_path.parent),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         stdin=subprocess.DEVNULL,
-        timeout=timeout or cfg.timeout,
+        timeout=limit,
         check=False,
         creationflags=CREATE_NO_WINDOW,
     )
@@ -891,7 +915,6 @@ def analyze_evtx_with_hayabusa_impl(
     run_dir = cfg.work_dir / ("run_" + uuid.uuid4().hex)
     output_path = run_dir / "timeline.jsonl"
     try:
-        run_dir.mkdir(parents=True, exist_ok=False)
         input_flag = "-f" if source_kind == "file" else "-d"
         args = [
             "json-timeline",
@@ -912,7 +935,7 @@ def analyze_evtx_with_hayabusa_impl(
             "standard",
             "-A",
         ]
-        exit_code, stdout, stderr = run_hayabusa(cfg, args)
+        exit_code, stdout, stderr = run_hayabusa(cfg, args, run_dir=run_dir)
         if not output_path.is_file():
             detail = (stderr or stdout).strip()[:4000]
             return {
@@ -985,6 +1008,11 @@ def analyze_evtx_with_hayabusa_impl(
         }
     except subprocess.TimeoutExpired:
         return {"error": f"Hayabusa exceeded the configured timeout of {cfg.timeout} seconds."}
+    except HayabusaOutputLimitError as exc:
+        return {
+            "error": str(exc),
+            "details": "Raise min_level or analyze fewer EVTX files per call.",
+        }
     except (OSError, subprocess.SubprocessError) as exc:
         return {"error": f"Hayabusa execution failed: {exc}"}
     finally:
