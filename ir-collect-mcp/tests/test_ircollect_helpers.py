@@ -294,6 +294,32 @@ def check_ingested_report_cannot_forge_envelope(m, cfg, root: Path) -> None:
     graph = _ingest(m, cfg, root, "graph.json", {"export_schema": "graph_v1", "seed_value": "S" * 5000})
     assert m.bound_response(graph)["truncated"] is True
 
+    # Escaping concentrated at the start of a string still fits the field share.
+    escaped = m.bound_response(_ingest(m, cfg, root, "cjk.json", {
+        "export_schema": "summary_v3", "host": {"a": "\u4e00" * 1600 + "a" * 2400},
+    }))
+    assert len(json.dumps(escaped["host"])) <= bounded.SECONDARY_SHARE, len(json.dumps(escaped["host"]))
+
+    # Malformed list entries are reported, not silently dropped.
+    for name, report in {
+        "badhost.json": {"export_schema": "correlation_v1", "hosts": [42]},
+        "badhyp.json": {"export_schema": "summary_v3", "guided_hunt": {"hypothesis_templates": [42]}},
+    }.items():
+        shaped_bad = _ingest(m, cfg, root, name, report)
+        assert shaped_bad["shape_warnings"], (name, shaped_bad)
+        assert _envelope(m, "ingest_analysis_report", shaped_bad)["status"] == "DEGRADED"
+
+    # Count limits in shaping set truncated and degrade the envelope alike.
+    for name, report in {
+        "nodes.json": {"export_schema": "graph_v1", "nodes": [{}] * 301},
+        "hosts.json": {"export_schema": "correlation_v1", "hosts": [{"host": "x"}] * 51},
+    }.items():
+        cut = _ingest(m, cfg, root, name, report)
+        assert cut["truncated"] is True and cut["shaping_limits"], (name, cut)
+        cut_env = _envelope(m, "ingest_analysis_report", cut)
+        assert cut_env["status"] == "DEGRADED"
+        assert any(item["code"] == "INPUT_FIELDS_NOT_USED" for item in cut_env["limitations"])
+
     # Engine output whose root is not an object is an error, not an exception.
     assert "error" in m.shape_checked(m.shape_summary, [1, 2], {})
 

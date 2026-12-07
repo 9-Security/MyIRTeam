@@ -125,6 +125,23 @@ def _unique_key(key: Any, taken: dict[str, Any], budget: _Budget) -> str:
     return f"{name[: MAX_KEY_CHARS - 12]}~dup{index}"
 
 
+def _fit_escaped(value: str, limit: int) -> str:
+    """The longest shortened ``value`` whose serialized form fits ``limit``.
+
+    Escaping (control characters, non-ASCII) grows text up to six times and
+    can be concentrated anywhere, so search the prefix length directly.
+    """
+    suffix = f"...[TRUNCATED {len(value)} chars]"
+    low, high = 0, min(len(value), limit)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if _json_len(value[:middle] + suffix) <= limit:
+            low = middle
+        else:
+            high = middle - 1
+    return value[:low] + suffix
+
+
 def _copy_text(value: str, budget: _Budget) -> str:
     limit = min(MAX_FIELD_CHARS, budget.remaining)
     if limit < 32:
@@ -134,8 +151,7 @@ def _copy_text(value: str, budget: _Budget) -> str:
     text = clip_text(value, limit)
     encoded = _json_len(text)
     if encoded > limit:
-        # Escaping (control characters, non-ASCII) grows text up to six times.
-        text = clip_text(value, max(limit * len(text) // encoded - 8, 0))
+        text = _fit_escaped(value, limit)
         encoded = _json_len(text)
     if len(text) < len(value):
         budget.clipped_strings += 1
@@ -146,11 +162,14 @@ def _copy_text(value: str, budget: _Budget) -> str:
 def _copy(value: Any, budget: _Budget, path: str, depth: int) -> Any:
     if value is None or isinstance(value, (bool, int, float)):
         try:
-            budget.spend(_json_len(value))
+            size = _json_len(value)
         except ValueError:  # an integer too long to print
+            size = MAX_FIELD_CHARS + 1
+        if size > min(MAX_FIELD_CHARS, budget.remaining):
             budget.clipped_strings += 1
             budget.spend(_json_len(OMITTED))
             return OMITTED
+        budget.spend(size)
         return value
     if isinstance(value, str):
         return _copy_text(value, budget)

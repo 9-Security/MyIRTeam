@@ -78,7 +78,19 @@ class _Checks:
             self.limits[path] = self.limits.get(path, 0) + len(items) - limit
         return items[:limit]
 
+    def objects(self, items: list[Any], path: str) -> list[dict[str, Any]]:
+        """The JSON objects in ``items``; anything else is reported, not silently dropped."""
+        kept = []
+        for item in items:
+            if isinstance(item, dict):
+                kept.append(item)
+            else:
+                self.typed(item, dict, f"{path}[]")
+        return kept
+
     def attach(self, result: dict[str, Any]) -> dict[str, Any]:
+        if "truncated" in result and self.limits:
+            result["truncated"] = True
         if self.warnings:
             result["shape_warnings"] = self.warnings
         if self.limits:
@@ -124,7 +136,10 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
     # The most severe matches first, so a response cut to its size budget keeps them.
     rule_matches.sort(key=_severity_rank)
     hypotheses = []
-    for h in checks.typed(gh.get("hypothesis_templates"), list, "guided_hunt.hypothesis_templates"):
+    for h in checks.objects(
+        checks.typed(gh.get("hypothesis_templates"), list, "guided_hunt.hypothesis_templates"),
+        "guided_hunt.hypothesis_templates",
+    ):
         if isinstance(h, dict):
             hypotheses.append({k: h.get(k) for k in ("id", "title", "question", "why")})
 
@@ -180,7 +195,7 @@ def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[
     checks = _Checks()
     shared: list[Any] = checks.typed(data.get("shared_entities"), list, "shared_entities")
     temporal: list[Any] = checks.typed(data.get("temporal_correlations"), list, "temporal_correlations")
-    hosts = [h for h in checks.typed(data.get("hosts"), list, "hosts") if isinstance(h, dict)]
+    hosts = checks.objects(checks.typed(data.get("hosts"), list, "hosts"), "hosts")
     result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
@@ -196,10 +211,10 @@ def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[
             "hosts",
         ),
         "shared_entity_count": len(shared),
-        "shared_entities": shared[:MAX_SHARED_ENTITIES],
+        "shared_entities": checks.first(shared, MAX_SHARED_ENTITIES, "shared_entities"),
         "temporal_correlation_count": len(temporal),
-        "temporal_correlations": temporal[:MAX_TEMPORAL],
-        "truncated": len(shared) > MAX_SHARED_ENTITIES or len(temporal) > MAX_TEMPORAL,
+        "temporal_correlations": checks.first(temporal, MAX_TEMPORAL, "temporal_correlations"),
+        "truncated": False,
         "disclaimer": "Shared entities are factual cross-host pivots, not verdicts.",
     }
     return checks.attach(result)
@@ -221,9 +236,9 @@ def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, A
         "host_count": data.get("host_count"),
         "node_count": data.get("node_count"),
         "edge_count": data.get("edge_count"),
-        "nodes": nodes[:MAX_NODES],
-        "edges": edges[:MAX_EDGES],
-        "truncated": len(nodes) > MAX_NODES or len(edges) > MAX_EDGES,
+        "nodes": checks.first(nodes, MAX_NODES, "nodes"),
+        "edges": checks.first(edges, MAX_EDGES, "edges"),
+        "truncated": False,
         "disclaimer": "Graph nodes/edges are factual entity relationships, not verdicts.",
     }
     return checks.attach(result)
