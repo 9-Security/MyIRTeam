@@ -305,6 +305,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned 9SEC
 - Portable deployment and USB relocation: [`PORTABLE.md`](PORTABLE.md)
 - Lab analysis host deployment checklist: [`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
 - Evidence privacy, air-gapped use, and local models: [`PRIVACY.md`](PRIVACY.md)
+- Validation on public DFIR datasets: [`VALIDATION.md`](VALIDATION.md)
 - Investigation report template: [`templates/report-template.md`](templates/report-template.md)
 - Synthetic demo case and quickstart: [`examples/demo-case/`](examples/demo-case/README.md)
 - Evidence / workflow schemas: [`schemas/`](schemas/)

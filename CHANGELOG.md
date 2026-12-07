@@ -13,6 +13,9 @@ Changes to the standalone ledger package are listed in
 
 ### Added
 
+- [`VALIDATION.md`](VALIDATION.md) (with a Traditional Chinese translation) reports the phase A
+  tool-level results and the phase B Szechuan end-to-end scores, what they measure, and their
+  limits.
 - Phase A **tool-level** validation harness under [`validation/`](validation/): public
   dataset registry, EVTX-to-MITRE-Attack answer-key builder, deterministic scorer, and a
   runner that exercises `parse_windows_artifact_with_eztools_impl` and
