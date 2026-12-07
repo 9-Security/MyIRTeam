@@ -17,6 +17,7 @@ from typing import Any
 import zipfile
 
 from ir_collect.config import is_link_or_junction
+from ir_collect.zipguard import open_bounded_zip
 
 # File names that only IR_Collect writes (its collection coverage report and its
 # system information snapshot), compared case-insensitively.
@@ -29,6 +30,8 @@ IR_COLLECT_MARKERS = frozenset({
 # The metadata log that UAC (Unix-like Artifacts Collector) writes.
 UAC_MARKERS = frozenset({"uac.log"})
 MAX_LAYOUT_SCAN_FILES = 100_000
+# Central-directory entries (files and directories) read for classification.
+MAX_LAYOUT_ZIP_ENTRIES = 250_000
 MAX_REPORTED_MARKERS = 20
 
 LAYOUT_IR_COLLECT = "ir_collect"
@@ -167,9 +170,13 @@ def classify_zip_layout(zip_path: Path, max_files: int = MAX_LAYOUT_SCAN_FILES) 
     route the ZIP to member-level analysis.
     """
     try:
-        with zipfile.ZipFile(zip_path) as archive:
+        # Bounded like extraction: a ZIP declaring millions of members is refused
+        # before zipfile builds its member list (GHSA-gxv7-28pj-jx52). The bound
+        # counts directory entries too and stays above max_files, so a large
+        # collection still gets a truncated classification.
+        with open_bounded_zip(zip_path, max_members=max(2 * max_files, MAX_LAYOUT_ZIP_ENTRIES)) as archive:
             infos = archive.infolist()
-    except (zipfile.BadZipFile, OSError) as exc:
+    except (zipfile.BadZipFile, OSError, ValueError) as exc:
         return _classify_names([], False, [f"{type(exc).__name__}: {exc}"])
     names = [
         "/".join(part for part in info.filename.replace("\\", "/").split("/") if part)

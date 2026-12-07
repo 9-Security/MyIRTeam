@@ -12,7 +12,12 @@ from typing import Any, Callable
 
 from artifact_forensic.binary import inspect_binary_file_impl, sha256_file
 from artifact_forensic.config import Config
-from artifact_forensic.limits import MAX_ARCHIVE_COMPANION_MEMBERS, MAX_TEXT_FIELD
+from artifact_forensic.limits import (
+    MAX_ARCHIVE_COMPANION_MEMBERS,
+    MAX_ARCHIVE_MEMBERS,
+    MAX_TEXT_FIELD,
+)
+from artifact_forensic.zipguard import open_bounded_zip
 from artifact_forensic.paths import (
     archive_member_candidate_types,
     normalize_archive_member,
@@ -121,7 +126,7 @@ def extract_archive_member_copies(
     member_root = work / "member"
     try:
         member_root.mkdir(parents=True, exist_ok=False)
-        with zipfile.ZipFile(source) as archive:
+        with open_bounded_zip(source, max_members=MAX_ARCHIVE_MEMBERS) as archive:
             primary_info, normalized_primary = select_zip_member(archive, member_path, cfg)
             normalized_companions = validate_archive_companion_paths(
                 normalized_primary,

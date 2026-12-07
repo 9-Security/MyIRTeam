@@ -20,6 +20,7 @@ from artifact_forensic.limits import (
     MAX_TEXT_FIELD,
 )
 from artifact_forensic.selection import next_offset, validate_row_selection
+from artifact_forensic.zipguard import open_bounded_zip
 from artifact_forensic.paths import (
     archive_member_candidate_types,
     is_under_roots,
@@ -330,7 +331,7 @@ def inventory_archive_members_impl(
         return {"error": str(exc)}
 
     try:
-        with zipfile.ZipFile(source) as archive:
+        with open_bounded_zip(source, max_members=MAX_ARCHIVE_MEMBERS) as archive:
             infos = archive.infolist()
             if len(infos) > MAX_ARCHIVE_MEMBERS:
                 return {
@@ -425,7 +426,7 @@ def inventory_archive_members_impl(
                             "candidate_artifact_types": candidate_types,
                         }
                     )
-    except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
+    except (OSError, zipfile.BadZipFile, RuntimeError, ValueError) as exc:
         return {"error": f"could not inventory ZIP: {exc}"}
 
     try:
