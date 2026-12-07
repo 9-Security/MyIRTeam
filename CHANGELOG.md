@@ -21,6 +21,13 @@ Changes to the standalone ledger package are listed in
   evidence, no forensic tools), `glama.json`, and `server.json` for the official MCP
   Registry. A CI job builds the image and completes an MCP handshake with it.
 
+### Documentation
+
+- `VALIDATION.md` and the EVTX demo now give the exact cause of the detections Hayabusa misses
+  without `-A`: it loads only the rules for the channel of each file's first record and skips
+  the two rules without a `Channel`. Hayabusa documented the mixed-channel case after our report
+  (Yamato-Security/hayabusa#1989).
+
 ## 1.8.1 — 2026-12-07
 
 ### Security

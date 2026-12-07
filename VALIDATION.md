@@ -56,9 +56,11 @@ ATT&CK tags). The per-tactic breakdown, the 131 files without a medium-or-higher
 metric definitions are in
 [`validation/results/evtx-to-mitre-attack/summary.json`](validation/results/evtx-to-mitre-attack/summary.json).
 
-This check found a product bug. Hayabusa picks rules by the channels it detects in a file, and
-on 13 files that dropped medium-or-higher detections. MyIRTeam now passes `-A` to load every
-rule. Before the fix:
+This check found a product bug. Without `-A`, Hayabusa loads only the rules for the channel of
+each file's first record and skips the two rules without a `Channel`, so 13 files that mix
+channels or match one of those rules dropped medium-or-higher detections. Hayabusa now warns
+about mixed-channel files in its [`dfir-timeline` documentation](https://github.com/Yamato-Security/hayabusa/blob/main/website/docs/commands/dfir-timeline.md) after our report
+([#1989](https://github.com/Yamato-Security/hayabusa/issues/1989)). MyIRTeam now passes `-A` to load every rule. Before the fix:
 - 147 files had a medium-or-higher alert;
 - 134 had one on a labeled event ID.
 
