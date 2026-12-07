@@ -73,9 +73,11 @@ python portable_setup.py --stdout
 `--client cursor`、`--client agy` 或 `--client generic`；此時也可用
 `--output <path>` 指定輸出檔。
 
-## 搬移或 USB 換磁碟代號
+## 搬移、USB 換磁碟代號或升級
 
-專案內部不需修改。只需在新位置再執行一次：
+專案內部不需修改。只需在新位置再執行一次；每次升級後也請執行一次（現在
+產生的設定以 `python -B -E` 啟動啟動器，會忽略 `PYTHONPATH` 等 `PYTHON*` 環境變數；
+舊設定仍可使用，但沒有這層保護）：
 
 ```powershell
 python portable_setup.py
