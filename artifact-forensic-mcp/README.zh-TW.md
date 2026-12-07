@@ -19,7 +19,8 @@
 - `inspect_archive_member_binary`：對單一安全 ZIP member 暫存副本執行 bounded binary／PE／strings 檢查。
 - `analyze_evtx_archive_member_with_hayabusa`：對單一安全 EVTX member 暫存副本產生 bounded Hayabusa leads（與 `analyze_evtx_with_hayabusa` 相同，使用 Hayabusa `-A` / `--enable-all-rules`）。
 - `analyze_archive_member_with_capa`、`scan_archive_member_with_yara`：對單一安全檔案 member 暫存副本執行 capa 或 allowlisted YARA 靜態補證。
-- `analyze_evtx_with_hayabusa`：輸出有上限的 JSONL timeline/rule matches；不論 Hayabusa 在檔案中偵測到哪些 channel，皆載入全部規則（`-A`），但 noisy、deprecated 與 unsupported 規則仍維持停用；結果是調查 leads，不是惡意判決。
+- `analyze_evtx_with_hayabusa`：輸出有上限的 JSONL timeline/rule matches；不論 Hayabusa 在檔案中偵測到哪些 channel，皆載入全部規則（`-A`），但 noisy、deprecated 與 unsupported 規則仍維持停用；結果是調查 leads，不是惡意判決。`rule_title_counts` 依規則名稱與等級統計所有符合的列，所以即使只回傳少數幾列，也看得到大量 low 等級的登入失敗。它在大小上限內列出最常見的 50 個規則名稱，以及 high 與 critical 等級的規則；有規則名稱未列出時，`rule_title_count_complete` 與 `severe_rule_titles_complete` 為 false。
+- 每個解析與盤點工具都能用 `contains_any`／`fields`（ZIP 盤點為 `name_contains_any`／`candidate_type`；資料夾盤點為 `name_contains_any`）縮小範圍，並以 `record_offset`／`member_offset`／`file_offset` 翻頁。回應中的列也會截到約 40,000 字元（`max_response_list_chars`），列中過長的字串也會縮短，讓客戶端能直接讀取；此時 `next_record_offset`／`next_member_offset`／`next_file_offset` 指向第一筆被略過的列。
 - `analyze_file_with_capa`：辨識單一檔案的靜態 capabilities，省略巨大 match tree，保留 ATT&CK／MBC／namespace 與 provenance。
 - `scan_file_with_yara`：使用 allowlisted YARA rules 掃描單一檔案；`backend="auto"` 優先選已驗證 YARA-X，否則使用已 pin 的傳統 YARA。
 

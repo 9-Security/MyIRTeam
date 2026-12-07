@@ -90,7 +90,7 @@
       "id": "engine-free-sidecar-discovery",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "For each supplied triage ZIP while the IR_Collect engine is unavailable, inventory its parent directory through artifact-forensic without recursion or hashing, to find only the adjacent <zip filename>.sha256 sidecar. Do not use Shell or direct filesystem access to look for it.",
+      "description": "For each supplied triage ZIP while the IR_Collect engine is unavailable, inventory its parent directory through artifact-forensic without recursion or hashing, to find only the adjacent <zip filename>.sha256 sidecar. Pass name_contains_any=['<zip filename>.sha256'] so the response stays small; matched_file_count then counts every file in the folder whose name contains it. Do not use Shell or direct filesystem access to look for it.",
       "tool": "artifact-forensic/inventory_evidence_path",
       "arguments": {
         "recursive": false,
@@ -114,7 +114,7 @@
       "id": "engine-free-sidecar-presence-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Use only the MCP-returned parent-directory inventory. The sidecar is the file named <zip filename>.sha256, compared case-insensitively because evidence folders are often on Windows; when more than one name matches, the sidecar is ambiguous. When the sidecar is listed, verify it. When the inventory is complete and does not list it, record that no external sidecar was supplied. Stop when the inventory is truncated, incomplete, or cannot establish whether a single sidecar exists; the operator can move the ZIP and its sidecar into a folder of their own and start a new investigation. Repeat discovery and verification for each supplied ZIP. The engine is unavailable; after every ZIP has a verified match or no sidecar, continue to input routing instead of engine analysis.",
+      "description": "Use only the MCP-returned parent-directory inventory. The sidecar is the file named <zip filename>.sha256, compared case-insensitively because evidence folders are often on Windows; when more than one name matches, the sidecar is ambiguous. When the sidecar is listed, verify it. When the inventory is complete and lists no file named exactly <zip filename>.sha256 (other names that merely contain it, such as a .bak copy, are not the sidecar), record that no external sidecar was supplied. Stop when the inventory is truncated, incomplete, or cannot establish whether a single sidecar exists; the operator can move the ZIP and its sidecar into a folder of their own and start a new investigation. Repeat discovery and verification for each supplied ZIP. The engine is unavailable; after every ZIP has a verified match or no sidecar, continue to input routing instead of engine analysis.",
       "outputs": [
         "sidecar_status",
         "selected_sidecar_path",
@@ -205,7 +205,7 @@
       "id": "sidecar-discovery",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "For each supplied triage ZIP, inventory its parent directory through artifact-forensic without recursion or hashing, to find only the adjacent <zip filename>.sha256 sidecar. Do not use Shell or direct filesystem access to look for it.",
+      "description": "For each supplied triage ZIP, inventory its parent directory through artifact-forensic without recursion or hashing, to find only the adjacent <zip filename>.sha256 sidecar. Pass name_contains_any=['<zip filename>.sha256'] so the response stays small; matched_file_count then counts every file in the folder whose name contains it. Do not use Shell or direct filesystem access to look for it.",
       "tool": "artifact-forensic/inventory_evidence_path",
       "arguments": {
         "recursive": false,
@@ -229,7 +229,7 @@
       "id": "sidecar-presence-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Use only the MCP-returned parent-directory inventory. The sidecar is the file named <zip filename>.sha256, compared case-insensitively because evidence folders are often on Windows; when more than one name matches, the sidecar is ambiguous. When the sidecar is listed, verify it. When the inventory is complete and does not list it, record that no external sidecar was supplied. Stop when the inventory is truncated, incomplete, or cannot establish whether a single sidecar exists; the operator can move the ZIP and its sidecar into a folder of their own and start a new investigation. Repeat discovery and verification for each supplied ZIP; analysis begins only after every ZIP has a verified match or no sidecar.",
+      "description": "Use only the MCP-returned parent-directory inventory. The sidecar is the file named <zip filename>.sha256, compared case-insensitively because evidence folders are often on Windows; when more than one name matches, the sidecar is ambiguous. When the sidecar is listed, verify it. When the inventory is complete and lists no file named exactly <zip filename>.sha256 (other names that merely contain it, such as a .bak copy, are not the sidecar), record that no external sidecar was supplied. Stop when the inventory is truncated, incomplete, or cannot establish whether a single sidecar exists; the operator can move the ZIP and its sidecar into a folder of their own and start a new investigation. Repeat discovery and verification for each supplied ZIP; analysis begins only after every ZIP has a verified match or no sidecar.",
       "outputs": [
         "sidecar_status",
         "selected_sidecar_path",
@@ -411,7 +411,7 @@
       "id": "archive-evtx-enrichment",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Run Hayabusa against the same exact EVTX ZIP member through a bounded private copy and retain archive/member digests.",
+      "description": "Run Hayabusa against the same exact EVTX ZIP member through a bounded private copy and retain archive/member digests. For Security and other logon logs use min_level=low, since failed-logon bursts are low-level rules, and read rule_title_counts (every matching row, per rule title and level; check rule_title_count_complete) before paging records with contains_any, fields, and record_offset.",
       "tool": "artifact-forensic/analyze_evtx_archive_member_with_hayabusa",
       "arguments": {},
       "outputs": ["timeline_leads", "archive_member_provenance", "hayabusa_limitations"],
@@ -487,7 +487,7 @@
       "id": "raw-folder-artifact-decision",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Select one exact file at a time from the inventory and return here after each one. Cover each PRESENT artifact type that matters to the question (for example Security and System EVTX, Prefetch, Amcache, the SYSTEM and SOFTWARE hives, and user hives) before stopping; select an executable only when it is a concrete lead. Analyze at most 12 files per folder and never the same file twice; report the files left unanalyzed as a gap. A large result (for example $MFT, a hive, or the Security log) should first be narrowed with contains_any and fields; up to 5 follow-up calls per item may change contains_any or page with record_offset, and they do not count as a new item. Report matching rows still left (next_record_offset not null) as a gap. To page Hayabusa leads for an EVTX file already parsed, return to the EVTX enrichment. A filename classification is routing metadata, not proof of content. When this folder is done, return to the input routing for the next input.",
+      "description": "Select one exact file at a time from the inventory and return here after each one. Cover each PRESENT artifact type that matters to the question (for example Security and System EVTX, Prefetch, Amcache, the SYSTEM and SOFTWARE hives, and user hives) before stopping; select an executable only when it is a concrete lead. Analyze at most 12 files per folder and never the same file twice; report the files left unanalyzed as a gap. A large result (for example $MFT, a hive, or the Security log) should first be narrowed with contains_any and fields; up to 5 follow-up calls per item may change contains_any or page with record_offset, and they do not count as a new item. Report matching rows still left (next_record_offset not null) as a gap. To page Hayabusa leads for an EVTX file already parsed, return to the EVTX enrichment. To page or narrow a long file list (file_offset, name_contains_any), return to the inventory; candidate counts already cover every file. A filename classification is routing metadata, not proof of content. When this folder is done, return to the input routing for the next input.",
       "outputs": [
         "selected_file_path",
         "selected_artifact_type",
@@ -498,7 +498,8 @@
         "artifact_selected": "raw-folder-parse",
         "executable_selected": "raw-folder-static-enrichment",
         "done": "input-layout-decision",
-        "evtx_rules_page_needed": "raw-folder-evtx-enrichment"
+        "evtx_rules_page_needed": "raw-folder-evtx-enrichment",
+        "file_list_page_needed": "raw-folder-inventory"
       }
     },
     {
@@ -538,7 +539,7 @@
       "id": "raw-folder-evtx-enrichment",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Run Hayabusa against the same EVTX file and retain its digest and rule provenance. Hayabusa detections are leads, not verdicts.",
+      "description": "Run Hayabusa against the same EVTX file and retain its digest and rule provenance. Hayabusa detections are leads, not verdicts. For Security and other logon logs use min_level=low, since failed-logon bursts are low-level rules, and read rule_title_counts (every matching row, per rule title and level; check rule_title_count_complete) before paging records with contains_any, fields, and record_offset.",
       "tool": "artifact-forensic/analyze_evtx_with_hayabusa",
       "arguments": {},
       "outputs": [

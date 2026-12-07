@@ -52,14 +52,27 @@ def inventory_evidence_path_impl(
     recursive: bool = True,
     include_sha256: bool = True,
     max_files: int = 1000,
+    file_offset: int = 0,
+    name_contains_any: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Build a bounded, deterministic manifest without invoking external tools."""
+    """Build a bounded, deterministic manifest without invoking external tools.
+
+    Counts and coverage describe every discovered file. The returned list keeps files whose
+    relative path contains any of ``name_contains_any`` and skips the first ``file_offset``.
+    """
     try:
         source = validate_evidence_path(input_path, cfg)
         file_limit = validate_bounded_count(
             max_files,
             name="max_files",
             maximum=MAX_INVENTORY_FILES,
+        )
+        selection = validate_row_selection(
+            file_offset,
+            name_contains_any,
+            None,
+            offset_name="file_offset",
+            terms_name="name_contains_any",
         )
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
@@ -157,6 +170,16 @@ def inventory_evidence_path_impl(
         return 1 if types else 2
 
     candidates.sort(key=lambda item: (listing_rank(item), str(item).lower()))
+    def name_matches(path: Path) -> bool:
+        # The returned relative_path uses the platform separator; accept either form.
+        posix = relative_name(path)
+        return selection.matches_text(posix) or selection.matches_text(posix.replace("/", "\\"))
+
+    matching = [path for path in candidates if name_matches(path)]
+    page = matching[selection.offset : selection.offset + file_limit]
+    next_file_offset = next_offset(
+        len(matching), selection.offset, len(page), selection.max_offset
+    )
 
     records: list[dict[str, Any]] = []
     extension_counts: dict[str, int] = {}
@@ -164,7 +187,7 @@ def inventory_evidence_path_impl(
     hashed_bytes = 0
     hash_budget_exhausted = False
     hash_errors = 0
-    for path in candidates[:file_limit]:
+    for path in page:
         try:
             stat = path.stat()
         except OSError:
@@ -198,8 +221,13 @@ def inventory_evidence_path_impl(
         )
 
     warnings: list[str] = []
-    if len(candidates) > file_limit:
-        warnings.append(f"File inventory was truncated at max_files={file_limit}.")
+    if len(matching) > selection.offset + len(page):
+        continuation = (
+            f"; continue with file_offset={next_file_offset}" if next_file_offset is not None else ""
+        )
+        warnings.append(
+            f"Inventory was truncated at max_files={file_limit}{continuation}."
+        )
     if hash_budget_exhausted:
         warnings.append(
             f"SHA-256 hashing stopped at the {MAX_INVENTORY_HASH_BYTES}-byte safety budget."
@@ -232,6 +260,10 @@ def inventory_evidence_path_impl(
         "input": {"path": str(source), "kind": "file" if source.is_file() else "directory"},
         "recursive": bool(recursive),
         "discovered_file_count": len(candidates),
+        "matched_file_count": len(matching),
+        "file_offset": selection.offset,
+        "next_file_offset": next_file_offset,
+        "file_filter": {"name_contains_any": list(selection.terms) or None},
         "returned_file_count": len(records),
         "returned_total_bytes": total_bytes,
         "hashed_bytes": hashed_bytes,
@@ -244,7 +276,7 @@ def inventory_evidence_path_impl(
         ),
         "file_order": "artifact candidates first, then executables, then other files; path order within each",
         "files": records,
-        "truncated": len(candidates) > file_limit,
+        "truncated": len(matching) > selection.offset + len(page),
         "skipped_unreadable_count": skipped_unreadable,
         "warnings": warnings,
         "note": "; ".join(warnings) if warnings else None,

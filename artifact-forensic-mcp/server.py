@@ -90,6 +90,11 @@ from artifact_forensic.common import (  # noqa: F401
     _bounded_list,
     _bounded_metadata,
     _bounded_text,
+    MAX_RULE_TITLE_COUNTS_CHARS,
+    PROTECTED_BUSIEST_TITLES,
+    MAX_SEVERE_RULE_TITLES,
+    MAX_TRACKED_RULE_TITLES,
+    RuleTitleCounter,
     _match_count,
     decode_output,
     read_csv_outputs,
@@ -97,6 +102,19 @@ from artifact_forensic.common import (  # noqa: F401
     utc_now,
 )
 from artifact_forensic.selection import page_summary, validate_row_selection  # noqa: F401
+from artifact_forensic.budget import (  # noqa: F401
+    MAX_RECORD_OFFSET,
+    MAX_RESPONSE_LIST_CHARS,
+    MAX_ROW_CHARS,
+    MEMBERS,
+    RECORDS,
+    SHORTENED_PREFIX,
+    bound_row,
+    fit_files,
+    fit_members,
+    fit_page_to_budget,
+    fit_records,
+)
 from artifact_forensic.paths import (  # noqa: F401
     archive_member_candidate_types,
     is_under_roots,
@@ -821,6 +839,7 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
             "archive_coverage_types": list(ARCHIVE_COVERAGE_TYPES),
             "max_static_output_bytes": MAX_STATIC_OUTPUT_BYTES,
             "max_eztool_output_bytes": MAX_EZTOOL_OUTPUT_BYTES,
+            "max_response_list_chars": MAX_RESPONSE_LIST_CHARS,
             "max_rule_files": MAX_RULE_FILES,
             "max_inventory_files": MAX_INVENTORY_FILES,
             "max_inventory_hash_bytes": MAX_INVENTORY_HASH_BYTES,
@@ -917,6 +936,18 @@ def analyze_evtx_with_hayabusa_impl(
         if parsed["parse_errors"]:
             warnings.append("One or more JSONL rows could not be parsed.")
         warnings.extend(paging_warnings(parsed, record_limit))
+        if not parsed["rule_title_count_complete"]:
+            bound = "at least " if parsed["untracked_rule_title_rows"] else ""
+            severe = (
+                "every high or critical title"
+                if parsed["severe_rule_titles_complete"]
+                else "only some high or critical titles"
+            )
+            warnings.append(
+                f"rule_title_counts lists {len(parsed['rule_title_counts'])} of {bound}"
+                f"{parsed['distinct_rule_title_count']} rule titles, including {severe}; "
+                "narrow the request with contains_any to count the rest."
+            )
         if source_kind == "file" and source_digest_after != source_digest_before:
             warnings.append("The source EVTX changed during Hayabusa analysis.")
         return {
@@ -1330,15 +1361,26 @@ def inventory_evidence_path(
     recursive: bool = True,
     include_sha256: bool = True,
     max_files: int = 1000,
+    file_offset: int = 0,
+    name_contains_any: list[str] | None = None,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
-    """Inventory and optionally hash one allowlisted evidence file or folder."""
-    data = inventory_evidence_path_impl(
-        CONFIG,
-        input_path,
-        recursive,
-        include_sha256,
-        max_files,
+    """Inventory and optionally hash one allowlisted evidence file or folder.
+
+    Counts cover every discovered file. Narrow the returned list with name_contains_any
+    and page it with file_offset (next_file_offset); a long list is also trimmed to fit
+    the client's result size.
+    """
+    data = fit_files(
+        inventory_evidence_path_impl(
+            CONFIG,
+            input_path,
+            recursive,
+            include_sha256,
+            max_files,
+            file_offset,
+            name_contains_any,
+        )
     )
     try:
         target_type = "artifact_file" if _resolve(input_path).is_file() else "artifact_folder"
@@ -1387,7 +1429,7 @@ def inventory_archive_members(
     return artifact_response(
         response_format,
         "inventory_archive_members",
-        data,
+        fit_members(data),
         "artifact_archive",
         archive_path,
     )
@@ -1502,7 +1544,7 @@ def parse_windows_artifact_with_eztools(
     return artifact_response(
         response_format,
         "parse_windows_artifact_with_eztools",
-        data,
+        fit_records(data),
         "artifact_file",
         input_path,
     )
@@ -1552,7 +1594,7 @@ def parse_archive_member_with_eztools(
     return artifact_response(
         response_format,
         "parse_archive_member_with_eztools",
-        data,
+        fit_records(data),
         "archive_member",
         f"{archive_path}::{member_path}",
     )
@@ -1589,7 +1631,7 @@ def analyze_evtx_with_hayabusa(
     return artifact_response(
         response_format,
         "analyze_evtx_with_hayabusa",
-        data,
+        fit_records(data),
         target_type,
         input_path,
     )
@@ -1627,7 +1669,7 @@ def analyze_evtx_archive_member_with_hayabusa(
     return artifact_response(
         response_format,
         "analyze_evtx_archive_member_with_hayabusa",
-        data,
+        fit_records(data),
         "archive_member",
         f"{archive_path}::{member_path}",
     )

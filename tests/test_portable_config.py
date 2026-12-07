@@ -6,8 +6,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -22,6 +24,98 @@ def load_module(name: str, path: Path):
     spec.loader.exec_module(module)
     return module
 
+
+def check_windows_child_dies_with_launcher(launcher_path: Path) -> None:
+    """A launcher killed with TerminateProcess must take its server child with it."""
+    if os.name != "nt":
+        return
+    import time
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        pid_file = Path(temp_dir) / "child.pid"
+        # Write then rename, so the test never reads a half-written PID.
+        child = (
+            f"import os, pathlib, time; part = pathlib.Path({str(pid_file)!r} + '.part'); "
+            f"part.write_text(str(os.getpid())); part.replace({str(pid_file)!r}); time.sleep(120)"
+        )
+        host = (
+            "import importlib.util, sys\n"
+            f"spec = importlib.util.spec_from_file_location('launcher', {str(launcher_path)!r})\n"
+            "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+            f"sys.exit(module.run_windows_child([sys.executable, '-c', {child!r}]))\n"
+        )
+        stderr_file = Path(temp_dir) / "launcher.err"
+        with open(stderr_file, "wb") as stderr_handle:
+            # Files, not pipes: an orphaned child would hold a pipe open forever.
+            parent = subprocess.Popen(
+                [sys.executable, "-c", host],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_handle,
+            )
+            try:
+                deadline = time.monotonic() + 30
+                while not pid_file.is_file():
+                    assert parent.poll() is None, "launcher exited before the server started"
+                    assert time.monotonic() < deadline, "child never started"
+                    time.sleep(0.1)
+                child_pid = int(pid_file.read_text())
+            finally:
+                parent.kill()  # TerminateProcess: no Python cleanup runs in the launcher
+                parent.wait(timeout=30)
+        try:
+            assert b"could not tie" not in stderr_file.read_bytes()
+            deadline = time.monotonic() + 15
+            while _windows_pid_alive(child_pid):
+                assert time.monotonic() < deadline, "server child outlived the killed launcher"
+                time.sleep(0.2)
+        finally:
+            if _windows_pid_alive(child_pid):
+                subprocess.run(["taskkill", "/F", "/PID", str(child_pid)], capture_output=True, check=False)
+
+
+
+def check_windows_child_uses_launcher_pipes(launcher_path: Path) -> None:
+    """The server reads and writes the client's pipes and its exit code comes back."""
+    if os.name != "nt":
+        return
+    child = "import sys; sys.stdout.write(sys.stdin.read().upper()); sys.stdout.flush(); sys.exit(7)"
+    host = (
+        "import importlib.util, sys\n"
+        f"spec = importlib.util.spec_from_file_location('launcher', {str(launcher_path)!r})\n"
+        "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)\n"
+        f"sys.exit(module.run_windows_child([sys.executable, '-c', {child!r}]))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", host],
+        input=b'{"jsonrpc": "2.0"}',
+        capture_output=True,
+        timeout=60,
+        check=False,
+        creationflags=0x08000000,  # CREATE_NO_WINDOW: no console, as under a GUI client
+    )
+    assert result.returncode == 7, (result.returncode, result.stderr)
+    assert result.stdout == b'{"JSONRPC": "2.0"}', result.stdout
+    assert result.stderr == b"", result.stderr
+
+def _windows_pid_alive(pid: int) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined,unused-ignore]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.OpenProcess(0x1000 | 0x00100000, False, pid)  # QUERY_LIMITED | SYNCHRONIZE
+    if not handle:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT
+    finally:
+        kernel32.CloseHandle(handle)
 
 def main() -> None:
     launcher = load_module("portable_mcp_test", ROOT / "portable_mcp.py")
@@ -41,6 +135,27 @@ def main() -> None:
         pass
     else:
         raise AssertionError("portable launcher accepted an arbitrary entrypoint")
+
+    # Windows has no exec: the launcher must wait for a child on the same stdio.
+    calls: list[tuple[str, list[str]]] = []
+    entry = ROOT / "core-mcp" / "server.py"
+    code = launcher.launch_server(
+        entry,
+        platform_name="nt",
+        execv=lambda path, args: calls.append(("execv", list(args))),
+        run_child=lambda args: calls.append(("child", list(args))) or 7,
+    )
+    assert code == 7 and calls == [("child", [sys.executable, "-B", str(entry)])], calls
+    calls.clear()
+    launcher.launch_server(
+        entry,
+        platform_name="posix",
+        execv=lambda path, args: calls.append(("execv", list(args))),
+        run_child=lambda args: calls.append(("child", list(args))) or 0,
+    )
+    assert calls == [("execv", [sys.executable, "-B", str(entry)])], calls
+    check_windows_child_dies_with_launcher(ROOT / "portable_mcp.py")
+    check_windows_child_uses_launcher_pipes(ROOT / "portable_mcp.py")
 
     assert setup.resolve_portable_path(ROOT, "evidence") == (ROOT / "evidence").resolve()
     absolute = ROOT / "absolute-case"

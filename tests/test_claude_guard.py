@@ -83,22 +83,142 @@ def activate(
     return output
 
 
+GUARD_ARG = "${CLAUDE_PROJECT_DIR}/.claude/hooks/investigation_guard.py"
+# -I keeps the working directory and PYTHON* variables out; -X utf8 reads the hook JSON
+# as UTF-8 whatever the Windows code page.
+PYTHON_FLAGS = ["-I", "-X", "utf8"]
+# Runs the guard only when it exists: python exits 2 on a missing script, which would
+# otherwise block every prompt. -I keeps the working directory off sys.path.
+GUARD_IF_PRESENT = (
+    "import os, runpy, sys; script = sys.argv[1]; sys.argv = sys.argv[1:]; "
+    "os.path.isfile(script) and runpy.run_path(script, run_name='__main__')"
+)
+
+
+def hook_argv(entry: dict, project: Path) -> list[str]:
+    """The argument vector Claude Code spawns for an exec-form hook (no shell)."""
+    assert entry["command"] == "python" and isinstance(entry.get("args"), list), entry
+    args = [str(arg).replace("${CLAUDE_PROJECT_DIR}", str(project)) for arg in entry["args"]]
+    return [sys.executable, *args]
+
+
+def run_argv(argv: list[str], project: Path, payload: dict, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    environment = dict(os.environ)
+    environment["CLAUDE_PROJECT_DIR"] = str(project)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    return subprocess.run(
+        argv,
+        # Real UTF-8 bytes, as Claude Code sends them, not escaped ASCII.
+        input=json.dumps(payload, ensure_ascii=False),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=environment,
+        cwd=str(cwd or project),
+        timeout=30,
+        check=False,
+    )
+
+
 def test_settings_wiring() -> None:
     settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
     hooks = settings["hooks"]
     pre_matcher = hooks["PreToolUse"][0]["matcher"]
     for tool in ("Bash", "PowerShell", "Write", "Edit", "Agent", "Read", "mcp__"):
         assert tool in pre_matcher, tool
-    assert "pre-tool-use" in hooks["PreToolUse"][0]["hooks"][0]["command"]
-    assert hooks["PostToolUse"][0]["matcher"] == "mcp__myirteam-core__resolve_investigation_intent"
-    assert "post-tool-use" in hooks["PostToolUse"][0]["hooks"][0]["command"]
-    assert "user-prompt-submit" in hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
     for tool in ("ListMcpResourcesTool", "ReadMcpResourceTool"):
         assert tool in pre_matcher, tool
-    # Only PreToolUse may block; a hook that cannot start must never block prompts.
-    assert hooks["PostToolUse"][0]["hooks"][0]["command"].endswith("|| exit 0")
-    assert hooks["UserPromptSubmit"][0]["hooks"][0]["command"].endswith("|| exit 0")
-    assert not hooks["PreToolUse"][0]["hooks"][0]["command"].endswith("|| exit 0")
+    assert hooks["PostToolUse"][0]["matcher"] == "mcp__myirteam-core__resolve_investigation_intent"
+    pre_hook = hooks["PreToolUse"][0]["hooks"][0]
+    post_hook = hooks["PostToolUse"][0]["hooks"][0]
+    prompt_hook = hooks["UserPromptSubmit"][0]["hooks"][0]
+    # Exec form: no shell, so the hooks behave the same in Git Bash, sh, and PowerShell.
+    # Not testable here (manual check): that the client honours args and onFailure, and
+    # that `python` on PATH is the interpreter.
+    for entry in (pre_hook, post_hook, prompt_hook):
+        assert entry["command"] == "python" and "shell" not in entry, entry
+    assert pre_hook["args"] == [*PYTHON_FLAGS, GUARD_ARG, "pre-tool-use"]
+    assert pre_hook["onFailure"] == "block"
+    assert post_hook["args"] == [*PYTHON_FLAGS, "-c", GUARD_IF_PRESENT, GUARD_ARG, "post-tool-use"]
+    assert prompt_hook["args"] == [*PYTHON_FLAGS, "-c", GUARD_IF_PRESENT, GUARD_ARG, "user-prompt-submit"]
+    # Only PreToolUse may block; a guard that cannot start must never block prompts.
+    assert "onFailure" not in post_hook and "onFailure" not in prompt_hook
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        # A path with spaces and non-ASCII text, as on many analyst machines.
+        project = Path(temp_dir).resolve() / "案件 01 (copy)"
+        project.mkdir()
+        assert run_argv(hook_argv(prompt_hook, project), project, {"prompt": "hello"}).returncode == 0
+        assert run_argv(hook_argv(post_hook, project), project, {"tool_name": "x"}).returncode == 0
+        assert run_argv(hook_argv(pre_hook, project), project, {"tool_name": "Bash"}).returncode == 2
+
+        hooks_dir = project / ".claude" / "hooks"
+        hooks_dir.mkdir(parents=True)
+        (hooks_dir / GUARD.name).write_bytes(GUARD.read_bytes())
+        # A module planted in the working directory must not replace the guard's imports.
+        (project / "json.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
+        prompt = run_argv(
+            hook_argv(prompt_hook, project),
+            project,
+            {"session_id": SESSION, "hook_event_name": "UserPromptSubmit", "prompt": "hello"},
+        )
+        assert prompt.returncode == 0, prompt.stderr
+        unknown = run_argv([*hook_argv(prompt_hook, project)[:-1], "no-such-event"], project, {})
+        assert unknown.returncode == 0 and "unknown event" in unknown.stderr, unknown.stderr
+
+        # The real activation path: the PostToolUse argument vector switches the mode on,
+        # and the PreToolUse argument vector then denies Bash.
+        activated = run_argv(
+            hook_argv(post_hook, project),
+            project,
+            {
+                "session_id": SESSION,
+                "hook_event_name": "PostToolUse",
+                "tool_name": "mcp__myirteam-core__resolve_investigation_intent",
+                "tool_input": {"user_request": "幫我分析電腦有沒有異常"},
+                "tool_response": [
+                    {"type": "text", "text": json.dumps({"resolution": {"workflow_id": "infection-investigation"}})}
+                ],
+            },
+        )
+        assert activated.returncode == 0, activated.stderr
+        assert list((project / ".claude" / "state").glob("investigation-*.json")), "mode was not switched on"
+        denied = run_argv(
+            hook_argv(pre_hook, project),
+            project,
+            {
+                "session_id": SESSION,
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "echo maintenance"},
+                "cwd": str(project),
+            },
+        )
+        output = json.loads(denied.stdout) if denied.stdout.strip() else {}
+        # A deny is a clean decision (exit 0 with JSON), not a crash that happens to block.
+        assert denied.returncode == 0 and decision(output) == "deny", (denied.returncode, denied.stdout)
+
+        # A Chinese end marker prompt decodes as UTF-8 and ends the mode.
+        ended = run_argv(
+            hook_argv(prompt_hook, project),
+            project,
+            {"session_id": SESSION, "hook_event_name": "UserPromptSubmit", "prompt": "結束調查 #end-investigation"},
+        )
+        assert ended.returncode == 0, ended.stderr
+        allowed = run_argv(
+            hook_argv(pre_hook, project),
+            project,
+            {
+                "session_id": SESSION,
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Bash",
+                "tool_input": {"command": "echo maintenance"},
+                "cwd": str(project),
+            },
+        )
+        allowed_output = json.loads(allowed.stdout) if allowed.stdout.strip() else {}
+        assert allowed.returncode == 0 and decision(allowed_output) != "deny", (allowed.returncode, allowed.stdout)
+
     assert "mcp__ir-collect__collect_triage_package" in settings["permissions"]["ask"]
     # The guard, its configuration, its state, and the ledger are never editable
     # through Claude Code file tools, in or outside investigation mode.

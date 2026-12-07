@@ -398,6 +398,263 @@ def check_output_limit(m: types.ModuleType, root: Path) -> None:
     assert roomy["output_limited"] is False and roomy["exit_code"] == 0, roomy
 
 
+def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    """Large pages are trimmed at the tail and continue from the first trimmed row."""
+    rows = [{"n": index, "text": "x" * 1000} for index in range(10)]
+    data = {
+        "status": "SUCCESS",
+        "records": rows,
+        "returned_record_count": 10,
+        "matched_record_count": 30,
+        "record_offset": 20,
+        "next_record_offset": None,
+        "unreachable_record_count": 0,
+        "truncated": False,
+        "warnings": ["Returned records were truncated at max_records=10."],
+        "artifact_coverage": {"evtx": {"parse_status": "PARSED"}},
+    }
+    fitted = m.fit_page_to_budget(data, m.RECORDS, budget=3500)
+    assert [row["n"] for row in fitted["records"]] == [0, 1, 2], fitted["records"]
+    assert fitted["next_record_offset"] == 23 and fitted["returned_record_count"] == 3
+    assert fitted["status"] == "DEGRADED" and fitted["response_size_limited"] is True
+    assert "record_offset=23" in fitted["note"] and "max_records" not in fitted["note"]
+    assert "fields and contains_any" in fitted["note"]
+    assert fitted["artifact_coverage"]["evtx"]["parse_status"] == "PARSED_WITH_LIMITATIONS"
+    assert data["records"] is rows and len(rows) == 10
+    assert data["artifact_coverage"]["evtx"]["parse_status"] == "PARSED"
+
+    # Near the offset ceiling the next page cannot be requested: report the rows as unreachable.
+    edge = m.fit_page_to_budget(
+        dict(
+            data,
+            record_offset=m.MAX_RECORD_OFFSET - 1,
+            matched_record_count=m.MAX_RECORD_OFFSET + 9,
+            warnings=["5 matching record(s) lie beyond the largest record_offset; narrow it."],
+            unreachable_record_count=5,
+        ),
+        m.RECORDS,
+        budget=3500,
+    )
+    assert edge["next_record_offset"] is None, edge["next_record_offset"]
+    assert edge["unreachable_record_count"] == 7, edge["unreachable_record_count"]
+    assert sum("lie beyond" in warning for warning in edge["warnings"]) == 1, edge["warnings"]
+    # Trimming below the ceiling makes earlier unreachable rows reachable again.
+    back = m.fit_page_to_budget(
+        dict(data, record_offset=m.MAX_RECORD_OFFSET - 5, unreachable_record_count=5,
+             matched_record_count=m.MAX_RECORD_OFFSET + 5,
+             warnings=["5 matching record(s) lie beyond the largest record_offset; narrow it."]),
+        m.RECORDS,
+        budget=3500,
+    )
+    assert back["next_record_offset"] == m.MAX_RECORD_OFFSET - 2 and back["unreachable_record_count"] == 0
+    assert not any("lie beyond" in warning for warning in back["warnings"]), back["warnings"]
+
+    # One huge row is shortened instead of spilling the whole response.
+    single = m.fit_records(dict(data, records=[{"ScriptBlockText": "y" * 200_000, "nested": [{"s": "z" * 9000}]}]))
+    assert len(json.dumps(single["records"])) < 10_000, len(json.dumps(single["records"]))
+    assert single["records"][0]["ScriptBlockText"].endswith("[TRUNCATED]")
+    assert single["records"][0]["nested"][0]["s"].endswith("[TRUNCATED]")
+    assert single["values_shortened"] is True and single["status"] == "DEGRADED"
+    assert any(w.startswith(m.SHORTENED_PREFIX) for w in single["warnings"]), single["warnings"]
+    # A wide row of moderate strings, or a long list, is cut to its leading fields.
+    wide = m.fit_records(dict(data, records=[{f"c{i:03d}": "w" * 1500 for i in range(80)}, {"n": 1}]))
+    assert len(json.dumps(wide["records"][0])) <= m.MAX_ROW_CHARS + 100
+    assert wide["records"][0]["_omitted_field_count"] > 0 and "c000" in wide["records"][0]
+    listy = m.fit_records(dict(data, records=[["v" * 20] * 3000]))
+    assert len(json.dumps(listy["records"])) <= m.MAX_ROW_CHARS + 100
+    assert listy["records"][0][-1].endswith("ITEMS TRUNCATED]")
+    # A cell the CSV reader already cut is reported through shortened_record_indexes.
+    csv_dir = files["zip"].parent / "csv-out"
+    csv_dir.mkdir()
+    (csv_dir / "out.csv").write_text(
+        "Id,Payload\n1,short\n2," + "p" * 5000 + "\n", encoding="utf-8"
+    )
+    read = m.read_csv_outputs(csv_dir, 10)
+    assert read["shortened_record_indexes"] == [1], read["shortened_record_indexes"]
+    csv_cut = m.fit_records(dict(data, **read, warnings=[]))
+    assert csv_cut["values_shortened"] is True and csv_cut["status"] == "DEGRADED"
+    assert csv_cut["shortened_record_indexes"] == [1]
+    assert csv_cut["artifact_coverage"]["evtx"]["parse_status"] == "PARSED_WITH_LIMITATIONS"
+    projected = m.read_csv_outputs(csv_dir, 10, m.validate_row_selection(0, None, ["Id"]))
+    assert projected["shortened_record_indexes"] == [], "a cut field that was not returned is not reported"
+    # Evidence text that merely looks like a truncation mark is not a limitation.
+    literal = m.fit_records(
+        dict(data, records=[{"Message": "Argument list [TRUNCATED]", "_omitted_field_count": 3}], warnings=[])
+    )
+    assert "values_shortened" not in literal and literal["status"] == "SUCCESS", literal.get("warnings")
+    # A long value in a row trimmed off the page is not reported for the returned rows.
+    later = [{"n": i, "text": "x" * 1000} for i in range(60)] + [{"n": 60, "text": "L" * 5000}]
+    paged = m.fit_records(dict(data, records=later, record_offset=0, warnings=[]))
+    assert paged["response_size_limited"] is True and "values_shortened" not in paged
+    # One large nested field keeps its leading members instead of vanishing.
+    details = {f"k{i:02d}": "d" * 1500 for i in range(15)}
+    nested_row = m.fit_records(dict(data, records=[{"RuleTitle": "t", "Details": details}], warnings=[]))
+    kept_details = nested_row["records"][0]["Details"]
+    assert "k00" in kept_details and kept_details["_omitted_field_count"] > 0, kept_details.keys()
+    assert nested_row["records"][0]["RuleTitle"] == "t"
+    assert "_omitted_field_count" not in nested_row["records"][0], "nothing was omitted at the top level"
+    # A large object inside a list keeps its leading fields too.
+    in_list = m.fit_records(dict(data, records=[{"RuleTitle": "t", "Events": [details]}], warnings=[]))
+    event = in_list["records"][0]["Events"][0]
+    assert isinstance(event, dict) and "k00" in event and event["_omitted_field_count"] > 0, event
+    # A nested list cut to fit keeps its items: the count marker cannot push it over the limit.
+    nested_list, _ = m.bound_row([["v" * 21] * 3000])
+    assert len(nested_list) == 1 and len(nested_list[0]) > 700, (len(nested_list), len(nested_list[0]))
+    assert nested_list[0][-1].endswith("ITEMS TRUNCATED]")
+    assert len(json.dumps(nested_list)) <= m.MAX_ROW_CHARS
+    plain = m.fit_records(dict(data, records=[{"n": 1}], warnings=[]))
+    assert "values_shortened" not in plain and plain["status"] == "SUCCESS"
+    assert m.fit_records({"error": "boom"}) == {"error": "boom"}
+
+    def fake_hayabusa(config, args):
+        output = Path(args[args.index("-o") + 1])
+        lines = [
+            {"RuleTitle": "Logon Failure (Wrong Password)", "Level": "low", "Details": "d" * 2000, "n": n}
+            for n in range(60)
+        ]
+        lines += [{"RuleTitle": "Service Installed", "Level": "high", "n": 60 + n} for n in range(2)]
+        output.write_text("\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8")
+        return 0, "", ""
+
+    original = m.run_hayabusa
+    m.run_hayabusa = fake_hayabusa
+    try:
+        envelope = m.analyze_evtx_with_hayabusa(str(files["evtx"]), "low", 1000, response_format="evidence_v1")
+        page = envelope["data"]
+        assert page["response_size_limited"] is True and 0 < page["returned_record_count"] < 62, page["note"]
+        assert page["next_record_offset"] == page["returned_record_count"]
+        assert len(json.dumps(envelope)) < 60_000, len(json.dumps(envelope))
+        assert page["rule_title_counts"] == [
+            {"rule_title": "Logon Failure (Wrong Password)", "level": "low", "count": 60},
+            {"rule_title": "Service Installed", "level": "high", "count": 2},
+        ], page["rule_title_counts"]
+        assert page["rule_title_count_complete"] is True and page["distinct_rule_title_count"] == 2
+        rest = m.analyze_evtx_with_hayabusa(
+            str(files["evtx"]), "low", 1000, response_format="evidence_v1",
+            record_offset=page["next_record_offset"], fields=["n"],
+        )
+        assert rest["data"]["records"][0] == {"n": page["next_record_offset"]}
+        assert rest["data"]["next_record_offset"] is None and "response_size_limited" not in rest["data"]
+        filtered = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "low", 5, contains_any=["service"])
+        assert filtered["rule_title_counts"] == [{"rule_title": "Service Installed", "level": "high", "count": 2}]
+    finally:
+        m.run_hayabusa = original
+
+    def many_rules(config, args):
+        # 80 busy low-level rules and one rare critical rule: the critical one must be listed.
+        output = Path(args[args.index("-o") + 1])
+        lines = [{"RuleTitle": f"Noisy rule {i:02d}", "Level": "low"} for i in range(80) for _ in range(3)]
+        lines.append({"RuleTitle": "Security Log Cleared", "Level": "crit"})
+        output.write_text("\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8")
+        return 0, "", ""
+
+    m.run_hayabusa = many_rules
+    try:
+        crowded = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "low", 5)
+    finally:
+        m.run_hayabusa = original
+    titles = [entry["rule_title"] for entry in crowded["rule_title_counts"]]
+    assert "Security Log Cleared" in titles and len(titles) == 51, titles
+    assert crowded["rule_title_count_complete"] is False and crowded["distinct_rule_title_count"] == 81
+    assert crowded["severe_rule_titles_complete"] is True
+
+    counter = m.RuleTitleCounter()
+    for index in range(m.MAX_TRACKED_RULE_TITLES + 20):
+        counter.add({"RuleTitle": f"Other {index}", "Level": "low"})
+    for index in range(m.MAX_SEVERE_RULE_TITLES + 5):
+        counter.add({"RuleTitle": f"Severe {index}", "Level": "high"})
+    summary = counter.summary()
+    # Late severe titles are still tracked after 1000 other titles; 5 do not fit the list.
+    assert summary["untracked_rule_title_rows"] == 20
+    assert summary["distinct_rule_title_count"] == m.MAX_TRACKED_RULE_TITLES + m.MAX_SEVERE_RULE_TITLES + 5
+    assert 0 < summary["severe_rule_titles_listed"] <= m.MAX_SEVERE_RULE_TITLES
+    assert len(json.dumps(summary["rule_title_counts"])) <= m.MAX_RULE_TITLE_COUNTS_CHARS
+    # The size cap drops other levels before high and critical ones, but keeps the busiest few.
+    other_levels = [entry for entry in summary["rule_title_counts"] if entry["level"] != "high"]
+    assert len(other_levels) == m.PROTECTED_BUSIEST_TITLES, len(other_levels)
+    # Among the busiest few, a high-count critical title outlives long low-level ones.
+    busy = m.RuleTitleCounter()
+    for _ in range(50):
+        busy.add({"RuleTitle": "Security Log Cleared", "Level": "crit"})
+    for index in range(9):
+        for _ in range(10):
+            busy.add({"RuleTitle": f"{index}" + "\u65e5" * 250, "Level": "low"})
+    fitted = busy.summary()["rule_title_counts"]
+    assert fitted[0]["rule_title"] == "Security Log Cleared", [entry["level"] for entry in fitted]
+    assert len(json.dumps(fitted)) <= m.MAX_RULE_TITLE_COUNTS_CHARS
+
+    long_titles = m.RuleTitleCounter()
+    for index in range(300):
+        long_titles.add({"RuleTitle": f"{index:03d}" + "T" * 297, "Level": "crit"})
+    capped = long_titles.summary()
+    assert len(json.dumps(capped["rule_title_counts"])) <= m.MAX_RULE_TITLE_COUNTS_CHARS
+    assert capped["severe_rule_titles_complete"] is False and capped["distinct_rule_title_count"] == 300
+    assert summary["severe_rule_titles_complete"] is False and summary["rule_title_count_complete"] is False
+    assert any(warning.startswith("rule_title_counts lists 51 of 81") for warning in crowded["warnings"])
+
+    archive = files["zip"].parent / "wide.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for index in range(400):
+            handle.writestr(f"C/Windows/Prefetch/{'A' * 60}{index:04d}.EXE-11111111.pf", b"SCCA")
+    inventory = m.inventory_archive_members(str(archive), 1000, False, "evidence_v1")["data"]
+    assert inventory["response_size_limited"] is True and inventory["member_count"] == 400
+    assert inventory["next_member_offset"] == inventory["returned_member_count"] < 400
+    assert "member_offset=" in inventory["note"]
+    assert "name_contains_any and candidate_type" in inventory["note"] and "fields" not in inventory["note"]
+
+    folder = files["zip"].parent / "wide-folder"
+    folder.mkdir()
+    for index in range(300):
+        (folder / f"{'B' * 80}{index:04d}.txt").write_bytes(b"x")
+    listing = m.inventory_evidence_path(str(folder), False, False, 5000, response_format="evidence_v1")["data"]
+    assert listing["response_size_limited"] is True and listing["discovered_file_count"] == 300
+    assert listing["next_file_offset"] == listing["returned_file_count"] < 300
+    assert "file_offset=" in listing["note"]
+    following = m.inventory_evidence_path(
+        str(folder), False, False, 5000, file_offset=listing["next_file_offset"], response_format="evidence_v1"
+    )["data"]
+    assert following["files"][0]["relative_path"].endswith(f"{listing['next_file_offset']:04d}.txt")
+    narrow = m.inventory_evidence_path_impl(cfg, str(folder), False, False, 10, 0, ["0299"])
+    assert narrow["matched_file_count"] == 1 and narrow["discovered_file_count"] == 300
+    assert narrow["files"][0]["relative_path"].endswith("0299.txt") and narrow["next_file_offset"] is None
+    assert listing["extension_counts"] == {".txt": listing["returned_file_count"]}
+    assert listing["returned_total_bytes"] == listing["returned_file_count"]
+    hashed_page = m.fit_files(
+        {
+            "status": "DEGRADED",
+            "files": [{"relative_path": "a" * 300, "extension": ".bin", "size_bytes": 4, "sha256": "f" * 64}]
+            * 200,
+            "file_offset": 0,
+            "matched_file_count": 400,
+            "returned_file_count": 200,
+            "warnings": ["SHA-256 hashing stopped at the 1-byte safety budget.", "Skipped 1 symbolic-link entries."],
+        }
+    )
+    assert hashed_page["response_size_limited"] is True
+    assert not any(w.startswith("SHA-256") for w in hashed_page["warnings"]), hashed_page["warnings"]
+    mixed = m.fit_files(
+        {
+            "status": "DEGRADED",
+            "files": [{"relative_path": "b" * 300, "extension": ".bin", "size_bytes": 4, "sha256": None}]
+            + [{"relative_path": "a" * 300, "extension": ".bin", "size_bytes": 4, "sha256": "f" * 64}] * 199,
+            "file_offset": 0,
+            "matched_file_count": 400,
+            "returned_file_count": 200,
+            "warnings": ["SHA-256 could not be computed for 5 readable files."],
+        }
+    )
+    assert [w for w in mixed["warnings"] if w.startswith("SHA-256")] == [
+        "SHA-256 is missing for 1 returned file(s) (hashing budget or read errors)."
+    ], mixed["warnings"]
+    assert any(w.startswith("Skipped 1 symbolic") for w in hashed_page["warnings"])
+    nested = folder / "sub dir"
+    nested.mkdir()
+    (nested / "Security.evtx").write_bytes(b"x")
+    for term in ("sub dir/security", "sub dir\\security"):
+        hit = m.inventory_evidence_path_impl(cfg, str(folder), True, False, 10, 0, [term])
+        assert hit["matched_file_count"] == 1, (term, hit["matched_file_count"])
+
+
 def main() -> None:
     t = load_tools_test()
     m = t.load_module()
@@ -413,6 +670,7 @@ def main() -> None:
             check_eztools(m, t, cfg, files)
             check_hayabusa(m, cfg, files)
             check_inventory(m, cfg, files)
+            check_budget(m, cfg, files)
         finally:
             m.CONFIG = original_config
     print("artifact-forensic selection tests passed.")
