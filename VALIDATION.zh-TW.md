@@ -1,0 +1,152 @@
+# 驗證
+
+[English](VALIDATION.md) | 繁體中文
+
+> 本文件是[英文版](VALIDATION.md)的繁體中文翻譯。兩者不一致時以英文版為準；
+> 修改時請同時更新兩個版本（`tests/test_translations.py` 會檢查兩者是否一致）。
+
+本文件說明 MyIRTeam 如何以公開的 DFIR 資料驗證、數字代表什麼，以及這些數字不能說明什麼。所有結果都能重現：
+測試工具、答案、評分程式、逐檔結果與執行紀錄都在 [`validation/`](validation/README.md)。原始證據從不放進本儲存庫。
+
+## 摘要
+
+| 檢查 | 資料 | 結果 | 測量的對象 |
+|---|---|---|---|
+| A 階段，有標記 | EVTX-to-MITRE-Attack，291 個攻擊 EVTX 檔 | 290 個檔案中有 146 個（50%）在標記的事件 ID 上產生 medium 以上警示；289 個中有 282 個（98%）解析出所有標記的事件 ID | 工具層：透過 MyIRTeam 執行的 EvtxECmd 與 Hayabusa |
+| A 階段，正常日誌 | evtx-baseline v0.8.5，682 個 EVTX 檔，1,026,289 筆事件 | 每 1,000 筆事件有 5.15 個 medium 以上、0.049 個 high 以上警示 | 乾淨 Windows 日誌上的誤報量 |
+| B 階段，端對端 | Stolen Szechuan Sauce，2 台主機，19 項評分事實 | 3 次執行平均 19 項中 7.3 項，最差 6 項；沒有任何結論與答案矛盾 | 新的 Claude 工作階段執行 `deep-analysis` 工作流程 |
+
+請把這些數字當成流程與檢出能力的檢查，而不是準確率：
+- 攻擊資料集同時也是 Hayabusa 的測試資料（見下方「限制」）；
+- B 階段只有一個公開案例。
+
+## A 階段：工具層
+
+A 階段不使用模型。[`validation/run_tool_level.py`](validation/run_tool_level.py) 對兩個資料集的每個 EVTX 檔，
+呼叫代理程式透過 MCP 使用的同一組伺服器函式，再由
+[`validation/score_tool_level.py`](validation/score_tool_level.py) 評分。
+
+### 有標記的攻擊日誌
+
+Michel de Crevoisier 的 [EVTX-to-MITRE-Attack](https://github.com/mdecrevoisier/EVTX-to-MITRE-Attack)
+（CC0-1.0，commit `474856008f037ccd42753f02a631b42690195829`）依 ATT&CK 戰術與技術分類每個樣本，
+並在檔名寫出其中的事件 ID，這就是答案來源
+（[`validation/answer_keys/evtx-to-mitre-attack.json`](validation/answer_keys/evtx-to-mitre-attack.json)）。
+
+於 commit `f0df7276fd034dd5ae0e99552629fa9c8a495a7c`（乾淨的工作樹）以 Hayabusa 3.10.0 與 EvtxECmd 2026.11.0 執行；
+方括號內為 Wilson 95% 信賴區間：
+
+| 指標 | 結果 |
+|---|---|
+| 成功解析 | 291 / 291（100%）[99%, 100%] |
+| 解析結果包含所有標記的事件 ID | 282 / 289（98%）[95%, 99%] |
+| 在標記的事件 ID 上產生 medium 以上警示 | 146 / 290（50%）[45%, 56%] |
+| 檔案有任何 medium 以上警示 | 160 / 291（55%）[49%, 61%] |
+| 檔案有任何 high 以上警示 | 113 / 291（39%）[33%, 45%] |
+| 檔案有任何 low 以上警示 | 189 / 291（65%）[59%, 70%] |
+
+資料集共有 293 個檔案：2 個 `Antivirus/` 樣本另外統計，1 個攻擊檔案的檔名沒有列出事件 ID（所以是 290），1 個檔案的 EvtxECmd 輸出被截斷（所以是 289）。
+
+「在標記的事件 ID 上」這一列最接近檢出率：警示落在標記所列的事件上，但不比對技術本身（透過 MyIRTeam
+輸出的 Hayabusa 結果不帶 ATT&CK 標籤）。各戰術的細分、沒有 medium 以上警示的 131 個檔案，以及指標定義都在
+[`validation/results/evtx-to-mitre-attack/summary.json`](validation/results/evtx-to-mitre-attack/summary.json)。
+
+這項檢查找到一個產品錯誤。Hayabusa 會依檔案中偵測到的 channel 挑選規則，結果在 13 個檔案上漏掉了
+medium 以上的偵測。MyIRTeam 現在會傳入 `-A` 載入全部規則。修正前：
+- 147 個檔案有 medium 以上警示；
+- 134 個在標記的事件 ID 上有警示。
+
+修正前的執行結果保留在
+[`before-hayabusa-all-rules/`](validation/results/evtx-to-mitre-attack/before-hayabusa-all-rules/README.md)。
+
+### 正常日誌基準
+
+Nextron Systems 的 [evtx-baseline](https://github.com/NextronSystems/evtx-baseline)（Apache-2.0，
+release v0.8.5，`win10-client` 與 `win2022-evtx`）收錄乾淨 Windows 系統的日誌。這次執行使用與上面相同的
+commit 和工具，並把 `--max-file-bytes` 從預設的 256 MiB 提高到 1 GiB，因此納入了 win10-client 的 Sysmon 日誌（762 MiB）；
+它占 73% 的事件與 92% 的 medium 以上警示。用預設值執行會跳過這個檔案，得到不同的數字。
+
+| 來源 | 檔案數 | 事件數 | Medium 以上警示 | High 以上警示 |
+|---|---|---|---|---|
+| win10-client | 352 | 784,156 | 5,016 | 43 |
+| win2022-evtx | 330 | 242,133 | 271 | 7 |
+| 合計 | 682 | 1,026,289 | 5,287 | 50 |
+
+`-A` 修正沒有改變這些總數與比率。依規則名稱的警示統計只涵蓋測試工具保留下來的列：5,287 個中的 1,431 個，因為 win10-client 的 Sysmon 日誌達到 1,000 列上限。
+在這 1,431 個警示中，排在前面的是少數幾條會在正常管理操作時觸發的規則，第一名是「Raw Access Read」（853 個）。每個警示都只是給分析人員的線索，不是判決。細節在
+[`validation/results/evtx-baseline/summary.json`](validation/results/evtx-baseline/summary.json)。
+
+## B 階段：端對端
+
+DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-szechuan-sauce/)
+（免費供教學與學習使用，須註明出處；沒有正式授權條款）是一起橫跨兩台主機的入侵：一台網域控制站、一台員工電腦。先從磁碟映像擷取出鑑識資料包，
+再由三個新的 Claude 工作階段各自執行 `deep-analysis` 工作流程並撰寫報告。答案
+（[`validation/answer_keys/szechuan-case001.json`](validation/answer_keys/szechuan-case001.json)）
+包含 19 項能從鑑識資料包看出的事實，改寫自[發布者公布的解答](https://dfirmadness.com/answers-to-szechuan-case-001/)；發布者表示這份解答可用，但不是最終版本。
+
+| 執行 | 確認的事實（共 19 項） | 時間 | 費用（美元） |
+|---|---|---|---|
+| 1 | 8 | 6 分鐘 | 2.99 |
+| 2 | 8 | 6 分鐘 | 2.63 |
+| 3 | 6 | 5 分鐘 | 1.92 |
+
+沒有任何報告提出與答案矛盾的事實；找不到的部分都標為 `NOT AVAILABLE`、`NOT_OBSERVED` 或 `UNCONFIRMED` 並說明原因。
+
+每次執行都找到：
+- 入侵事實，以及來自 194.61.24.102 的 RDP 入侵；
+- Administrator 帳號；
+- RDP 橫向移動；
+- 兩台主機上的使用者。
+
+都沒有找到：
+- 暴力破解；
+- 惡意程式在 System32 的路徑與搬移；
+- 持久化機制；
+- `secret.zip` 與 `loot.zip` 壓縮檔、對 `Szechuan Sauce.txt` 的存取，以及 Beth 的檔案替換；
+- 時間戳竄改。
+
+這些執行使用 commit `ec3d83bdd10872147a20c95e975e977c54a32fef`（`claude-opus-5-5`，Claude Code 2.1.337）。
+報告把漏掉的項目歸因於工具層的限制，而不是證據不存在。這些限制已在後續提交中修正，但尚未發布（見
+[`CHANGELOG.md`](CHANGELOG.md) 的 Unreleased 段落）：
+- 解析器可以篩選與分頁；
+- 大型結果會縮到客戶端能直接讀取的大小；
+- Hayabusa 會統計 low 等級規則；
+- ZIP 與資料夾盤點可以分頁；
+- 沒有交易日誌的 Amcache 也能解析。
+
+用目前程式碼重跑的結果還沒評分；在那之前，上面的數字代表的是較早的版本。完整的閱讀說明、報告與逐項判定在
+[`validation/results/szechuan-case001/`](validation/results/szechuan-case001/README.md)。
+
+## 限制
+
+- **循環性。** EVTX-to-MITRE-Attack 被收錄進 Yamato-Security 的 hayabusa-sample-evtx，而 Hayabusa 自己的測試會用到它。
+  SigmaHQ 也會把在 evtx-baseline 上發現的已知誤報列入白名單。因此 A 階段顯示的是流程能運作、規則能找出多少，
+  而不是獨立的偵測率。
+- **只有一個公開案例。** Szechuan 與其解答都已公開，也有許多解題文章，模型可能看過。
+  這些執行只引用工具傳回的內容，但要得到獨立的數字，仍需要一組未公開的測試資料。
+- **由模型判定。** B 階段的判定由負責協調的 Claude 工作階段做出，再由第二個模型（AGY `gemini-4-neon-xhigh`）
+  檢查，而不是由人類鑑識人員判定。每項判定都在 `review-N.json`。
+- **不是 IR_Collect 資料包。** Szechuan 的資料包是用 dissect.target 擷取的，所以 IR_Collect 引擎把它們分類為
+  `unrecognized`。這些執行使用 `artifact-forensic`，也就是第三方收集資料的支援路徑。
+- **範圍。** 時間、網路封包與記憶體不列入評分。
+
+## 重現
+
+[`validation/README.md`](validation/README.md) 列出資料集版本、下載雜湊值、安全的解壓方式、A 階段的指令與 B 階段的步驟。
+
+開始之前：
+- Szechuan 映像含有真正的惡意程式，攻擊日誌裡也有會觸發防毒特徵碼的字串。請把資料集與 `--work-dir`
+  資料夾放在儲存庫之外，並讓防毒軟體的即時掃描排除這些資料夾。
+- 否則防毒軟體可能隔離 `--work-dir` 下 Hayabusa 產生的輸出檔，測試工具會把該檔記為工具錯誤，而不是漏報。
+
+每個結果資料夾都有一份 `run_manifest.json`（A 階段自動寫出，B 階段為手動記錄），內容包括：
+- commit，A 階段另記錄工作樹是否乾淨；
+- A 階段另記錄工具版本、雜湊值與所有非預設設定；
+- A 階段記錄資料集版本釘選或封存檔雜湊值，B 階段記錄映像與資料包的雜湊值；
+- B 階段另記錄模型、客戶端版本與提示詞。
+
+## 下一步
+
+- 用目前的程式碼重跑 B 階段，並把新分數和上面的結果並列公布。
+- 自行產生一組 Atomic Red Team 測試資料，評分前不公開，以得到不具循環性的數字。
+- 加入更多有公開解答的案例。

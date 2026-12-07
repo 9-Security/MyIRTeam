@@ -15,7 +15,7 @@ Codex、Cursor、AGY、独自エージェントのいずれでも同じコア機
 あってコア依存ではありません。
 
 > 他のドキュメントの言語：すべて英語です。`AI_AGENT_GUIDE.md`、`AGENTS.md`、`PORTABLE.md`、
-> `DEPLOYMENT_CHECKLIST.md`、`ir-collect-mcp/DESIGN.md`、`mcp-server/` と `artifact-forensic-mcp/` の README、
+> `DEPLOYMENT_CHECKLIST.md`、`PRIVACY.md`、`VALIDATION.md`、`ir-collect-mcp/DESIGN.md`、`mcp-server/` と `artifact-forensic-mcp/` の README、
 > `usb-collect/` のマニュアルには繁体字中国語訳（`*.zh-TW.md`）もあり、`.agents/` の AGY アダプターの訳は
 > [`docs/zh-TW/agents/`](docs/zh-TW/agents/agents.md) にあります。`tests/test_translations.py` が整合を確認します。
 
@@ -292,6 +292,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # 固定版 9SEC_EvidW.
 - ポータブルデプロイと USB の移設：[`PORTABLE.md`](PORTABLE.md)
 - ラボ解析ホストのデプロイチェックリスト：[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
 - 証拠のプライバシー、エアギャップ運用、ローカルモデル：[`PRIVACY.md`](PRIVACY.md)
+- 公開 DFIR データセットによる検証：[`VALIDATION.md`](VALIDATION.md)
 - 調査レポートテンプレート：[`templates/report-template.md`](templates/report-template.md)
 - 合成デモケースとクイックスタート：[`examples/demo-case/`](examples/demo-case/README.md)
 - 証拠／ワークフローのスキーマ：[`schemas/`](schemas/)

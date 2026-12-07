@@ -40,6 +40,7 @@ PAIRS = (
     ("PRIVACY.md", "PRIVACY.zh-TW.md"),
     ("DEPLOYMENT_CHECKLIST.md", "DEPLOYMENT_CHECKLIST.zh-TW.md"),
     ("PORTABLE.md", "PORTABLE.zh-TW.md"),
+    ("VALIDATION.md", "VALIDATION.zh-TW.md"),
     ("mcp-server/README.md", "mcp-server/README.zh-TW.md"),
     ("artifact-forensic-mcp/README.md", "artifact-forensic-mcp/README.zh-TW.md"),
     ("usb-collect/README.md", "usb-collect/README.zh-TW.md"),

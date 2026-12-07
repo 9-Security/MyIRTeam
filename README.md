@@ -17,9 +17,9 @@ the entry point for agents that support that format; [`.agents/`](.agents/) is o
 an optional AGY adapter, not a core dependency.
 
 > Language of the other documents: all are in English. `AI_AGENT_GUIDE.md`,
-> `AGENTS.md`, `PORTABLE.md`, `DEPLOYMENT_CHECKLIST.md`, `ir-collect-mcp/DESIGN.md`,
-> the `mcp-server/` and `artifact-forensic-mcp/` READMEs, and the `usb-collect/`
-> manuals also have Traditional Chinese translations (`*.zh-TW.md`); the AGY
+> `AGENTS.md`, `PORTABLE.md`, `DEPLOYMENT_CHECKLIST.md`, `PRIVACY.md`, `VALIDATION.md`,
+> `ir-collect-mcp/DESIGN.md`, the `mcp-server/` and `artifact-forensic-mcp/` READMEs, and the
+> `usb-collect/` manuals also have Traditional Chinese translations (`*.zh-TW.md`); the AGY
 > adapter under `.agents/` has its translation in
 > [`docs/zh-TW/agents/`](docs/zh-TW/agents/agents.md). All are kept in step by
 > `tests/test_translations.py`.
@@ -305,6 +305,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned 9SEC
 - Portable deployment and USB relocation: [`PORTABLE.md`](PORTABLE.md)
 - Lab analysis host deployment checklist: [`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
 - Evidence privacy, air-gapped use, and local models: [`PRIVACY.md`](PRIVACY.md)
+- Validation on public DFIR datasets: [`VALIDATION.md`](VALIDATION.md)
 - Investigation report template: [`templates/report-template.md`](templates/report-template.md)
 - Synthetic demo case and quickstart: [`examples/demo-case/`](examples/demo-case/README.md)
 - Evidence / workflow schemas: [`schemas/`](schemas/)

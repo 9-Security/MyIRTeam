@@ -32,6 +32,8 @@ LINKED_DOCUMENTS = (
     "DEPLOYMENT_CHECKLIST.zh-TW.md",
     "PORTABLE.md",
     "PORTABLE.zh-TW.md",
+    "VALIDATION.md",
+    "VALIDATION.zh-TW.md",
     "usb-collect/MANUAL.md",
     "usb-collect/MANUAL.zh-TW.md",
     "usb-collect/README.md",

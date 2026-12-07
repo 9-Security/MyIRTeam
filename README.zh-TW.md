@@ -192,6 +192,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned 9SEC
 - 可攜部署與 USB 搬移:[`PORTABLE.md`](PORTABLE.md)（英文，為準）／[`PORTABLE.zh-TW.md`](PORTABLE.zh-TW.md)（中文翻譯）
 - 實驗室分析主機部署檢查清單:[`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)（英文，為準）／[`DEPLOYMENT_CHECKLIST.zh-TW.md`](DEPLOYMENT_CHECKLIST.zh-TW.md)（中文翻譯）
 - 證據隱私、實體隔離與本地模型:[`PRIVACY.md`](PRIVACY.md)（英文，為準）／[`PRIVACY.zh-TW.md`](PRIVACY.zh-TW.md)（中文翻譯）
+- 以公開 DFIR 資料集驗證:[`VALIDATION.md`](VALIDATION.md)（英文，為準）／[`VALIDATION.zh-TW.md`](VALIDATION.zh-TW.md)（中文翻譯）
 - 調查報告範本:[`templates/report-template.md`](templates/report-template.md)
 - 合成示範案例與上手指南:[`examples/demo-case/`](examples/demo-case/README.zh-TW.md)
 - Evidence／Workflow schemas:[`schemas/`](schemas/)
