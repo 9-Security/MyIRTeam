@@ -57,6 +57,7 @@ if str(SERVER_DIR) not in sys.path:
 # Implementation modules; names are re-exported for callers and tests of this module.
 # Only CONFIG and run_ircollect are meant to be replaced on this module at
 # runtime; other names are bound inside ir_collect.* and must be patched there.
+from ir_collect.bounded import MAX_RESPONSE_CHARS, bound_response  # noqa: F401
 from ir_collect.limits import (  # noqa: F401
     CREATE_NO_WINDOW,
     DEFAULT_ANALYZE_TIMEOUT,
@@ -154,12 +155,14 @@ def ir_response(
     target_type: str,
     target_identifier: str,
 ) -> Any:
+    # Engine summaries and ingested reports carry evidence text: one size budget
+    # covers the whole response, including fields added after shaping.
     return format_tool_response(
         response_format,
         tool=f"ir-collect/{tool_name}",
         target_type=target_type,
         target_identifier=target_identifier,
-        data=data,
+        data=bound_response(data),
     )
 
 

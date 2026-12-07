@@ -209,6 +209,16 @@ def infer_status_and_messages(
             degraded = True
 
     producer = (tool or "").split("/", 1)[0]
+    budget = data.get("response_budget")
+    if isinstance(budget, dict):
+        limitations.append(
+            _message(
+                "RESPONSE_BUDGET_TRUNCATED",
+                "The response was cut to fit its size budget; see data.response_budget.",
+                "Some returned items or values are incomplete.",
+            )
+        )
+        degraded = True
     host_failure = _nested_failure(data.get("host")) if producer in HOST_CONTEXT_PRODUCERS else None
     if host_failure:
         errors.append(_message("HOST_CONTEXT_FAILURE", host_failure))
@@ -287,9 +297,18 @@ def _provenance_from_data(tool: str, data: Any) -> dict[str, Any]:
         ):
             if key in source_provenance:
                 provenance[key] = source_provenance[key]
+        if source_provenance.get("ingested") is True:
+            provenance["ingested"] = True
         claims = source_provenance.get("report_claims")
         if isinstance(claims, dict):
-            provenance["report_claims"] = claims
+            provenance["report_claims"] = {
+                _bounded_text(key, 64): (
+                    value
+                    if value is None or isinstance(value, (bool, int, float))
+                    else _bounded_text(value, MAX_PROVENANCE_TEXT_LENGTH)
+                )
+                for key, value in list(claims.items())[:10]
+            }
 
     if "tool_version" not in provenance and data.get("tool_version") is not None:
         provenance["tool_version"] = data.get("tool_version")
@@ -300,12 +319,19 @@ def _provenance_from_data(tool: str, data: Any) -> dict[str, Any]:
 
 def _schema_safe_provenance(provenance: dict[str, Any]) -> dict[str, Any]:
     """Keep provenance within the envelope schema: typed, bounded text."""
-    for key in ("tool_name", "tool_version", "evidence_digest", "source_report", "source_zip"):
+    for key in ("tool_name", "tool_version", "evidence_digest", "source_report", "source_zip", "source_folder"):
         value = provenance.get(key)
         if value is not None:
             provenance[key] = _bounded_text(value, MAX_PROVENANCE_TEXT_LENGTH)
+    folders = provenance.get("source_folders")
+    if folders is not None:
+        listed = folders if isinstance(folders, list) else [folders]
+        provenance["source_folders"] = [_bounded_text(item, MAX_PROVENANCE_TEXT_LENGTH) for item in listed[:20]]
     if "analyzed_copy" in provenance and not isinstance(provenance["analyzed_copy"], (bool, type(None))):
         provenance["analyzed_copy"] = None
+    exit_code = provenance.get("exit_code")
+    if exit_code is not None and (isinstance(exit_code, bool) or not isinstance(exit_code, int)):
+        provenance["exit_code"] = None
     return provenance
 
 

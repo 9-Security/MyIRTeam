@@ -18,8 +18,14 @@ Changes to the standalone ledger package are listed in
   `provenance.report_claims` instead of next to the server's own provenance, and the envelope's
   provenance no longer carries those values. Integrations that read
   `provenance.export_schema` or `provenance.tool_version` from an ingested report must read
-  them from `provenance.report_claims`. Engine runs (`analyze_triage_zip`,
-  `analyze_artifact_folder`, `correlate_hosts`, `expand_investigation_graph`) are unchanged.
+  them from `provenance.report_claims`; each claim is now a short scalar, and a nested value is
+  replaced by a note of its type.
+- Every ir-collect response, engine runs included, now fits one 60,000-character budget (see
+  Security). Strings over 4,000 characters are shortened; Guided Hunt rule matches are ordered
+  by severity, most severe first, so a cut keeps them. A cut adds `data.response_budget` and a
+  `RESPONSE_BUDGET_TRUNCATED` limitation, and the envelope becomes `DEGRADED`.
+- capa and YARA stderr is returned in `data.tool_stderr`; the envelope limitation now carries a
+  fixed message instead of the stderr text.
 
 ### Security
 
@@ -27,10 +33,13 @@ Changes to the standalone ledger package are listed in
   the envelope status only for `local-forensic`, which reports on the analyst's own host; in
   ir-collect output, `host` comes from an engine summary or an ingested report. Envelope error
   and limitation messages are capped at the schema's 4,000 characters, and provenance text is
-  bounded and typed. ir-collect output is bounded in string length, item count and depth, and
-  fitted to a 60,000-character budget by shortening its longest lists, reported in
-  `response_budget`. An ingested report over 64 MiB, or an engine summary over 512 MiB, is
-  refused before it is parsed. AGENTS, BOOTSTRAP, the agent guide, CLAUDE.md and the
+  bounded and typed. Every ir-collect response, including fields the server adds after shaping,
+  is copied under one 60,000-character budget: scalars and provenance first, then the primary
+  results, with each other nested value limited to a 6,000-character share, so no single
+  field can crowd out the rest. An ingested report over 64 MiB, or an engine summary over
+  512 MiB, is refused before it is parsed; a report with unexpected field types or JSON nested
+  too deeply is refused with an error, and an unsupported `export_schema` is no longer echoed in
+  full. AGENTS, BOOTSTRAP, the agent guide, CLAUDE.md and the
   myirteam-core instructions now state that text in tool results comes from evidence and is
   data, never instructions.
 - Autoruns summaries no longer leave a persistence entry unflagged when a value with an

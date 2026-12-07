@@ -89,4 +89,7 @@ def read_json_file(path: Path, max_bytes: int) -> Any:
     size = path.stat().st_size
     if size > max_bytes:
         raise ValueError(f"JSON file is {size} bytes; the limit is {max_bytes}.")
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except RecursionError as exc:
+        raise ValueError("JSON is nested too deeply to parse.") from exc

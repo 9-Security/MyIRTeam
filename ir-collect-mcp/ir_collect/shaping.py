@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ir_collect.bounded import clip_value, fit_to_budget
+from ir_collect.bounded import clip_text
 from ir_collect.common import read_json_file, utc_now
 from ir_collect.config import Config
 from ir_collect.limits import (
@@ -32,10 +32,39 @@ def _provenance(data: dict[str, Any], measured: dict[str, Any]) -> dict[str, Any
     the server's measured values. Engine output keeps them at the top, since
     the verified engine wrote them.
     """
-    claims = {key: data.get(key) for key in REPORT_CLAIM_KEYS if data.get(key) is not None}
+    claims = {
+        key: _claim(data.get(key)) for key in REPORT_CLAIM_KEYS if data.get(key) is not None
+    }
     if measured.get("ingested"):
         return {**measured, "report_claims": claims}
     return {**claims, **measured}
+
+
+MAX_CLAIM_CHARS = 256
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4, "info": 4}
+
+
+def _claim(value: Any) -> Any:
+    """A report's claim about itself: a short scalar, or a note of its type."""
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str):
+        return clip_text(value, MAX_CLAIM_CHARS)
+    return f"[non-scalar {type(value).__name__}]"
+
+
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _severity_rank(match: dict[str, Any]) -> int:
+    return SEVERITY_ORDER.get(str(match.get("severity") or "").strip().lower(), 5)
 
 
 def _nonzero(counts: Any) -> dict[str, Any]:
@@ -46,9 +75,9 @@ def _nonzero(counts: Any) -> dict[str, Any]:
 
 def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     """Trim a raw summary_v3 payload to a capped, caller-friendly structure."""
-    gh = data.get("guided_hunt") or {}
+    gh = _as_dict(data.get("guided_hunt"))
     rule_matches = []
-    for m in (gh.get("rule_matches") or []):
+    for m in _as_list(gh.get("rule_matches")):
         if not isinstance(m, dict):
             continue
         rule_matches.append({
@@ -59,14 +88,16 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
             "attack_technique_id": m.get("attack_technique_id"),
             "attack_technique_name": m.get("attack_technique_name"),
             "summary": m.get("summary"),
-            "evidence": (m.get("evidence") or [])[:MAX_EVIDENCE_PER_RULE],
-            "fact_id_count": len(m.get("fact_ids") or []),
+            "evidence": _as_list(m.get("evidence"))[:MAX_EVIDENCE_PER_RULE],
+            "fact_id_count": len(_as_list(m.get("fact_ids"))),
             "suggested_hypothesis_id": m.get("suggested_hypothesis_id"),
             "assessment_status": "UNCONFIRMED",
             "requires_correlation": True,
         })
+    # The most severe matches first, so a response cut to its size budget keeps them.
+    rule_matches.sort(key=_severity_rank)
     hypotheses = []
-    for h in (gh.get("hypothesis_templates") or []):
+    for h in _as_list(gh.get("hypothesis_templates")):
         if isinstance(h, dict):
             hypotheses.append({k: h.get(k) for k in ("id", "title", "question", "why")})
 
@@ -105,16 +136,12 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
             ),
         },
         "guided_hunt": {"rule_matches": rule_matches, "hypothesis_templates": hypotheses},
-        "parser_notes": (data.get("parser_notes") or [])[:MAX_NOTES],
-        "load_warnings": (data.get("load_warnings") or [])[:MAX_NOTES],
+        "parser_notes": _as_list(data.get("parser_notes"))[:MAX_NOTES],
+        "load_warnings": _as_list(data.get("load_warnings"))[:MAX_NOTES],
         "evidence_manifest_count": len(evidence) if isinstance(evidence, list) else 0,
         "disclaimer": "Guided Hunt rule matches are explainable leads derived from facts, not verdicts.",
     }
-    return fit_to_budget(
-        clip_value(result),
-        [("guided_hunt", "rule_matches"), ("guided_hunt", "hypothesis_templates"),
-         ("parser_notes",), ("load_warnings",)],
-    )
+    return result
 
 
 def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -123,7 +150,7 @@ def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[
     shared: list[Any] = raw_shared if isinstance(raw_shared, list) else []
     raw_temporal = data.get("temporal_correlations")
     temporal: list[Any] = raw_temporal if isinstance(raw_temporal, list) else []
-    hosts = [h for h in (data.get("hosts") or []) if isinstance(h, dict)]
+    hosts = [h for h in _as_list(data.get("hosts")) if isinstance(h, dict)]
     result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
@@ -141,10 +168,7 @@ def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[
         "truncated": len(shared) > MAX_SHARED_ENTITIES or len(temporal) > MAX_TEMPORAL,
         "disclaimer": "Shared entities are factual cross-host pivots, not verdicts.",
     }
-    return fit_to_budget(
-        clip_value(result),
-        [("shared_entities",), ("temporal_correlations",), ("hosts",)],
-    )
+    return result
 
 
 def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -169,7 +193,7 @@ def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, A
         "truncated": len(nodes) > MAX_NODES or len(edges) > MAX_EDGES,
         "disclaimer": "Graph nodes/edges are factual entity relationships, not verdicts.",
     }
-    return fit_to_budget(clip_value(result), [("edges",), ("nodes",)])
+    return result
 
 
 SHAPERS = {"summary_v3": shape_summary, "correlation_v1": shape_correlation, "graph_v1": shape_graph}
@@ -183,12 +207,16 @@ def ingest_analysis_report_impl(cfg: Config, report_path: str) -> dict[str, Any]
     try:
         data = read_json_file(p, MAX_INGESTED_REPORT_BYTES)
     except (ValueError, OSError) as exc:
-        return {"error": f"could not read/parse JSON report: {exc}"}
+        return {"error": f"could not read/parse JSON report: {clip_text(exc, 500)}"}
     if not isinstance(data, dict):
         return {"error": "report is not a JSON object."}
     schema = data.get("export_schema")
     # A non-string schema (e.g. a JSON list) is unhashable and simply unsupported.
     shaper = SHAPERS.get(schema) if isinstance(schema, str) else None
     if shaper is None:
-        return {"error": f"unrecognized or missing export_schema: {schema!r}. Supported: {list(SUPPORTED_SCHEMAS)}"}
-    return shaper(data, {"ingested": True, "source_report": str(p)})
+        shown = clip_text(repr(schema), 64)
+        return {"error": f"unrecognized or missing export_schema: {shown}. Supported: {list(SUPPORTED_SCHEMAS)}"}
+    try:
+        return shaper(data, {"ingested": True, "source_report": str(p)})
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        return {"error": f"report fields have unexpected types ({type(exc).__name__}); the report was not ingested."}
