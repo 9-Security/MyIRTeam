@@ -44,7 +44,7 @@ Related documents: [`README.md`](README.md), [`PORTABLE.md`](PORTABLE.md),
 |---|---|---|---|
 | 1.1 | Windows analysis host | The external tools are all Windows executables | ☐ |
 | 1.2 | Python 3.11 or later | `python --version` | ☐ |
-| 1.3 | `python` runs directly from PATH | Claude Code hooks start with `python ".../investigation_guard.py"`. Claude Code treats only exit code 2 as a block, so the other exit code returned when `python` is missing does not block tool calls and the investigation-mode guard stops working; after deployment confirm with 7.3 that the hook really takes effect | ☐ |
+| 1.3 | `python` runs directly from PATH, and Claude Code supports hook `args` and `onFailure` | Claude Code starts the hooks without a shell as `python -I -X utf8 .../investigation_guard.py <event>`. If `python` cannot start, PreToolUse blocks every tool call (`onFailure: "block"`) while prompts still go through. A Claude Code version without hook `args` ignores them and the guard does not run (tested on 2.1.337; `onFailure` needs 2.1.295 or later); after deployment confirm with 7.3 that the hook really takes effect | ☐ |
 | 1.4 | Get the project (clone it, or copy it to the host / USB drive) | Use a version that has passed CI | ☐ |
 
 ## 2. Install dependencies
