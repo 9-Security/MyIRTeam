@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 GUARD = ROOT / ".claude" / "hooks" / "investigation_guard.py"
@@ -123,11 +124,9 @@ def run_argv(argv: list[str], project: Path, payload: dict, cwd: Path | None = N
 def test_settings_wiring() -> None:
     settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
     hooks = settings["hooks"]
-    pre_matcher = hooks["PreToolUse"][0]["matcher"]
-    for tool in ("Bash", "PowerShell", "Write", "Edit", "Agent", "Read", "mcp__"):
-        assert tool in pre_matcher, tool
-    for tool in ("ListMcpResourcesTool", "ReadMcpResourceTool"):
-        assert tool in pre_matcher, tool
+    # Every tool reaches the guard, which denies tools it does not know, so a tool
+    # added to Claude Code later cannot slip past an explicit list.
+    assert hooks["PreToolUse"][0]["matcher"] == "*"
     assert hooks["PostToolUse"][0]["matcher"] == "mcp__myirteam-core__resolve_investigation_intent"
     pre_hook = hooks["PreToolUse"][0]["hooks"][0]
     post_hook = hooks["PostToolUse"][0]["hooks"][0]
@@ -280,8 +279,9 @@ def test_active_investigation(project: Path) -> None:
     outside = project.parent / "outside.txt"
     code, result = pre(project, "Read", {"file_path": str(outside)})
     assert decision(result) == "deny", result
+    # A recursive pattern from the project root can list names under evidence/.
     code, result = pre(project, "Glob", {"pattern": "**/*.md"})
-    assert decision(result) is None, result
+    assert decision(result) == "deny", result
 
     # NTFS is case-insensitive: case changes must not bypass protected dirs.
     for variant in ("Evidence/a.evtx", "EVIDENCE/a.evtx", "external tools/x.exe", "Cases/ledger/x.jsonl"):
@@ -301,11 +301,107 @@ def test_active_investigation(project: Path) -> None:
         assert decision(result) == "deny", (tool, tool_input, result)
     for tool, tool_input in (
         ("Glob", {"pattern": "workflows/*.json"}),
-        ("Grep", {"pattern": "state", "glob": "*.md"}),
+        ("Glob", {"pattern": "workflows/**/*.json"}),
+        ("Grep", {"pattern": "state", "path": "workflows"}),
+        ("Grep", {"pattern": "state", "path": "workflows", "glob": "*.json"}),
         ("Glob", {"pattern": "*.json", "path": str(project / "workflows")}),
     ):
         code, result = pre(project, tool, tool_input)
         assert decision(result) is None, (tool, tool_input, result)
+
+    # ripgrep's --glob overrides .gitignore: a glob whose wildcard part starts at
+    # the project root would search evidence/ and cases/ (GHSA-363q-244p-66m2).
+    for tool_input in (
+        {"pattern": "x", "glob": "*"},
+        {"pattern": "x", "glob": "**"},
+        {"pattern": "x", "glob": "*.csv"},
+        {"pattern": "x", "glob": "{evidence,evidence/**}"},
+        {"pattern": "x", "glob": "./**"},
+        {"pattern": "x", "glob": "!*.md"},
+        {"pattern": "x", "path": str(project), "glob": "*"},
+        {"pattern": "x", "path": "workflows/..", "glob": "*.jsonl"},
+    ):
+        code, result = pre(project, "Grep", tool_input)
+        assert decision(result) == "deny", (tool_input, result)
+    # Claude Code's Glob is `rg --files --glob`: a slash-less pattern matches at any
+    # depth, and a leading "!" selects every other file.
+    for tool_input in (
+        {"pattern": "*.md"},
+        {"pattern": "*.evtx"},
+        {"pattern": "x.jsonl"},
+        {"pattern": "!*.md"},
+        {"pattern": "*/*.evtx"},
+        {"pattern": "{evidence,docs}/*"},
+        {"pattern": "[e]vidence/*"},
+        {"pattern": "./**"},
+        {"pattern": "workflows/*/../../evidence/*"},
+        {"pattern": "workflows/*/../../../*"},
+        # Claude Code drops leading segments that repeat the search folder's name.
+        {"pattern": project.name + "/evidence/*"},
+        {"pattern": project.name.upper() + "/cases/ledger/*"},
+        {"pattern": project.parent.name + "/" + project.name + "/**"},
+    ):
+        code, result = pre(project, "Glob", tool_input)
+        assert decision(result) == "deny", (tool_input, result)
+
+    # ripgrep honours .gitignore only inside a git repository, and a portable copy
+    # may have no .git: Grep from the project root is denied with or without a glob.
+    for tool_input in (
+        {"pattern": "state"},
+        {"pattern": "state", "path": str(project)},
+        {"pattern": "state", "glob": "workflows/*.json"},
+        {"pattern": "state", "path": "workflows", "glob": "../*"},
+    ):
+        code, result = pre(project, "Grep", tool_input)
+        assert decision(result) == "deny", (tool_input, result)
+
+    # The client opens "%VAR%" literally; the guard must not check an expanded
+    # path instead (GHSA-363q-244p-66m2).
+    for tool, tool_input in (
+        ("Read", {"file_path": "a%HOMEPATH%\\..\\evidence\\f.csv"}),
+        ("Read", {"file_path": "a%USERPROFILE%/../evidence/f.csv"}),
+        ("Read", {"file_path": "$HOME/../evidence/f.csv"}),
+        ("Read", {"file_path": "${HOME}/x"}),
+        ("Grep", {"pattern": "x", "path": "a%HOMEPATH%\\..\\cases"}),
+        ("Glob", {"pattern": "a%HOMEPATH%/../evidence/*"}),
+    ):
+        code, result = pre(project, tool, tool_input)
+        assert decision(result) == "deny", (tool, tool_input, result)
+
+    # The hook refuses network paths before resolving them (resolving opens them).
+    for tool, tool_input in (
+        ("Read", {"file_path": "\\\\192.0.2.1\\share\\x.txt"}),
+        ("Read", {"file_path": "//192.0.2.1/share/x.txt"}),
+        ("Glob", {"pattern": "*", "path": "\\\\192.0.2.1\\share"}),
+        ("Write", {"file_path": "\\\\192.0.2.1\\share\\reports\\x.html"}),
+    ):
+        started = time.monotonic()
+        code, result = pre(project, tool, tool_input)
+        assert decision(result) == "deny", (tool, tool_input, result)
+        assert time.monotonic() - started < 10, f"hook touched the network for {tool_input}"
+
+    # With no path the tool searches from cwd, which is checked too.
+    code, result = run_hook(
+        project,
+        "pre-tool-use",
+        {
+            "session_id": SESSION,
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Grep",
+            "tool_input": {"pattern": "x"},
+            "cwd": str(project.parent),
+        },
+    )
+    assert decision(result) == "deny", result
+
+    # Deny by default: tools that run commands or open files outside the list
+    # are blocked, while bookkeeping tools keep working.
+    for tool in ("Monitor", "LSP", "Skill", "SendUserFile", "FutureShellTool", ""):
+        code, result = pre(project, tool, {"command": "type evidence\\a.csv"})
+        assert code == 0 and decision(result) == "deny", (tool, result)
+    for tool in ("ToolSearch", "AskUserQuestion", "TaskUpdate"):
+        code, result = pre(project, tool)
+        assert code == 0 and decision(result) is None, (tool, result)
 
     # The user-approved HTML report may be created; nothing else may be written.
     code, result = pre(project, "Write", {"file_path": "reports/case-42.html"})
@@ -359,6 +455,22 @@ def test_end_marker(project: Path) -> None:
     assert decision(result) == "deny", result
 
 
+def test_unwritable_state_is_reported(project: Path) -> None:
+    # Hardening guides make .claude/ read-only. If the state cannot be written,
+    # the guard is off, and the hook must say so rather than fail silently.
+    state = project / ".claude" / "state"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text("not a directory", encoding="utf-8")
+    try:
+        output = activate(project, session="unwritable-session")
+        assert isinstance(output, dict), output
+        assert output.get("decision") == "block", output
+        assert "NOT active" in output.get("reason", ""), output
+        assert "NOT active" in output.get("systemMessage", ""), output
+    finally:
+        state.unlink()
+
+
 def test_unresolved_request_does_not_activate(project: Path) -> None:
     output = activate(project, workflow_id=None)
     assert output == {}, output
@@ -385,6 +497,7 @@ def main() -> None:
         test_inactive_session_is_unrestricted,
         test_active_investigation,
         test_end_marker,
+        test_unwritable_state_is_reported,
         test_unresolved_request_does_not_activate,
         test_fail_closed,
     ]

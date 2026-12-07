@@ -20,6 +20,7 @@ Design invariants (baked in here, not reliant on any external agent's rules):
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -222,6 +223,7 @@ def load_config() -> Config:
         expected_sha256=expected_sha256,
         analyze_timeout=timeout,
         allow_collection=_truthy(os.environ.get("IRCOLLECT_ALLOW_COLLECTION", "")),
+        allow_in_place=_truthy(os.environ.get("IRCOLLECT_ALLOW_IN_PLACE", "")),
         # Safe default: operator confirmation via MCP elicitation is required.
         # Only an explicit falsy value disables it (headless lab automation).
         require_elicitation=os.environ.get("IRCOLLECT_REQUIRE_ELICITATION", "1").strip().lower()
@@ -287,6 +289,11 @@ def is_admin() -> bool | None:
 
 
 def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bool = True) -> dict[str, Any]:
+    if not work_on_copy and not cfg.allow_in_place:
+        return {
+            "error": "work_on_copy=False is disabled by deployment: it lets IR_Collect write "
+            "into the source evidence. Set IRCOLLECT_ALLOW_IN_PLACE=1 to allow it."
+        }
     integrity = ircollect_integrity_status(cfg)
     if integrity["status"] == "FAILED":
         return {"error": integrity["error"], "integrity": integrity}
@@ -420,6 +427,11 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
 def _run_multi_folder(cfg: Config, folder_paths: list[str], work_on_copy: bool,
                       build_args, out_name: str, shaper) -> dict[str, Any]:
     """Shared driver for correlate/graph: validate+copy folders, run, read out, shape."""
+    if not work_on_copy and not cfg.allow_in_place:
+        return {
+            "error": "work_on_copy=False is disabled by deployment: it lets IR_Collect write "
+            "into the source evidence. Set IRCOLLECT_ALLOW_IN_PLACE=1 to allow it."
+        }
     integrity = ircollect_integrity_status(cfg)
     if integrity["status"] == "FAILED":
         return {"error": integrity["error"], "integrity": integrity}
@@ -467,10 +479,30 @@ def correlate_hosts_impl(cfg: Config, folder_paths: list[str], work_on_copy: boo
     return _run_multi_folder(cfg, folder_paths, work_on_copy, build_args, "corr.json", shape_correlation)
 
 
+# Entity types are identifiers (Path, Hash, User, IP, AppId, RemoteIP, ServiceName, ...).
+GRAPH_SEED_TYPE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+MAX_GRAPH_SEED_CHARS = 1024
+
+
 def expand_investigation_graph_impl(cfg: Config, seed_type: str, seed_value: str, max_depth: int,
                                     folder_paths: list[str], work_on_copy: bool = True) -> dict[str, Any]:
     if not seed_type or not seed_type.strip() or not seed_value or not seed_value.strip():
         return {"error": "seed_type and seed_value are required."}
+    seed_type, seed_value = seed_type.strip(), seed_value.strip()
+    if not GRAPH_SEED_TYPE_RE.fullmatch(seed_type):
+        return {"error": "seed_type must be an entity type name such as Path, Hash, User, IP, or AppId."}
+    # seed_value often comes from evidence: keep it from being read as an engine
+    # option and from carrying control characters into the command line.
+    if (
+        seed_value.startswith(("-", "/", "@"))
+        or len(seed_value) > MAX_GRAPH_SEED_CHARS
+        or any(ord(character) < 32 for character in seed_value)
+    ):
+        return {
+            "error": "seed_value must be at most "
+            f"{MAX_GRAPH_SEED_CHARS} characters, without control characters, and must "
+            "not start with '-', '/', or '@'."
+        }
     try:
         depth = int(max_depth)
     except (TypeError, ValueError):
@@ -481,7 +513,7 @@ def expand_investigation_graph_impl(cfg: Config, seed_type: str, seed_value: str
         return {"error": "expand_investigation_graph needs at least one artifact folder."}
 
     def build_args(out_path: Path, targets: list[Path]):
-        return ["-graph", seed_type.strip(), seed_value.strip(), str(depth), str(out_path),
+        return ["-graph", seed_type, seed_value, str(depth), str(out_path),
                 *[str(t) for t in targets]]
 
     return _run_multi_folder(cfg, folder_paths, work_on_copy, build_args, "graph.json", shape_graph)
@@ -728,7 +760,8 @@ def analyze_artifact_folder(
     The folder must resolve under the configured evidence roots. By
     default the folder is copied to a work dir before analysis (work_on_copy=True)
     so the original evidence is never mutated by IR_Collect's derived-CSV writes;
-    set work_on_copy=False only to avoid copying a very large folder ($MFT).
+    set work_on_copy=False only to avoid copying a very large folder ($MFT); the
+    server refuses it unless the operator set IRCOLLECT_ALLOW_IN_PLACE=1.
 
     Guided Hunt rule matches are investigative LEADS, not verdicts. Set
     response_format='evidence_v1' for the common Evidence Envelope."""

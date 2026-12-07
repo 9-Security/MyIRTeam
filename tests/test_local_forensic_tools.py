@@ -361,6 +361,8 @@ def check_runners(m: types.ModuleType, temp: Path) -> None:
         call = seen[-1]
         assert call["cmd"] == ["pwsh", "-NoProfile", "-NonInteractive", "-Command", "SCRIPT"]
         assert call["env"]["FORENSIC_X"] == "1" and call["env"]["MYIRTEAM_TEST_INHERITED"] == "kept"
+        # A module planted in a user module folder must not load (GHSA-363q-244p-66m2).
+        assert call["env"]["PSModulePath"] == str(Path("pwsh").parent / "Modules"), call["env"]
         assert call["timeout"] == 7 and "FORENSIC_X" not in os.environ, "overrides must not leak"
         outcome["result"] = FakeCompleted(0, "  \n", "")
         assert m.run_powershell_json("x") == []
@@ -465,6 +467,71 @@ def check_tool_call_guard(temp: Path) -> None:
     assert validator.tools_calling_tools(offender) == ["server/b -> a"]
 
 
+def check_untrusted_host_paths(m: types.ModuleType, temp: Path) -> None:
+    """Paths read from a triaged host must not reach the network or PATH."""
+    original = m.run_sysinternals_tool
+    rec = Recorder("unused")
+    m.run_sysinternals_tool = rec.sysinternals
+    try:
+        for path in (
+            "\\\\attacker.invalid\\share\\upd.exe",
+            "//attacker.invalid/share/upd.exe",
+            "\\\\attacker.invalid@SSL\\DavWWWRoot\\upd.exe",
+            "\\\\?\\UNC\\attacker.invalid\\share\\upd.exe",
+            "\\\\.\\pipe\\x",
+        ):
+            try:
+                m.normalize_file_path(path)
+            except ValueError as exc:
+                assert "network" in str(exc), exc
+            else:
+                raise AssertionError(f"network path accepted: {path}")
+            result = m.check_file_signatures(path)
+            assert "network" in json.dumps(result), result
+        assert rec.calls == [], "sigcheck must not run for a network path"
+        for option in ("-a", "/s", "-u"):
+            refused = m.list_open_handles(option)
+            assert "not an option" in json.dumps(refused), refused
+        refused = m.list_network_connections("-a")
+        assert "PID or simple process name" in json.dumps(refused), refused
+        assert rec.calls == [], "no Sysinternals tool may run for an option-like argument"
+        local = temp / "local.bin"
+        local.write_bytes(b"MZ")
+        assert m.normalize_file_path(str(local)) == local.resolve()
+        # Only well-known path variables expand, so a host-supplied path cannot
+        # echo a secret from the server's environment.
+        os.environ["MYIRTEAM_TEST_SECRET"] = "sk-not-real"
+        try:
+            echoed = m.normalize_file_path("C:\\%MYIRTEAM_TEST_SECRET%\\x.exe")
+            assert "sk-not-real" not in str(echoed), echoed
+        finally:
+            os.environ.pop("MYIRTEAM_TEST_SECRET", None)
+    finally:
+        m.run_sysinternals_tool = original
+
+    planted = temp / "planted"
+    planted.mkdir()
+    for name in ("pwsh.exe", "powershell.exe"):
+        (planted / name).write_bytes(b"MZ")
+    saved_path = os.environ.get("PATH", "")
+    saved_cwd = os.getcwd()
+    os.environ["PATH"] = str(planted) + os.pathsep + saved_path
+    os.chdir(planted)
+    try:
+        found = m.find_powershell()
+    finally:
+        os.chdir(saved_cwd)
+        os.environ["PATH"] = saved_path
+    if os.name == "nt":
+        assert found is not None
+        resolved = Path(found)
+        assert resolved.parts[-3:] == ("WindowsPowerShell", "v1.0", "powershell.exe"), found
+        assert resolved.parent.parent.parent.name.casefold() == "system32", found
+        assert not resolved.is_relative_to(planted), found
+    else:
+        assert found is None, found
+
+
 def main() -> None:
     m = load_module()
     with tempfile.TemporaryDirectory() as temp_dir:
@@ -475,6 +542,7 @@ def main() -> None:
         check_runners(m, temp)
         check_inventory_tools(m, temp)
         check_tool_call_guard(temp)
+        check_untrusted_host_paths(m, temp)
     print("local-forensic tool tests passed.")
 
 

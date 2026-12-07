@@ -44,6 +44,7 @@ immediately before launch and a small race window remains.
 | `IRCOLLECT_EXPECTED_SHA256` | SHA-256 pin for the exe; required with a custom `IRCOLLECT_EXE` (the default path has a built-in pin) | `5c00...` |
 | `IRCOLLECT_ANALYZE_TIMEOUT` | Subprocess timeout for analysis (seconds) | `300` |
 | `IRCOLLECT_ALLOW_COLLECTION` | Opt-in gate for the live-collection tool (off unless truthy) | `1` |
+| `IRCOLLECT_ALLOW_IN_PLACE` | Allows `work_on_copy=False`, which analyzes the source folder in place and may write derived CSVs into it (off unless truthy) | `1` |
 | `IRCOLLECT_COLLECT_DIR` | Output dir for collected ZIPs; relative paths use project root | `collections` |
 | `IRCOLLECT_COLLECT_TIMEOUT` | Subprocess timeout for collection (seconds) | `1800` |
 | `IRCOLLECT_REQUIRE_ELICITATION` | Operator approval via MCP elicitation before live collection (on unless `0`/`false`) | `1` |

@@ -56,8 +56,10 @@ Deterministic enforcement in Claude Code (`.claude/settings.json`):
   the `PreToolUse` hook denies Bash, PowerShell, Write, Edit, NotebookEdit,
   subagents, `collect_triage_package`, and Read/Grep/Glob (path or pattern)
   outside the project or under `evidence/`, `cases/`, `collections/`, `reports/`,
-  work dirs, and `External Tools/` (case-insensitive). WebFetch, WebSearch, and
-  non-MyIRTeam MCP tools or MCP resources require user approval.
+  work dirs, and `External Tools/` (case-insensitive). It also denies Grep from
+  the project root, patterns whose wildcard part starts there, paths with
+  `%VAR%` or `$VAR`, and every tool that is not on its allowlist. WebFetch,
+  WebSearch, and non-MyIRTeam MCP tools or MCP resources require user approval.
 - The only allowed write is a new `reports/<name>.html` after the user explicitly
   opts in to the HTML report; it must not overwrite an existing file.
 - A hook denial is a policy decision, not a tool failure: do not retry the same

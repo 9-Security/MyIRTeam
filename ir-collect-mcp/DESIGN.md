@@ -223,7 +223,7 @@ So that foreign triage output can also produce facts, `LoadCaseFromFolder` write
 
 This affects forensic integrity. Design countermeasure: **`work_on_copy` defaults to `True`** — the server first uses `shutil.copytree` to copy the input into
 a temporary folder under `IRCOLLECT_WORK_DIR` and analyzes the **copy**, leaving the original evidence folder untouched. `provenance.analyzed_copy` reports this honestly.
-Escape hatch: `work_on_copy=False` (when copying a large `$MFT` is costly), but the response carries a warning that derived CSVs may have been written into the original folder.
+Escape hatch: `work_on_copy=False` (when copying a large `$MFT` is costly), but the response carries a warning that derived CSVs may have been written into the original folder. It also skips the link checks of the safe copy, so the server refuses it unless the operator sets `IRCOLLECT_ALLOW_IN_PLACE=1`; a model cannot choose it alone.
 
 ### 5.3 Privileges
 

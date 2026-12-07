@@ -190,7 +190,7 @@ python -m myirteam_common.ledger verify <file>.jsonl --anchor <seq>:<prev_record
 
 Hash chain 只能偵測「無法重算整條鏈」的修改；任何能寫入 ledger 檔的程序（例如維護模式下的 Shell）都能改寫紀錄並重算所有 hash。因此報告引用 `provenance.ledger_ref` 時須包含 `seq` 與 `prev_record_hash`，並把它保存在主機以外（工單、SIEM、案件系統）。覆核時以 `--anchor` 帶入這些值：檔案被整份改寫或截斷時，對應錨點會驗證失敗。最後一次呼叫的紀錄由下一次呼叫的 `prev_record_hash` 錨定；session 的最後一筆紀錄沒有後續回應可錨定，屬殘餘風險。只存在本機的 chat transcript（例如 Claude Code 的本機對話紀錄）不算外部錨點，因為能改寫 ledger 的程序同樣能改寫它。
 
-殘餘風險：Claude Code 的 deny 規則與 hooks 只約束 agent 的檔案工具，不是對抗惡意程序的安全邊界；Shell 仍可在調查模式外修改檔案。正式分析主機應以作業系統權限讓 `cases/ledger/` 只允許 MCP server 執行帳號寫入，並將 `.claude/` 設為唯讀。
+殘餘風險：Claude Code 的 deny 規則與 hooks 只約束 agent 的檔案工具，不是對抗惡意程序的安全邊界；Shell 仍可在調查模式外修改檔案。正式分析主機應以作業系統權限讓 `cases/ledger/` 只允許 MCP server 執行帳號寫入，並將 `.claude/` 設為唯讀，但保留 `.claude/state/` 可寫入，hooks 在那裡記錄調查模式。
 
 Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中。格式與驗證規則由獨立套件 [`packages/mcp-evidence-ledger`](packages/mcp-evidence-ledger/SPEC.md) 定義，MyIRTeam 只提供 Evidence Envelope adapter（`myirteam_common/ledger.py`）。
 

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import ctypes
 from datetime import datetime
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 from typing import Any
@@ -157,12 +157,30 @@ def run_sysinternals_tool(
     return output
 
 
+def _system_directory() -> Path | None:
+    """The Windows System32 directory, from the API rather than PATH or %SystemRoot%."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return None
+    buffer = ctypes.create_unicode_buffer(32768)
+    length = windll.kernel32.GetSystemDirectoryW(buffer, len(buffer))
+    if not 0 < length < len(buffer):
+        return None
+    return Path(buffer.value)
+
+
 def find_powershell() -> str | None:
-    for candidate in ("pwsh.exe", "powershell.exe", "pwsh", "powershell"):
-        resolved = shutil.which(candidate)
-        if resolved:
-            return resolved
-    return None
+    """Windows PowerShell from System32 only.
+
+    The triaged host may be compromised: a ``pwsh.exe`` or ``powershell.exe``
+    planted in a user-writable PATH directory or the working directory would
+    otherwise run with the responder's privileges and could forge results.
+    """
+    system_directory = _system_directory()
+    if system_directory is None:
+        return None
+    candidate = system_directory / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    return str(candidate) if candidate.is_file() else None
 
 
 def run_powershell_json(
@@ -176,6 +194,10 @@ def run_powershell_json(
         return {"error": "PowerShell executable was not found."}
 
     env = os.environ.copy()
+    # Load modules only from Windows PowerShell's own folder. A module planted in
+    # a user module folder on a compromised host (for example a fake CimCmdlets)
+    # would otherwise load into every script and could forge its results.
+    env["PSModulePath"] = str(Path(executable).parent / "Modules")
     if env_overrides:
         env.update(env_overrides)
 
@@ -577,7 +599,7 @@ def list_network_connections(
     """Return raw Tcpvcon CSV, optionally filtered by one process name or PID.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
     identifier = process_identifier.strip().strip('"')
-    if identifier and not re.fullmatch(r"[A-Za-z0-9_.-]{1,260}", identifier):
+    if identifier and not re.fullmatch(r"[A-Za-z0-9_.][A-Za-z0-9_.-]{0,259}", identifier):
         result = "Error: process_identifier must be a PID or simple process name."
         return local_response(response_format, "list_network_connections", result, "live_process", identifier)
 
@@ -607,7 +629,7 @@ def list_loaded_dlls(
             "live_process",
             "unspecified",
         )
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,260}", identifier):
+    if not re.fullmatch(r"[A-Za-z0-9_.][A-Za-z0-9_.-]{0,259}", identifier):
         return local_response(
             response_format,
             "list_loaded_dlls",
@@ -1009,6 +1031,15 @@ def list_open_handles(
     if len(value) > MAX_HANDLE_TARGET_LENGTH or any(char in value for char in "\r\n\x00"):
         result = "Error: target contains unsupported characters or is too long."
         return local_response(response_format, "list_open_handles", result)
+    if value.startswith(("-", "/")):
+        # handle.exe would read "-a" or "/s" as an option, not as a name to find.
+        return local_response(
+            response_format,
+            "list_open_handles",
+            {"error": "target must be a PID or a name fragment, not an option."},
+            "live_host",
+            value,
+        )
     args = ["-nobanner", "-p", value] if value.isdigit() else ["-nobanner", value]
     result = run_sysinternals_tool("handle.exe", args, timeout_seconds=180)
     target_type = "live_process" if value.isdigit() else "live_host"

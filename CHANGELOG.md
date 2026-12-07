@@ -9,6 +9,87 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## 1.8.1 — 2026-12-07
+
+### Security
+
+Fixes [GHSA-363q-244p-66m2](https://github.com/9-Security/MyIRTeam/security/advisories/GHSA-363q-244p-66m2),
+found in an internal review. Exploitation needs evidence or a triaged host that the
+attacker controls, or an agent that a prompt injection or a mistake turns against
+its rules.
+
+- **Hash-manifest targets are evidence text.** `verify_sha256_manifest` expanded
+  `%VAR%` and `~` in a `.sha256` sidecar's target names and resolved them before the
+  evidence-root check. A crafted sidecar could put an environment variable's value
+  (for example an API key) into the tool output, or make Windows contact a remote
+  SMB or WebDAV server and send the analyst's NTLM credentials. Targets are no longer
+  expanded, and UNC or device targets are refused before any filesystem access.
+- **UNC and device paths.** artifact-forensic and ir-collect refuse a UNC or device
+  path before resolving it, unless it lies under an evidence root on that share.
+  local-forensic refuses them outright, and also a path that resolves to a share: an
+  autorun, service, or task image path on a triaged host could otherwise make
+  signature or metadata checks contact an attacker's server. Resolving a link on the
+  triaged host that points to a share may still contact it; that residual remains.
+  Caller-, host-, and evidence-supplied paths expand only well-known path variables
+  (`%SystemRoot%`, `%ProgramFiles%`, `%USERPROFILE%`, ...), so they cannot echo other
+  environment variables; configured paths still expand all of them.
+- **PowerShell from System32 only.** local-forensic ran the first `pwsh.exe` or
+  `powershell.exe` found on PATH or in the working directory, with the user's module
+  path. It now runs Windows PowerShell from the System32 directory (from the Windows
+  API, not `%SystemRoot%`) and loads modules only from its own folder, so a planted
+  executable or module on a triaged host cannot run with the responder's privileges
+  or forge results.
+- **Claude Code investigation guard.** The PreToolUse hook now:
+  - denies Grep from the project root, and any Grep `glob` or Glob pattern whose
+    wildcard part starts there or that has no `/` (ripgrep matches such a pattern at
+    any depth). ripgrep's `--glob` overrides `.gitignore`, and a copy without `.git`
+    has no `.gitignore` filtering at all, so these could read evidence and ledger
+    contents or list their file names;
+  - refuses UNC and device paths before resolving them, since resolving opens them;
+  - denies a `..` after a wildcard in a pattern, and a pattern that starts with the
+    name of the search folder or one of its parents, which Claude Code's Glob strips
+    before searching;
+  - denies paths and patterns with `%VAR%` or `$VAR`. The hook expanded them while
+    Claude Code opens them literally, so it checked a different path from the one
+    that was read;
+  - runs for every tool (matcher `*`) and denies any tool that is not on its
+    allowlist, so tools such as `Monitor` (runs commands) and `LSP` (opens files) no
+    longer bypass it;
+  - reports that the guard is NOT active when it cannot record investigation mode,
+    instead of failing silently. The deployment checklist told operators to make
+    `.claude/` read-only, which turned the guard off; `.claude/state/` must stay
+    writable.
+- **In-place analysis needs operator opt-in.** ir-collect's `work_on_copy=False` lets
+  the engine write into the source evidence and skips the link checks of the safe
+  copy. The server now refuses it unless `IRCOLLECT_ALLOW_IN_PLACE=1` is set.
+- **Links inside a Hayabusa folder.** `analyze_evtx_with_hayabusa` refuses a folder
+  that contains a symbolic link or junction, which Hayabusa would follow out of the
+  evidence roots. A path whose last component is a link is now checked as written
+  (after the network and root checks), so the existing refusal of symbolic-link
+  evidence paths takes effect.
+- **Option-like arguments.** `list_open_handles` refuses a target starting with `-` or
+  `/`, process names may not start with `-`, and `expand_investigation_graph` checks
+  that `seed_type` is an entity type name and that `seed_value` does not start with
+  `-`, `/`, or `@`, has no control characters, and is at most 1,024 characters.
+- **Reserved device names.** ZIP member names such as `NUL .evtx`, `CONIN$`, `COM0`,
+  or `COM¹` (Windows ignores spaces before the extension) and names with control
+  characters are refused.
+- **Bounded member names.** ir-collect quotes and shortens ZIP member names in error
+  messages, so a long crafted name cannot place instructions in a tool-written field.
+- **No existence oracle.** `inventory_evidence_path` no longer checks whether a refused
+  path outside the evidence roots exists.
+- **Ledger.** A value with a lone surrogate (legal in an NTFS file name) no longer
+  makes sealing fail and leave the call unrecorded.
+
+### Upgrade
+
+- Keep `.claude/state/` writable for the account that runs the agent, even if the
+  rest of `.claude/` is read-only.
+- During an investigation, Grep needs a `path` below the project root (for example
+  `workflows/`), and Glob patterns that recurse need a leading directory.
+- Set `IRCOLLECT_ALLOW_IN_PLACE=1` only if you rely on `work_on_copy=False`.
+- Restart the MCP clients.
+
 ## 1.8.0 — 2026-12-07
 
 ### Added

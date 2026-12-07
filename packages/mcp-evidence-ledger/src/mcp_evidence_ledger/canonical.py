@@ -20,14 +20,28 @@ def utc_now() -> str:
 
 
 def canonical_json_bytes(value: Any) -> bytes:
-    """Deterministic JSON encoding used for every digest in the ledger."""
+    """Deterministic JSON encoding used for every digest in the ledger.
+
+    A string with a lone surrogate (legal in an NTFS file name, and in JSON as
+    an escape) cannot be encoded as UTF-8. Such a value is encoded with
+    ``ensure_ascii=True`` instead, which escapes it. Parsing that line gives the
+    same value back, so verification reproduces the same bytes, and values
+    without lone surrogates keep their existing encoding.
+    """
+    try:
+        return _dumps(value, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        return _dumps(value, ensure_ascii=True).encode("ascii")
+
+
+def _dumps(value: Any, *, ensure_ascii: bool) -> str:
     return json.dumps(
         value,
         sort_keys=True,
         separators=(",", ":"),
-        ensure_ascii=False,
+        ensure_ascii=ensure_ascii,
         default=str,
-    ).encode("utf-8")
+    )
 
 
 def sha256_hex(data: bytes) -> str:

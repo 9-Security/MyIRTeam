@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import re
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from artifact_forensic.config import Config, _resolve
+from artifact_forensic.config import PROJECT_ROOT, Config, expand_known_variables, resolve_untrusted
 from artifact_forensic.limits import (
     EXECUTABLE_MEMBER_SUFFIXES,
     MAX_ARCHIVE_COMPRESSION_RATIO,
@@ -18,6 +19,19 @@ from artifact_forensic.limits import (
 )
 
 
+WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
+    | {f"{prefix}{suffix}" for prefix in ("COM", "LPT") for suffix in (*"0123456789", "\u00b9", "\u00b2", "\u00b3")}
+)
+
+
+def is_reserved_windows_name(part: str) -> bool:
+    """True for a DOS device name, which Windows matches ignoring the extension and
+    spaces before it ("NUL .evtx" opens the NUL device)."""
+    stem = part.split(".", 1)[0].rstrip(" ")
+    return stem.upper() in WINDOWS_RESERVED_NAMES
+
+
 def is_under_roots(path: Path, roots: tuple[Path, ...]) -> bool:
     try:
         resolved = path.resolve()
@@ -26,19 +40,53 @@ def is_under_roots(path: Path, roots: tuple[Path, ...]) -> bool:
     return any(resolved == root or resolved.is_relative_to(root) for root in roots)
 
 
+def _is_link(path: Path) -> bool:
+    is_junction = getattr(path, "is_junction", None)
+    return path.is_symlink() or bool(is_junction and is_junction())
+
+
+def first_link_inside(folder: Path) -> Path | None:
+    """The first symbolic link or junction below folder, without following any."""
+    for current, directories, files in os.walk(folder, followlinks=False):
+        base = Path(current)
+        for name in (*directories, *files):
+            candidate = base / name
+            if _is_link(candidate):
+                return candidate
+    return None
+
+
+def reject_link(path_str: str) -> None:
+    """Refuse a path whose last component is a link.
+
+    Call it only after resolve_untrusted and the root check: it reads the path
+    (lstat), so a network path must already have been refused.
+    """
+    text = expand_known_variables(path_str.strip())
+    candidate = Path(text) if Path(text).is_absolute() else PROJECT_ROOT / text
+    if _is_link(candidate):
+        raise ValueError(f"symbolic-link evidence paths are not accepted: {candidate}")
+
+
 def validate_input_path(path_str: str, cfg: Config) -> tuple[Path, str]:
     if not path_str or not path_str.strip():
         raise ValueError("input_path is empty.")
-    path = _resolve(path_str)
     if not cfg.evidence_roots:
         raise ValueError("no evidence roots configured (set ARTIFACT_EVIDENCE_ROOTS).")
+    path = resolve_untrusted(path_str, cfg.evidence_roots)
     if not is_under_roots(path, cfg.evidence_roots):
         raise ValueError(f"path is outside the configured evidence roots: {path}")
+    reject_link(path_str)
     if path.is_file():
         if path.suffix.lower() != ".evtx":
             raise ValueError(f"only .evtx files are accepted: {path}")
         return path, "file"
     if path.is_dir():
+        link = first_link_inside(path)
+        if link is not None:
+            # Hayabusa follows links and junctions inside a folder, which could
+            # reach event logs outside the evidence roots.
+            raise ValueError(f"folder contains a symbolic link or junction: {link}")
         if not any(path.rglob("*.evtx")):
             raise ValueError(f"folder contains no .evtx files: {path}")
         return path, "directory"
@@ -48,11 +96,12 @@ def validate_input_path(path_str: str, cfg: Config) -> tuple[Path, str]:
 def validate_artifact_file(path_str: str, cfg: Config) -> Path:
     if not path_str or not path_str.strip():
         raise ValueError("input_path is empty.")
-    path = _resolve(path_str)
     if not cfg.evidence_roots:
         raise ValueError("no evidence roots configured (set ARTIFACT_EVIDENCE_ROOTS).")
+    path = resolve_untrusted(path_str, cfg.evidence_roots)
     if not is_under_roots(path, cfg.evidence_roots):
         raise ValueError(f"path is outside the configured evidence roots: {path}")
+    reject_link(path_str)
     if not path.is_file() or path.is_symlink():
         raise ValueError(f"input path is not a regular file: {path}")
     size = path.stat().st_size
@@ -67,11 +116,12 @@ def validate_evidence_path(path_str: str, cfg: Config) -> Path:
     """Validate a regular file or directory under an explicit evidence root."""
     if not path_str or not path_str.strip():
         raise ValueError("input_path is empty.")
-    path = _resolve(path_str)
     if not cfg.evidence_roots:
         raise ValueError("no evidence roots configured (set ARTIFACT_EVIDENCE_ROOTS).")
+    path = resolve_untrusted(path_str, cfg.evidence_roots)
     if not is_under_roots(path, cfg.evidence_roots):
         raise ValueError(f"path is outside the configured evidence roots: {path}")
+    reject_link(path_str)
     if path.is_symlink():
         raise ValueError(f"symbolic-link evidence paths are not accepted: {path}")
     if not path.is_file() and not path.is_dir():
@@ -95,6 +145,17 @@ def validate_archive_file(path_str: str, cfg: Config) -> Path:
     return source
 
 
+MAX_SHOWN_MEMBER_NAME = 160
+
+
+def _shown(name: str) -> str:
+    """A member name for an error message: quoted, escaped, and bounded."""
+    text = str(name)
+    if len(text) > MAX_SHOWN_MEMBER_NAME:
+        text = text[:MAX_SHOWN_MEMBER_NAME] + f"... ({len(str(name))} characters)"
+    return repr(text)
+
+
 def normalize_archive_member(member_path: str) -> str:
     """Return a canonical relative ZIP member path or reject unsafe syntax."""
     candidate = str(member_path or "").replace("\\", "/")
@@ -103,24 +164,23 @@ def normalize_archive_member(member_path: str) -> str:
     if len(candidate) > MAX_TEXT_FIELD:
         raise ValueError(f"member_path exceeds {MAX_TEXT_FIELD} characters.")
     if candidate.startswith("/") or re.match(r"^[A-Za-z]:", candidate):
-        raise ValueError(f"member_path must be relative: {member_path!r}")
+        raise ValueError(f"member_path must be relative: {_shown(member_path)}")
     raw_parts = candidate.split("/")
     if any(part in {"", ".", ".."} for part in raw_parts):
-        raise ValueError(f"member_path contains unsafe traversal syntax: {member_path!r}")
-    windows_reserved = {"CON", "PRN", "AUX", "NUL"} | {
-        f"{prefix}{number}"
-        for prefix in ("COM", "LPT")
-        for number in range(1, 10)
-    }
+        raise ValueError(f"member_path contains unsafe traversal syntax: {_shown(member_path)}")
     for part in raw_parts:
-        if any(character in part for character in '<>:"|?*') or part.endswith((" ", ".")):
-            raise ValueError(f"member_path contains an unsafe Windows name: {member_path!r}")
-        if part.split(".", 1)[0].upper() in windows_reserved:
-            raise ValueError(f"member_path contains a reserved Windows name: {member_path!r}")
+        if (
+            any(character in part for character in '<>:"|?*')
+            or any(ord(character) < 32 for character in part)
+            or part.endswith((" ", "."))
+        ):
+            raise ValueError(f"member_path contains an unsafe Windows name: {_shown(member_path)}")
+        if is_reserved_windows_name(part):
+            raise ValueError(f"member_path contains a reserved Windows name: {_shown(member_path)}")
     pure = PurePosixPath(candidate)
     normalized = pure.as_posix()
     if not pure.name:
-        raise ValueError(f"member_path does not name a file: {member_path!r}")
+        raise ValueError(f"member_path does not name a file: {_shown(member_path)}")
     return normalized
 
 
@@ -210,11 +270,12 @@ def select_zip_member(
 def validate_rule_files(path_str: str, cfg: Config) -> list[Path]:
     if not path_str or not path_str.strip():
         raise ValueError("rules_path is empty.")
-    path = _resolve(path_str)
     if not cfg.rule_roots:
         raise ValueError("no YARA rule roots configured (set YARA_RULE_ROOTS).")
+    path = resolve_untrusted(path_str, cfg.rule_roots)
     if not is_under_roots(path, cfg.rule_roots):
         raise ValueError(f"rules path is outside the configured YARA rule roots: {path}")
+    reject_link(path_str)
     if path.is_symlink():
         raise ValueError(f"symbolic-link rule paths are not accepted: {path}")
     if path.is_file():

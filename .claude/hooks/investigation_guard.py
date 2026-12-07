@@ -9,6 +9,8 @@ Lifecycle (per Claude Code session_id):
 
 - PostToolUse on myirteam-core resolve_investigation_intent -> mode ACTIVE.
 - UserPromptSubmit containing "#end-investigation"           -> mode ENDED.
+- If the state file cannot be written (for example .claude/state/ is
+  read-only), PostToolUse reports that the guard is NOT active.
 - A new chat has a new session_id, so it starts outside investigation mode;
   maintenance work (editing code, running tests) is unaffected.
 
@@ -20,17 +22,26 @@ While ACTIVE, PreToolUse decisions are:
          collection, report, or work directories (evidence goes through MCP).
          Path fields and the static prefix of Glob/Grep patterns are checked;
          directory names are compared case-insensitively (NTFS semantics).
+         With no path the tool searches from cwd, which is checked the same way.
+         Grep from the project root is denied: ripgrep honours .gitignore only
+         inside a git repository, and a portable copy may have no .git.
+- deny:  a Grep ``glob`` or Glob pattern whose wildcard part starts at the
+         project root. Both run ripgrep, whose ``--glob`` matches a slash-less
+         pattern at any depth and overrides .gitignore, so such a pattern could
+         reach the protected directories.
+- deny:  UNC and device paths, before any resolution (resolving one opens it).
+- deny:  paths and patterns with environment-variable syntax (``%VAR%``,
+         ``$VAR``). The client opens such a path literally; expanding it here
+         would check a different path from the one that is read.
 - allow: Write of a NEW ``reports/*.html`` file, so the user-approved HTML
          report step of every workflow can complete. The opt-in itself is still
          the agent's duty under CLAUDE.md; the hook only limits where it lands.
 - ask:   WebFetch, WebSearch, and MCP tools or MCP resources of non-MyIRTeam
          servers (possible disclosure of case data to third parties).
-- allow: MyIRTeam MCP tools and everything else.
-
-Residual risk: a recursive pattern evaluated from the project root (for
-example Glob "**/*.evtx") can still list file names below protected
-directories. Grep honours .gitignore, which already excludes those
-directories; file contents stay behind the Read check.
+- allow: MyIRTeam MCP tools and the bookkeeping tools in ALLOWED_TOOLS.
+- deny:  every other tool. The PreToolUse matcher is "*", so a tool added to
+         Claude Code later (for example one that runs commands or opens files)
+         is blocked until it is reviewed and listed here.
 
 Usage (configured in .claude/settings.json):
     python .claude/hooks/investigation_guard.py pre-tool-use|post-tool-use|user-prompt-submit
@@ -69,12 +80,26 @@ ASK_TOOLS = {
     "WebFetch": "External lookups can disclose case indicators to third parties.",
     "WebSearch": "External lookups can disclose case indicators to third parties.",
 }
+ALLOWED_TOOLS = frozenset(
+    {
+        "AskUserQuestion",
+        "EnterPlanMode",
+        "ExitPlanMode",
+        "TaskCreate",
+        "TaskGet",
+        "TaskList",
+        "TaskUpdate",
+        "TodoWrite",
+        "ToolSearch",
+    }
+)
 PATH_TOOLS = {"Read": "file_path", "Grep": "path", "Glob": "path"}
+VARIABLE_SYNTAX = re.compile(r"%[^%\\/]+%|\$")
 PATTERN_FIELDS = {"Glob": "pattern", "Grep": "glob"}
 RESOURCE_TOOLS = ("ListMcpResourcesTool", "ReadMcpResourceTool")
 REPORT_DIR = "reports"
 REPORT_SUFFIX = ".html"
-GLOB_META = set("*?[{")
+GLOB_META = set("*?[]{}!")
 PROTECTED_DIRS = frozenset(
     name.casefold()
     for name in (
@@ -128,7 +153,9 @@ def utc_now() -> str:
 
 
 def emit(payload: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False))
+    # ASCII escapes keep the JSON intact whatever the console code page; a
+    # localized OS error message must not make the hook itself fail.
+    sys.stdout.write(json.dumps(payload, ensure_ascii=True))
     sys.stdout.flush()
 
 
@@ -165,7 +192,9 @@ def _resolved_workflow(tool_response: Any) -> str | None:
 
 
 def _resolve(raw_path: str, base: Path) -> Path | None:
-    candidate = Path(os.path.expandvars(os.path.expanduser(raw_path)))
+    # No expandvars: Claude Code opens "%VAR%" literally, so expanding it here
+    # would check a different path. Paths with that syntax are denied instead.
+    candidate = Path(os.path.expanduser(raw_path))
     if not candidate.is_absolute():
         candidate = base / candidate
     try:
@@ -194,6 +223,13 @@ def _static_prefix(pattern: str) -> str:
 
 def _is_protected_path(raw_path: str, cwd: str) -> str | None:
     """Return a denial reason when a Read/Grep/Glob path may reach evidence."""
+    if VARIABLE_SYNTAX.search(raw_path):
+        return (
+            "paths with environment-variable syntax (%VAR% or $VAR) are refused during "
+            "an investigation; give a literal path."
+        )
+    if _is_network_path(raw_path):
+        return "network (UNC) and device paths are refused during an investigation."
     root = project_root()
     base = Path(cwd) if cwd else root
     resolved = _resolve(raw_path, base)
@@ -238,23 +274,9 @@ def on_pre_tool_use(payload: dict[str, Any]) -> int:
         decide("PreToolUse", "ask", ASK_TOOLS[tool])
         return 0
     if tool in PATH_TOOLS:
-        cwd = str(payload.get("cwd") or "")
-        raw_path = tool_input.get(PATH_TOOLS[tool])
-        search_base = cwd
-        if isinstance(raw_path, str) and raw_path.strip():
-            reason = _is_protected_path(raw_path.strip(), cwd)
-            if reason:
-                decide("PreToolUse", "deny", reason)
-                return 0
-            resolved_base = _resolve(raw_path.strip(), Path(cwd) if cwd else project_root())
-            search_base = str(resolved_base) if resolved_base else cwd
-        pattern = tool_input.get(PATTERN_FIELDS.get(tool, ""))
-        if isinstance(pattern, str) and pattern.strip():
-            prefix = _static_prefix(pattern.strip())
-            if prefix:
-                reason = _is_protected_path(prefix, search_base)
-                if reason:
-                    decide("PreToolUse", "deny", reason)
+        reason = _path_tool_reason(tool, tool_input, str(payload.get("cwd") or ""))
+        if reason:
+            decide("PreToolUse", "deny", reason)
         return 0
     if tool in RESOURCE_TOOLS:
         server = str(tool_input.get("server") or "")
@@ -275,13 +297,102 @@ def on_pre_tool_use(payload: dict[str, Any]) -> int:
                 f"MCP server '{server}' is outside the MyIRTeam evidence boundary and "
                 "could receive case data.",
             )
+        return 0
+    if tool in ALLOWED_TOOLS:
+        return 0
+    decide(
+        "PreToolUse",
+        "deny",
+        f"'{tool or 'unnamed tool'}' is not on the investigation allowlist. End the "
+        f"investigation with '{END_MARKER}' to use it.",
+    )
     return 0
+
+
+def _path_tool_reason(tool: str, tool_input: dict[str, Any], cwd: str) -> str | None:
+    """Deny reason for a Read/Grep/Glob call, or None to allow it."""
+    raw_path = tool_input.get(PATH_TOOLS[tool])
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raw_path = "."  # the tool searches from cwd
+    reason = _is_protected_path(raw_path.strip(), cwd)
+    if reason:
+        return reason
+    search_base = _resolve(raw_path.strip(), Path(cwd) if cwd else project_root())
+    if search_base is None:
+        return "the path could not be resolved safely."
+    if tool == "Grep" and search_base == project_root():
+        # ripgrep honours .gitignore only inside a git repository; a portable copy
+        # without .git would search evidence/ and cases/ from the project root.
+        return (
+            "Grep from the project root can search evidence, case, and report "
+            "directories; pass a path such as workflows/ or docs/."
+        )
+    pattern = tool_input.get(PATTERN_FIELDS.get(tool, ""))
+    if not isinstance(pattern, str) or not pattern.strip():
+        return None
+    return _pattern_reason(tool, pattern.strip(), search_base)
+
+
+def _pattern_reason(tool: str, pattern: str, search_base: Path) -> str | None:
+    """Deny reason for a Glob pattern or Grep glob evaluated from search_base."""
+    if VARIABLE_SYNTAX.search(pattern):
+        return (
+            "patterns with environment-variable syntax (%VAR% or $VAR) are refused "
+            "during an investigation."
+        )
+    segments = [part for part in re.split(r"[\\/]", pattern) if part]
+    folder_names = {
+        folder.name.casefold() for folder in (search_base, *search_base.parents) if folder.name
+    }
+    if segments and segments[0].casefold() in folder_names:
+        # Claude Code's Glob drops leading segments that repeat the search folder's
+        # own name ("MyIRTeam/evidence/*" from the project root searches
+        # "evidence/*"), so the hook would check a different scope.
+        return (
+            "a pattern that starts with the name of the search folder or one of its "
+            "parents is refused during an investigation."
+        )
+    prefix = _static_prefix(pattern)
+    scope: Path | None = search_base
+    if prefix:
+        reason = _is_protected_path(prefix, str(search_base))
+        if reason:
+            return reason
+        scope = _resolve(prefix, search_base)
+    if scope is None:
+        return "the pattern could not be resolved safely."
+    kept = len([part for part in re.split(r"[\\/]", prefix) if part]) if prefix else 0
+    if ".." in re.split(r"[\\/]", pattern)[kept:]:
+        # "workflows/*/../../evidence/*": a ".." after a wildcard is not resolved
+        # here, so it could climb back into a protected directory.
+        return "a '..' after a wildcard is refused during an investigation."
+    if not re.search(r"[\\/]", pattern):
+        # ripgrep matches a pattern without a separator against the file name at
+        # any depth (gitignore rules), even a literal one such as "x.jsonl".
+        scope = search_base
+    if scope != project_root():
+        return None
+    return (
+        "a pattern whose wildcard part starts at the project root can match files in "
+        "evidence, case, report, and work directories (a Grep glob overrides "
+        ".gitignore). Start the pattern with a directory outside them, or pass that "
+        "directory as path."
+    )
+
+
+def _is_network_path(value: str) -> bool:
+    """UNC and device paths. Resolving one opens it, which can contact a remote
+    server and send NTLM credentials, so they are refused before resolution."""
+    text = value.strip()
+    return len(text) >= 2 and text[0] in "\\/" and text[1] in "\\/"
 
 
 def _is_new_html_report(tool_input: dict[str, Any], cwd: str) -> bool:
     """True for a Write that creates a new reports/*.html file in the project."""
     raw_path = tool_input.get("file_path")
     if not isinstance(raw_path, str) or not raw_path.strip():
+        return False
+    if _is_network_path(raw_path):
         return False
     root = project_root()
     resolved = _resolve(raw_path.strip(), Path(cwd) if cwd else root)
@@ -305,15 +416,27 @@ def on_post_tool_use(payload: dict[str, Any]) -> int:
         # Fallback / unresolved requests are not investigations yet; the mode
         # starts when a later resolver call routes to a workflow.
         return 0
-    write_state(
-        session_id,
-        {
-            "active": True,
-            "session_id": session_id,
-            "activated_at_utc": utc_now(),
-            "workflow_id": workflow_id,
-        },
-    )
+    try:
+        write_state(
+            session_id,
+            {
+                "active": True,
+                "session_id": session_id,
+                "activated_at_utc": utc_now(),
+                "workflow_id": workflow_id,
+            },
+        )
+    except OSError as exc:
+        # Without the state file every later PreToolUse call sees an inactive
+        # session, so the guard would be off. Say so loudly instead of failing
+        # silently (for example when .claude/state/ was made read-only).
+        warning = (
+            "MyIRTeam investigation mode could NOT be recorded "
+            f"({type(exc).__name__}: {exc}). The investigation guard is NOT active. "
+            "Stop this investigation and make .claude/state/ writable for this account."
+        )
+        emit({"decision": "block", "reason": warning, "systemMessage": warning})
+        return 0
     emit(
         {
             "hookSpecificOutput": {

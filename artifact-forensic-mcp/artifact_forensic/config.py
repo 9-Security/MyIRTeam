@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -67,6 +68,70 @@ def _resolve(value: str | Path, base_dir: Path = PROJECT_ROOT) -> Path:
     allowlist paths stable when this project is moved or run from a USB drive.
     """
     path = Path(os.path.expandvars(os.path.expanduser(str(value))))
+    if not path.is_absolute():
+        path = base_dir / path
+    return path.resolve()
+
+
+# Variables that Windows paths commonly use (autorun image paths, user profile
+# folders). Any other %NAME% in a caller-, host-, or evidence-supplied path stays
+# literal, so such a path cannot echo a secret from the server's environment.
+KNOWN_PATH_VARIABLES = frozenset(
+    {
+        "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
+        "COMMONPROGRAMW6432", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "PROGRAMDATA",
+        "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PUBLIC", "SYSTEMDRIVE",
+        "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR",
+    }
+)
+
+
+def expand_known_variables(value: str) -> str:
+    """Expand ``~`` and the %NAME% variables in KNOWN_PATH_VARIABLES only."""
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name.upper() not in KNOWN_PATH_VARIABLES:
+            return match.group(0)
+        return os.environ.get(name, match.group(0))
+
+    return re.sub(r"%([^%\\/]+)%", replace, os.path.expanduser(value))
+
+
+def is_network_path(value: str) -> bool:
+    """True for UNC and device paths: \\\\server\\share, //server/share, \\\\?\\, \\\\.\\.
+
+    Resolving such a path makes Windows open it, which can contact a remote
+    SMB or WebDAV server and send the analyst's NTLM credentials. Callers
+    check this before any filesystem access.
+    """
+    text = value.strip()
+    return len(text) >= 2 and text[0] in "\\/" and text[1] in "\\/"
+
+
+def _lexically_under(path_text: str, roots: tuple[Path, ...]) -> bool:
+    normalized = os.path.normcase(os.path.normpath(path_text))
+    for root in roots:
+        root_text = os.path.normcase(os.path.normpath(str(root)))
+        if normalized == root_text or normalized.startswith(root_text.rstrip("\\/") + os.sep):
+            return True
+    return False
+
+
+def resolve_untrusted(value: str | Path, roots: tuple[Path, ...], base_dir: Path = PROJECT_ROOT) -> Path:
+    """Resolve a caller- or evidence-supplied path without touching the network.
+
+    A UNC or device path is refused before resolution unless it lies, as
+    written, under a configured root on that share. Everything else resolves
+    like ``_resolve``; the caller still applies the resolved allowlist check.
+    """
+    text = expand_known_variables(str(value))
+    if is_network_path(text) and not _lexically_under(text, roots):
+        raise ValueError(
+            "network (UNC) and device paths are refused unless they are under a "
+            "configured root on that share."
+        )
+    path = Path(text)
     if not path.is_absolute():
         path = base_dir / path
     return path.resolve()

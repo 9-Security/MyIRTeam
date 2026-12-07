@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -10,12 +11,54 @@ from typing import Any
 from local_forensic.limits import AUTORUN_CATEGORIES, MAX_EVENT_IDS, MAX_IDENTIFIER_COUNT
 
 
+# Variables that Windows paths commonly use (autorun image paths, user profile
+# folders). Any other %NAME% in a caller-, host-, or evidence-supplied path stays
+# literal, so such a path cannot echo a secret from the server's environment.
+KNOWN_PATH_VARIABLES = frozenset(
+    {
+        "ALLUSERSPROFILE", "APPDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
+        "COMMONPROGRAMW6432", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "PROGRAMDATA",
+        "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PUBLIC", "SYSTEMDRIVE",
+        "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "WINDIR",
+    }
+)
+
+
+def expand_known_variables(value: str) -> str:
+    """Expand ``~`` and the %NAME% variables in KNOWN_PATH_VARIABLES only."""
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name.upper() not in KNOWN_PATH_VARIABLES:
+            return match.group(0)
+        return os.environ.get(name, match.group(0))
+
+    return re.sub(r"%([^%\\/]+)%", replace, os.path.expanduser(value))
+
+
 def normalize_file_path(file_path: str) -> Path:
     value = file_path.strip().strip('"')
     if not value:
         raise ValueError("file_path is required.")
-    expanded = os.path.expandvars(os.path.expanduser(value))
-    return Path(expanded).resolve(strict=False)
+    expanded = expand_known_variables(value)
+    if is_network_path(expanded):
+        # A path read from the triaged host (an autorun, service, or task image)
+        # may point at an attacker's SMB or WebDAV server. Opening it would send
+        # the responder's NTLM credentials, so only local paths are accepted.
+        raise ValueError("network (UNC) and device paths are refused; give a local path.")
+    resolved = Path(expanded).resolve(strict=False)
+    if is_network_path(str(resolved)):
+        # A mapped drive or a link on the host led to a share. Refuse it before a
+        # tool opens it. (Resolving a link may already contact the share; that
+        # residual is documented.)
+        raise ValueError("the path resolves to a network location; give a local path.")
+    return resolved
+
+
+def is_network_path(value: str) -> bool:
+    """True for UNC and device paths: \\\\server\\share, //server/share, \\\\?\\, \\\\.\\."""
+    text = value.strip()
+    return len(text) >= 2 and text[0] in "\\/" and text[1] in "\\/"
 
 
 def validate_autorun_category(category: str) -> str:

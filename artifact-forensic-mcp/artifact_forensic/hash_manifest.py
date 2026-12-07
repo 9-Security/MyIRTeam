@@ -8,7 +8,7 @@ from typing import Any
 
 from artifact_forensic.binary import sha256_file
 from artifact_forensic.common import _bounded_text, decode_output, utc_now
-from artifact_forensic.config import Config
+from artifact_forensic.config import Config, _lexically_under, is_network_path
 from artifact_forensic.limits import (
     MAX_HASH_MANIFEST_BYTES,
     MAX_HASH_MANIFEST_ENTRIES,
@@ -51,18 +51,26 @@ def parse_sha256_manifest(path: Path) -> dict[str, Any]:
     return {"entries": entries, "invalid_lines": invalid_lines}
 
 
-def manifest_target_candidate(manifest: Path, target_text: str) -> Path:
+def manifest_target_candidate(
+    manifest: Path, target_text: str, roots: tuple[Path, ...] = ()
+) -> Path:
     """Resolve a manifest target relative to the manifest folder.
 
     Manifests are usually written on Windows with '\\' separators. On POSIX a
     backslash is a legal filename character, so the literal name is tried first
     and the separator-converted path is used only when the literal file does not
     exist. Either way the caller applies the evidence-root check to the result.
+
+    The target is evidence text: it is never expanded (``~``, ``%VAR%``), and a
+    UNC or device target outside ``roots`` is refused before any filesystem
+    access, so a crafted manifest cannot make the host contact a remote server.
     """
 
     def build(value: str) -> Path:
-        expanded = Path(os.path.expandvars(os.path.expanduser(value)))
-        return expanded if expanded.is_absolute() else manifest.parent / expanded
+        if is_network_path(value) and not _lexically_under(value, roots):
+            raise ValueError("network (UNC) and device targets are refused.")
+        candidate = Path(value)
+        return candidate if candidate.is_absolute() else manifest.parent / candidate
 
     literal = build(target_text)
     if os.sep == "\\" or "\\" not in target_text or literal.exists():
@@ -118,7 +126,9 @@ def verify_sha256_manifest_impl(
             if target_text is None:
                 candidate = manifest.with_suffix("")
             else:
-                candidate = manifest_target_candidate(manifest, str(target_text))
+                candidate = manifest_target_candidate(
+                    manifest, str(target_text), cfg.evidence_roots
+                )
             target = candidate.resolve()
         except (OSError, ValueError) as exc:
             results.append({**entry, "status": "INVALID", "error": str(exc)})

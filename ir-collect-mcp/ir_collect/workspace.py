@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ir_collect.config import Config, _resolve
+from ir_collect.config import Config, resolve_untrusted
 from ir_collect.limits import (
     DEFAULT_MAX_ZIP_BYTES,
     DEFAULT_MAX_ZIP_MEMBER_BYTES,
@@ -36,9 +36,9 @@ def validate_evidence_dir(path_str: str, cfg: Config) -> Path:
     """Resolve and authorize a folder argument. Raises ValueError on any problem."""
     if not path_str or not path_str.strip():
         raise ValueError("folder path is empty.")
-    p = _resolve(path_str)
     if not cfg.evidence_roots:
         raise ValueError("no evidence roots configured (set IRCOLLECT_EVIDENCE_ROOTS).")
+    p = resolve_untrusted(path_str, cfg.evidence_roots)
     if not is_under_roots(p, cfg.evidence_roots):
         raise ValueError(f"path is outside the configured evidence roots: {p}")
     if not p.is_dir():
@@ -50,14 +50,30 @@ def validate_evidence_file(path_str: str, cfg: Config) -> Path:
     """Resolve and authorize a JSON report path. Raises ValueError on any problem."""
     if not path_str or not path_str.strip():
         raise ValueError("report path is empty.")
-    p = _resolve(path_str)
     if not cfg.evidence_roots:
         raise ValueError("no evidence roots configured (set IRCOLLECT_EVIDENCE_ROOTS).")
+    p = resolve_untrusted(path_str, cfg.evidence_roots)
     if not is_under_roots(p, cfg.evidence_roots):
         raise ValueError(f"path is outside the configured evidence roots: {p}")
     if not p.is_file():
         raise ValueError(f"report file does not exist: {p}")
     return p
+
+
+MAX_SHOWN_MEMBER_NAME = 160
+# Windows matches device names ignoring the extension and spaces before it.
+WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
+    | {f"{prefix}{suffix}" for prefix in ("COM", "LPT") for suffix in (*"0123456789", "\u00b9", "\u00b2", "\u00b3")}
+)
+
+
+def _shown(name: str) -> str:
+    """A ZIP member name for an error message: quoted, escaped, and bounded."""
+    text = str(name)
+    if len(text) > MAX_SHOWN_MEMBER_NAME:
+        text = text[:MAX_SHOWN_MEMBER_NAME] + f"... ({len(str(name))} characters)"
+    return repr(text)
 
 
 def _normalize_zip_member(name: str, *, directory: bool = False) -> str:
@@ -68,20 +84,20 @@ def _normalize_zip_member(name: str, *, directory: bool = False) -> str:
     if not candidate or "\x00" in candidate:
         raise ValueError("ZIP member path is empty or contains a NUL byte.")
     if candidate.startswith("/") or re.match(r"^[A-Za-z]:", candidate):
-        raise ValueError(f"unsafe ZIP member path (absolute): {name}")
+        raise ValueError(f"unsafe ZIP member path (absolute): {_shown(name)}")
     parts = candidate.split("/")
     if any(part in {"", ".", ".."} for part in parts):
-        raise ValueError(f"unsafe ZIP member path (traversal): {name}")
-    reserved = {"CON", "PRN", "AUX", "NUL"} | {
-        f"{prefix}{number}"
-        for prefix in ("COM", "LPT")
-        for number in range(1, 10)
-    }
+        raise ValueError(f"unsafe ZIP member path (traversal): {_shown(name)}")
     for part in parts:
-        if any(character in part for character in '<>:"|?*') or part.endswith((" ", ".")):
-            raise ValueError(f"unsafe ZIP member path (Windows name): {name}")
-        if part.split(".", 1)[0].upper() in reserved:
-            raise ValueError(f"unsafe ZIP member path (reserved name): {name}")
+        if (
+            any(character in part for character in '<>:"|?*')
+            or any(ord(character) < 32 for character in part)
+            or part.endswith((" ", "."))
+        ):
+            raise ValueError(f"unsafe ZIP member path (Windows name): {_shown(name)}")
+        stem = part.split(".", 1)[0].rstrip(" ")
+        if stem.upper() in WINDOWS_RESERVED_NAMES:
+            raise ValueError(f"unsafe ZIP member path (reserved name): {_shown(name)}")
     return PurePosixPath(candidate).as_posix()
 
 
@@ -160,27 +176,27 @@ def _safe_extract_zip(
             normalized = _normalize_zip_member(info.filename, directory=info.is_dir())
             folded = normalized.casefold()
             if folded in seen:
-                raise ValueError(f"duplicate or case-colliding ZIP member: {normalized}")
+                raise ValueError(f"duplicate or case-colliding ZIP member: {_shown(normalized)}")
             seen.add(folded)
             if _zip_info_is_symlink(info):
-                raise ValueError(f"symbolic-link ZIP members are not accepted: {normalized}")
+                raise ValueError(f"symbolic-link ZIP members are not accepted: {_shown(normalized)}")
             unix_type = (info.external_attr >> 16) & 0o170000
             if unix_type not in {0, 0o040000, 0o100000}:
-                raise ValueError(f"non-regular ZIP member is not accepted: {normalized}")
+                raise ValueError(f"non-regular ZIP member is not accepted: {_shown(normalized)}")
             if info.flag_bits & 0x1:
-                raise ValueError(f"encrypted ZIP members are not accepted: {normalized}")
+                raise ValueError(f"encrypted ZIP members are not accepted: {_shown(normalized)}")
             if info.file_size > max_member_bytes:
                 raise ValueError(
                     f"ZIP member is {info.file_size} bytes, above "
-                    f"IRCOLLECT_MAX_ZIP_MEMBER_BYTES={max_member_bytes}: {normalized}"
+                    f"IRCOLLECT_MAX_ZIP_MEMBER_BYTES={max_member_bytes}: {_shown(normalized)}"
                 )
             if info.file_size and info.compress_size <= 0:
-                raise ValueError(f"ZIP member has an invalid compressed size: {normalized}")
+                raise ValueError(f"ZIP member has an invalid compressed size: {_shown(normalized)}")
             ratio = info.file_size / max(info.compress_size, 1)
             if ratio > MAX_ZIP_COMPRESSION_RATIO:
                 raise ValueError(
                     f"ZIP member compression ratio {ratio:.1f} exceeds "
-                    f"the safety limit {MAX_ZIP_COMPRESSION_RATIO:.1f}: {normalized}"
+                    f"the safety limit {MAX_ZIP_COMPRESSION_RATIO:.1f}: {_shown(normalized)}"
                 )
             declared_total += info.file_size
             if declared_total > max_total_bytes:
@@ -209,7 +225,7 @@ def _safe_extract_zip(
                     actual_total += len(chunk)
                     if written > info.file_size or written > max_member_bytes:
                         raise ValueError(
-                            f"ZIP member expanded beyond its declared or configured size: {normalized}"
+                            f"ZIP member expanded beyond its declared or configured size: {_shown(normalized)}"
                         )
                     if actual_total > max_total_bytes:
                         raise ValueError(
@@ -219,7 +235,7 @@ def _safe_extract_zip(
             if written != info.file_size:
                 raise ValueError(
                     f"ZIP member size mismatch: expected {info.file_size}, extracted {written}: "
-                    f"{normalized}"
+                    f"{_shown(normalized)}"
                 )
             extracted_files += 1
     return {
