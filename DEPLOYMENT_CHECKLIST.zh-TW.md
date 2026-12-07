@@ -155,7 +155,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 | 9.3 | 錨點已保存到主機以外 | 報告引用的 `provenance.ledger_ref`（`session_id`、`seq`、`prev_record_hash`）已記錄到工單、SIEM 或案件系統 | ☐ |
 | 9.4 | 以外部錨點驗證 | `python -m myirteam_common.ledger verify <ledger file> --anchor <seq>:<prev_record_hash>` 結果為 VALID；整份改寫或截斷的 ledger 會在此失敗 | ☐ |
 | 9.5 | 以作業系統權限保護 ledger | `cases/ledger/` 只允許 MCP server 執行帳號寫入；分析師與 agent 帳號唯讀 | ☐ |
-| 9.6 | 以作業系統權限保護 guard | `.claude/` 對 agent 執行帳號唯讀；維護時由管理者在 Claude Code 以外修改 | ☐ |
+| 9.6 | 以作業系統權限保護 guard | `.claude/` 對 agent 執行帳號唯讀，但 `.claude/state/` 必須讓 hooks 可寫入：寫不進去就無法記錄調查模式，guard 等於關閉（此時 hook 會回報 guard 未啟用）。其餘部分由管理者在 Claude Code 以外維護 | ☐ |
 | 9.7 | 不手動修改、搬移或刪除 ledger | 歸檔時連同案件整個複製封存 | ☐ |
 | 9.8 | 案件筆記記錄現場時間、授權依據、操作者、USB 序號 | 見 [`usb-collect/MANUAL.zh-TW.md`](usb-collect/MANUAL.zh-TW.md) §5 | ☐ |
 

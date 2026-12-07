@@ -167,7 +167,7 @@ configuration during an investigation.
 | 9.3 | Anchors are kept off the host | The `provenance.ledger_ref` (`session_id`, `seq`, `prev_record_hash`) cited in the report is recorded in a ticket, SIEM, or case system | ☐ |
 | 9.4 | Verify against an external anchor | `python -m myirteam_common.ledger verify <ledger file> --anchor <seq>:<prev_record_hash>` returns VALID; a wholly rewritten or truncated ledger fails here | ☐ |
 | 9.5 | Protect the ledger with operating system permissions | Only the account that runs the MCP servers may write `cases/ledger/`; analyst and agent accounts are read-only | ☐ |
-| 9.6 | Protect the guard with operating system permissions | `.claude/` is read-only for the account that runs the agent; administrators maintain it outside Claude Code | ☐ |
+| 9.6 | Protect the guard with operating system permissions | `.claude/` is read-only for the account that runs the agent, except `.claude/state/`, which the hooks must be able to write: without it investigation mode cannot be recorded and the guard is off (the hook then reports that it is NOT active). Administrators maintain the rest outside Claude Code | ☐ |
 | 9.7 | Never edit, move, or delete the ledger by hand | When archiving, copy and preserve it together with the whole case | ☐ |
 | 9.8 | Case notes record the on-site time, authorization basis, operator, and USB serial number | See [`usb-collect/MANUAL.md`](usb-collect/MANUAL.md) §5 | ☐ |
 

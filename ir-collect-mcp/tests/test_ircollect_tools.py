@@ -165,8 +165,17 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
         assert data["input_layout"]["kind"] == "unrecognized", data["input_layout"]
         assert data["input_layout"]["scanned_file_count"] == 1
 
-        # work_on_copy=False analyzes the source in place and says so
+        # work_on_copy=False is refused unless the operator allowed it ...
+        calls_before = len(engine.calls)
+        refused = m.analyze_artifact_folder(str(host_a), work_on_copy=False)
+        assert "IRCOLLECT_ALLOW_IN_PLACE" in json.dumps(refused), refused
+        refused = m.correlate_hosts([str(host_a), str(host_a)], work_on_copy=False)
+        assert "IRCOLLECT_ALLOW_IN_PLACE" in json.dumps(refused), refused
+        assert len(engine.calls) == calls_before, "the engine must not run in place without opt-in"
+        # ... and with the opt-in it analyzes the source in place and says so.
+        cfg.allow_in_place = True
         direct = m.analyze_artifact_folder(str(host_a), work_on_copy=False)
+        cfg.allow_in_place = False
         assert Path(engine.calls[-1][1]) == host_a.resolve()
         assert "warning" in direct["data"]["provenance"]
 
@@ -211,6 +220,13 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
             m.expand_investigation_graph("Hash", "abc", m.MAX_GRAPH_DEPTH + 1, [str(host_a)]),
             m.expand_investigation_graph("Hash", "abc", "deep", [str(host_a)]),
             m.expand_investigation_graph("Hash", "abc", 2, []),
+            # seed values come from evidence: no engine options, no control characters
+            m.expand_investigation_graph("-c", "abc", 2, [str(host_a)]),
+            m.expand_investigation_graph("Hash", "-out", 2, [str(host_a)]),
+            m.expand_investigation_graph("Hash", "/x", 2, [str(host_a)]),
+            m.expand_investigation_graph("Hash", "@args.txt", 2, [str(host_a)]),
+            m.expand_investigation_graph("Hash", "a\x00b", 2, [str(host_a)]),
+            m.expand_investigation_graph("Hash", "x" * 2000, 2, [str(host_a)]),
         ]
         for envelope in refused:
             assert envelope["status"] == "FAILED", envelope["data"]

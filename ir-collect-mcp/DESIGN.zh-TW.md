@@ -223,7 +223,7 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
 
 這對鑑識完整性有影響。設計對策:**`work_on_copy` 預設 `True`** —— server 先 `shutil.copytree` 把輸入複製到
 `IRCOLLECT_WORK_DIR` 的暫存夾，對**複本**分析，原始證據夾零改動。`provenance.analyzed_copy` 誠實回報。
-逃生門:`work_on_copy=False`（大型 `$MFT` 複製成本高時），但回應會帶 warning 標明原始夾可能被寫入衍生 CSV。
+逃生門:`work_on_copy=False`（大型 `$MFT` 複製成本高時），但回應會帶 warning 標明原始夾可能被寫入衍生 CSV。它也會略過安全複製時的連結檢查，因此除非操作人員設定 `IRCOLLECT_ALLOW_IN_PLACE=1`，伺服器一律拒絕；模型無法自行選用。
 
 ### 5.3 權限
 

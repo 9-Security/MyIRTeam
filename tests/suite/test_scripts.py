@@ -51,6 +51,7 @@ SOURCE_SCRIPTS = (
     "tests/test_ioc_export.py",
     "tests/test_translations.py",
     "tests/test_no_network.py",
+    "tests/test_untrusted_paths.py",
     "tests/test_bootstrap_tools.py",
     "tests/test_bootstrap_signature.py",
     "tests/test_workflow_gates.py",

@@ -7,6 +7,9 @@ format has its own version (`ledger_schema_version`, see SPEC.md section 10).
 
 First standalone release, extracted from MyIRTeam's evidence ledger.
 
+- A value with a lone surrogate (legal in an NTFS file name) is encoded with
+  `ensure_ascii=True` instead of failing, so such a call is still sealed.
+  Other values keep their encoding, and existing ledgers verify unchanged.
 - Ledger format `1.0`: hash-chained JSONL session files, `session_start`,
   `tool_call`, and `tool_exception` records. Ledgers written by MyIRTeam
   before the extraction verify unchanged.

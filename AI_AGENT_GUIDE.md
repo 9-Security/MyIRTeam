@@ -414,7 +414,8 @@ Residual risk: Claude Code's deny rules and hooks only constrain the agent's fil
 tools; they are not a security boundary against a malicious process, and Shell
 can still modify files outside investigation mode. A production analysis host
 should use operating-system permissions so that only the account running the MCP
-servers can write to `cases/ledger/`, and make `.claude/` read-only.
+servers can write to `cases/ledger/`, and make `.claude/` read-only except
+`.claude/state/`, where the hooks record investigation mode.
 
 The ledger is chain-of-custody metadata, not a report; the dialog report is still
 returned only in the chat. The format and verification rules are defined by the

@@ -20,7 +20,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|Read|Grep|Glob|WebFetch|WebSearch|ListMcpResourcesTool|ReadMcpResourceTool|mcp__.*",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",

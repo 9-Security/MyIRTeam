@@ -85,6 +85,7 @@ from artifact_forensic.config import (  # noqa: F401
     DEFAULT_YARAX_EXE,
     DEFAULT_YARA_EXE,
     _resolve,
+    resolve_untrusted,
 )
 from artifact_forensic.common import (  # noqa: F401
     _bounded_list,
@@ -1383,7 +1384,11 @@ def inventory_evidence_path(
         )
     )
     try:
-        target_type = "artifact_file" if _resolve(input_path).is_file() else "artifact_folder"
+        # Only a path inside the roots is looked at, so a refused path cannot be
+        # used to learn whether a file exists elsewhere on the host.
+        resolved = resolve_untrusted(input_path, CONFIG.evidence_roots)
+        inside = is_under_roots(resolved, CONFIG.evidence_roots)
+        target_type = "artifact_file" if inside and resolved.is_file() else "artifact_folder"
     except (OSError, ValueError):
         # The impl already reported the invalid path; only the target label is unknown.
         target_type = "artifact_folder"
