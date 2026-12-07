@@ -189,11 +189,14 @@ after the core workflow, and keep the two in step.
 ## Releases (maintainers)
 
 1. Set the version in `pyproject.toml`, `agent-manifest.json`
-   (`project.core_version`), and `core-mcp/server.py` (`CORE_VERSION`), and
-   rename `## Unreleased` in `CHANGELOG.md` to the version's dated heading.
-   `tests/test_community_files.py` checks that they agree.
+   (`project.core_version`), `core-mcp/server.py` (`CORE_VERSION`), and
+   `server.json` (`version`), and rename `## Unreleased` in `CHANGELOG.md` to the
+   version's dated heading. `tests/test_community_files.py` and
+   `tests/test_listing_files.py` check that they agree.
 2. Merge to `main`, then tag the merge commit `vX.Y.Z` and create a GitHub
    release with the changelog section as notes.
+3. Publish the new `server.json` to the MCP Registry with `mcp-publisher publish`
+   (after `mcp-publisher login github`).
 
 ## Code of conduct
 
