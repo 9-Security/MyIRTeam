@@ -17,6 +17,10 @@ MAX_TEMPORAL = 100
 MAX_NODES = 300
 MAX_EDGES = 600
 MAX_GRAPH_DEPTH = 4
+# JSON read sizes: an ingested report is untrusted input; an engine summary is
+# produced by the verified engine but grows with the evidence.
+MAX_INGESTED_REPORT_BYTES = 64 * 1024 * 1024
+MAX_ENGINE_SUMMARY_BYTES = 512 * 1024 * 1024
 DEFAULT_MAX_ZIP_BYTES = 8 * 1024 * 1024 * 1024
 DEFAULT_MAX_ZIP_MEMBER_BYTES = 4 * 1024 * 1024 * 1024
 DEFAULT_MAX_ZIP_TOTAL_BYTES = 16 * 1024 * 1024 * 1024

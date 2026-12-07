@@ -33,6 +33,13 @@ LEGACY_DISABLED_CODE = "LEGACY_RESPONSE_FORMAT_DISABLED"
 UNSUPPORTED_FORMAT_CODE = "UNSUPPORTED_RESPONSE_FORMAT"
 # How much of an unsupported value is echoed back (it is caller-controlled).
 MAX_ECHOED_FORMAT_LENGTH = 64
+# Envelope messages (errors and limitations) are capped at the schema's maxLength;
+# their text can come from evidence (tool stderr, report fields).
+MAX_MESSAGE_LENGTH = 4000
+MAX_PROVENANCE_TEXT_LENGTH = 512
+# Only these producers report on the analyst's own host, so only their 'host'
+# field may degrade the envelope. Elsewhere 'host' comes from evidence.
+HOST_CONTEXT_PRODUCERS = frozenset({"local-forensic"})
 # Retirement phase "default_off": legacy is refused unless explicitly enabled.
 # static_validate keeps this in step with policy.legacy_response_retirement.
 LEGACY_RESPONSE_FORMAT_DEFAULT = "off"
@@ -92,11 +99,20 @@ def normalize_response_format(value: str | None) -> str | None:
 def _message(code: str, message: Any, impact: str | None = None) -> dict[str, Any]:
     row: dict[str, Any] = {
         "code": str(code or "UNSPECIFIED"),
-        "message": str(message or "No details were returned."),
+        "message": _bounded_text(message or "No details were returned.", MAX_MESSAGE_LENGTH),
     }
     if impact:
-        row["impact"] = impact
+        row["impact"] = _bounded_text(impact, MAX_MESSAGE_LENGTH)
     return row
+
+
+def _bounded_text(value: Any, limit: int) -> str:
+    """Shorten text past ``limit`` characters, marking the cut and its full length."""
+    text = str(value)
+    if len(text) <= limit:
+        return text
+    suffix = f"...[TRUNCATED {len(text)} chars]"
+    return text[: max(limit - len(suffix), 0)] + suffix
 
 
 def _bounded_identifier(value: Any) -> str:
@@ -136,8 +152,15 @@ def _nested_failure(value: Any) -> str | None:
     return None
 
 
-def infer_status_and_messages(data: Any) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
-    """Infer transport status without making a security assessment."""
+def infer_status_and_messages(
+    data: Any, tool: str | None = None
+) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Infer transport status without making a security assessment.
+
+    A failure in ``data["host"]`` degrades the result only for a producer in
+    HOST_CONTEXT_PRODUCERS (``tool`` is ``producer/tool_name``): in ir-collect
+    output, ``host`` is copied from an engine summary or an ingested report.
+    """
     errors: list[dict[str, Any]] = []
     limitations = _top_level_note(data)
 
@@ -185,8 +208,8 @@ def infer_status_and_messages(data: Any) -> tuple[str, list[dict[str, Any]], lis
             )
             degraded = True
 
-    host_result = data.get("host")
-    host_failure = _nested_failure(host_result)
+    producer = (tool or "").split("/", 1)[0]
+    host_failure = _nested_failure(data.get("host")) if producer in HOST_CONTEXT_PRODUCERS else None
     if host_failure:
         errors.append(_message("HOST_CONTEXT_FAILURE", host_failure))
         degraded = True
@@ -264,11 +287,25 @@ def _provenance_from_data(tool: str, data: Any) -> dict[str, Any]:
         ):
             if key in source_provenance:
                 provenance[key] = source_provenance[key]
+        claims = source_provenance.get("report_claims")
+        if isinstance(claims, dict):
+            provenance["report_claims"] = claims
 
     if "tool_version" not in provenance and data.get("tool_version") is not None:
         provenance["tool_version"] = data.get("tool_version")
     if "evidence_digest" not in provenance and data.get("evidence_digest") is not None:
         provenance["evidence_digest"] = data.get("evidence_digest")
+    return _schema_safe_provenance(provenance)
+
+
+def _schema_safe_provenance(provenance: dict[str, Any]) -> dict[str, Any]:
+    """Keep provenance within the envelope schema: typed, bounded text."""
+    for key in ("tool_name", "tool_version", "evidence_digest", "source_report", "source_zip"):
+        value = provenance.get(key)
+        if value is not None:
+            provenance[key] = _bounded_text(value, MAX_PROVENANCE_TEXT_LENGTH)
+    if "analyzed_copy" in provenance and not isinstance(provenance["analyzed_copy"], (bool, type(None))):
+        provenance["analyzed_copy"] = None
     return provenance
 
 
@@ -284,7 +321,7 @@ def build_evidence_envelope(
     errors: list[dict[str, Any]] | None = None,
     limitations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    inferred_status, inferred_errors, inferred_limitations = infer_status_and_messages(data)
+    inferred_status, inferred_errors, inferred_limitations = infer_status_and_messages(data, tool)
     effective_status = str(status or inferred_status).upper()
     if effective_status not in {"SUCCESS", "DEGRADED", "FAILED"}:
         effective_status = inferred_status

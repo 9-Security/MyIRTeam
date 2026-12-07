@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from ir_collect.bounded import clip_value, fit_to_budget
 from ir_collect.common import read_json_file, utc_now
 from ir_collect.config import Config
 from ir_collect.limits import (
     MAX_EDGES,
     MAX_EVIDENCE_PER_RULE,
+    MAX_INGESTED_REPORT_BYTES,
     MAX_NODES,
     MAX_NOTES,
     MAX_SHARED_ENTITIES,
@@ -17,6 +19,23 @@ from ir_collect.limits import (
     SUPPORTED_SCHEMAS,
 )
 from ir_collect.workspace import validate_evidence_file
+
+
+REPORT_CLAIM_KEYS = ("tool_name", "tool_version", "export_schema", "generated_at", "evidence_digest")
+
+
+def _provenance(data: dict[str, Any], measured: dict[str, Any]) -> dict[str, Any]:
+    """Provenance with what the report says about itself kept apart.
+
+    For an ingested report every field is the file's own claim, so tool name,
+    version and digest go under ``report_claims`` instead of standing next to
+    the server's measured values. Engine output keeps them at the top, since
+    the verified engine wrote them.
+    """
+    claims = {key: data.get(key) for key in REPORT_CLAIM_KEYS if data.get(key) is not None}
+    if measured.get("ingested"):
+        return {**measured, "report_claims": claims}
+    return {**claims, **measured}
 
 
 def _nonzero(counts: Any) -> dict[str, Any]:
@@ -67,17 +86,10 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
         entity_type_status = "EMPTY_ANALYSIS"
     else:
         entity_type_status = "UNAVAILABLE"
-    return {
+    result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
-        "provenance": {
-            "tool_name": data.get("tool_name"),
-            "tool_version": data.get("tool_version"),
-            "export_schema": data.get("export_schema"),
-            "generated_at": data.get("generated_at"),
-            "evidence_digest": data.get("evidence_digest"),
-            **provenance,
-        },
+        "provenance": _provenance(data, provenance),
         "host": data.get("host"),
         "analysis_mode": data.get("analysis_mode"),
         "fact_count": fact_count,
@@ -98,16 +110,11 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
         "evidence_manifest_count": len(evidence) if isinstance(evidence, list) else 0,
         "disclaimer": "Guided Hunt rule matches are explainable leads derived from facts, not verdicts.",
     }
-
-
-def _base_provenance(data: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "tool_name": data.get("tool_name"),
-        "tool_version": data.get("tool_version"),
-        "export_schema": data.get("export_schema"),
-        "generated_at": data.get("generated_at"),
-        **extra,
-    }
+    return fit_to_budget(
+        clip_value(result),
+        [("guided_hunt", "rule_matches"), ("guided_hunt", "hypothesis_templates"),
+         ("parser_notes",), ("load_warnings",)],
+    )
 
 
 def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -117,10 +124,10 @@ def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[
     raw_temporal = data.get("temporal_correlations")
     temporal: list[Any] = raw_temporal if isinstance(raw_temporal, list) else []
     hosts = [h for h in (data.get("hosts") or []) if isinstance(h, dict)]
-    return {
+    result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
-        "provenance": _base_provenance(data, {**provenance, "evidence_digest": data.get("evidence_digest")}),
+        "provenance": _provenance(data, provenance),
         "host_count": data.get("host_count"),
         "ready_hosts": data.get("ready_hosts"),
         "skipped_hosts": data.get("skipped_hosts"),
@@ -134,6 +141,10 @@ def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[
         "truncated": len(shared) > MAX_SHARED_ENTITIES or len(temporal) > MAX_TEMPORAL,
         "disclaimer": "Shared entities are factual cross-host pivots, not verdicts.",
     }
+    return fit_to_budget(
+        clip_value(result),
+        [("shared_entities",), ("temporal_correlations",), ("hosts",)],
+    )
 
 
 def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -142,10 +153,10 @@ def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, A
     nodes: list[Any] = raw_nodes if isinstance(raw_nodes, list) else []
     raw_edges = data.get("edges")
     edges: list[Any] = raw_edges if isinstance(raw_edges, list) else []
-    return {
+    result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
-        "provenance": _base_provenance(data, provenance),
+        "provenance": _provenance(data, provenance),
         "seed_type": data.get("seed_type"),
         "seed_value": data.get("seed_value"),
         "max_depth": data.get("max_depth"),
@@ -158,6 +169,7 @@ def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, A
         "truncated": len(nodes) > MAX_NODES or len(edges) > MAX_EDGES,
         "disclaimer": "Graph nodes/edges are factual entity relationships, not verdicts.",
     }
+    return fit_to_budget(clip_value(result), [("edges",), ("nodes",)])
 
 
 SHAPERS = {"summary_v3": shape_summary, "correlation_v1": shape_correlation, "graph_v1": shape_graph}
@@ -169,7 +181,7 @@ def ingest_analysis_report_impl(cfg: Config, report_path: str) -> dict[str, Any]
     except ValueError as exc:
         return {"error": str(exc)}
     try:
-        data = read_json_file(p)
+        data = read_json_file(p, MAX_INGESTED_REPORT_BYTES)
     except (ValueError, OSError) as exc:
         return {"error": f"could not read/parse JSON report: {exc}"}
     if not isinstance(data, dict):

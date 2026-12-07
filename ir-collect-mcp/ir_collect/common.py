@@ -84,5 +84,9 @@ def safe_evidence_id(evidence_id: str) -> str:
     return eid
 
 
-def read_json_file(path: Path) -> Any:
+def read_json_file(path: Path, max_bytes: int) -> Any:
+    """Parse a JSON file no larger than ``max_bytes`` (parsing costs several times its size)."""
+    size = path.stat().st_size
+    if size > max_bytes:
+        raise ValueError(f"JSON file is {size} bytes; the limit is {max_bytes}.")
     return json.loads(path.read_text(encoding="utf-8-sig"))

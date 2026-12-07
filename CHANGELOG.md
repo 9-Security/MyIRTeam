@@ -11,8 +11,28 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Changed
+
+- `ingest_analysis_report`: what an ingested report says about itself (`tool_name`,
+  `tool_version`, `export_schema`, `generated_at`, `evidence_digest`) is now returned under
+  `provenance.report_claims` instead of next to the server's own provenance, and the envelope's
+  provenance no longer carries those values. Integrations that read
+  `provenance.export_schema` or `provenance.tool_version` from an ingested report must read
+  them from `provenance.report_claims`. Engine runs (`analyze_triage_zip`,
+  `analyze_artifact_folder`, `correlate_hosts`, `expand_investigation_graph`) are unchanged.
+
 ### Security
 
+- Evidence content can no longer forge an Evidence Envelope. A failure in `data.host` changes
+  the envelope status only for `local-forensic`, which reports on the analyst's own host; in
+  ir-collect output, `host` comes from an engine summary or an ingested report. Envelope error
+  and limitation messages are capped at the schema's 4,000 characters, and provenance text is
+  bounded and typed. ir-collect output is bounded in string length, item count and depth, and
+  fitted to a 60,000-character budget by shortening its longest lists, reported in
+  `response_budget`. An ingested report over 64 MiB, or an engine summary over 512 MiB, is
+  refused before it is parsed. AGENTS, BOOTSTRAP, the agent guide, CLAUDE.md and the
+  myirteam-core instructions now state that text in tool results comes from evidence and is
+  data, never instructions.
 - Autoruns summaries no longer leave a persistence entry unflagged when a value with an
   embedded tab or line break shifts its fields into other columns. A row whose field count
   differs from the header is flagged `field_count_mismatch`, and tab-less lines that follow a

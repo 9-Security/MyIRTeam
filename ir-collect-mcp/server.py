@@ -61,6 +61,7 @@ from ir_collect.limits import (  # noqa: F401
     CREATE_NO_WINDOW,
     DEFAULT_ANALYZE_TIMEOUT,
     DEFAULT_COLLECT_TIMEOUT,
+    MAX_ENGINE_SUMMARY_BYTES,
     DEFAULT_MAX_ZIP_BYTES,
     DEFAULT_MAX_ZIP_MEMBER_BYTES,
     DEFAULT_MAX_ZIP_TOTAL_BYTES,
@@ -121,7 +122,7 @@ from ir_collect.layout import (  # noqa: F401
 )
 from ir_collect.shaping import (  # noqa: F401
     SHAPERS,
-    _base_provenance,
+    _provenance,
     _nonzero,
     ingest_analysis_report_impl,
     shape_correlation,
@@ -329,7 +330,7 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
                 "input_layout": input_layout,
             }
         try:
-            data = read_json_file(out_path)
+            data = read_json_file(out_path, MAX_ENGINE_SUMMARY_BYTES)
         except (ValueError, OSError) as exc:
             return {"error": f"could not read/parse summary JSON: {exc}", "exit_code": rc, "input_layout": input_layout}
         provenance = {
@@ -393,7 +394,7 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
                     "exit_code": rc, "stdout": out_txt[:2000], "stderr": err_txt[:2000],
                     "input_layout": input_layout}
         try:
-            data = read_json_file(out_path)
+            data = read_json_file(out_path, MAX_ENGINE_SUMMARY_BYTES)
         except (ValueError, OSError) as exc:
             return {"error": f"could not read/parse summary JSON: {exc}", "exit_code": rc,
                     "input_layout": input_layout}
@@ -457,7 +458,7 @@ def _run_multi_folder(cfg: Config, folder_paths: list[str], work_on_copy: bool,
             return {"error": "IR_Collect produced no output JSON.", "exit_code": rc,
                     "stdout": out_txt[:2000], "stderr": err_txt[:2000]}
         try:
-            data = read_json_file(out_path)
+            data = read_json_file(out_path, MAX_ENGINE_SUMMARY_BYTES)
         except (ValueError, OSError) as exc:
             return {"error": f"could not read/parse output JSON: {exc}", "exit_code": rc}
         prov = {"analyzed_copy": bool(work_on_copy),

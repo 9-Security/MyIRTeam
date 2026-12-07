@@ -70,9 +70,12 @@ def main() -> None:
     assert "error" not in result, result
     provenance = result["provenance"]
     assert provenance["ingested"] is True
-    assert provenance["export_schema"] == assertions["export_schema"]
-    assert provenance["tool_name"] == assertions["tool_name"]
-    assert provenance["tool_version"].startswith(assertions["tool_version_prefix"])
+    # An ingested report's own fields are claims, kept apart from measured provenance.
+    claims = provenance["report_claims"]
+    assert "tool_name" not in provenance and "tool_version" not in provenance
+    assert claims["export_schema"] == assertions["export_schema"]
+    assert claims["tool_name"] == assertions["tool_name"]
+    assert claims["tool_version"].startswith(assertions["tool_version_prefix"])
     assert result["analysis_mode"] == assertions["analysis_mode"]
     assert result["fact_count"] >= assertions["minimum_fact_count"]
 
