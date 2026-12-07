@@ -9,7 +9,7 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
-## Unreleased
+## 1.8.0 — 2026-12-07
 
 ### Added
 
@@ -82,6 +82,15 @@ Changes to the standalone ledger package are listed in
   corpus goes from 147 to 160 of 291 files with a medium-or-higher alert, no file loses one,
   and the evtx-baseline benign corpus alert rate is unchanged. Found with the phase A
   tool-level validation harness. Provenance records `rule_channel_filter: disabled`.
+
+### Upgrade
+
+- Update Claude Code to a version that supports hook `args` and `onFailure` (tested on
+  2.1.337; `onFailure` needs 2.1.295 or later). An older client ignores `args` and the
+  investigation guard does not run.
+- If you keep a modified `.claude/settings.json`, move its hooks to the exec form in this
+  release (`command: "python"` with `args`); edit it outside Claude Code, which protects it.
+- Restart the MCP clients so they load the new launcher and tool parameters.
 
 ## 1.7.0 — 2026-12-05
 
