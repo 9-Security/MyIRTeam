@@ -113,6 +113,17 @@ def _nonzero(counts: Any) -> dict[str, Any]:
     return {k: v for k, v in counts.items() if v}
 
 
+def _counts(checks: _Checks, data: dict[str, Any], key: str, fact_count: Any) -> tuple[dict[str, Any], str]:
+    """Non-zero counts and their coverage status; a malformed field is UNAVAILABLE, never empty."""
+    raw = data.get(key)
+    counts = _nonzero(checks.typed(raw, dict, key))
+    if counts:
+        return counts, "AVAILABLE"
+    if (raw is None or isinstance(raw, dict)) and fact_count == 0:
+        return counts, "EMPTY_ANALYSIS"
+    return counts, "UNAVAILABLE"
+
+
 def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     """Trim a raw summary_v3 payload to a capped, caller-friendly structure."""
     checks = _Checks()
@@ -147,22 +158,13 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
         if isinstance(h, dict):
             hypotheses.append({k: h.get(k) for k in ("id", "title", "question", "why")})
 
-    evidence = data.get("evidence") or []
-    fact_source_counts = _nonzero(data.get("fact_source_counts"))
-    entity_type_counts = _nonzero(data.get("entity_type_counts"))
+    evidence = checks.typed(data.get("evidence"), list, "evidence")
     fact_count = data.get("fact_count")
-    if fact_source_counts:
-        fact_source_status = "AVAILABLE"
-    elif isinstance(fact_count, int) and fact_count == 0:
-        fact_source_status = "EMPTY_ANALYSIS"
-    else:
-        fact_source_status = "UNAVAILABLE"
-    if entity_type_counts:
-        entity_type_status = "AVAILABLE"
-    elif isinstance(fact_count, int) and fact_count == 0:
-        entity_type_status = "EMPTY_ANALYSIS"
-    else:
-        entity_type_status = "UNAVAILABLE"
+    if fact_count is not None and (isinstance(fact_count, bool) or not isinstance(fact_count, int)):
+        checks.typed(fact_count, int, "fact_count")
+        fact_count = None
+    fact_source_counts, fact_source_status = _counts(checks, data, "fact_source_counts", fact_count)
+    entity_type_counts, entity_type_status = _counts(checks, data, "entity_type_counts", fact_count)
     result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
@@ -188,7 +190,7 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
         "load_warnings": checks.first(
             checks.typed(data.get("load_warnings"), list, "load_warnings"), MAX_NOTES, "load_warnings"
         ),
-        "evidence_manifest_count": len(evidence) if isinstance(evidence, list) else 0,
+        "evidence_manifest_count": len(evidence),
         "disclaimer": "Guided Hunt rule matches are explainable leads derived from facts, not verdicts.",
     }
     return checks.attach(result)

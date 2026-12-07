@@ -19,6 +19,7 @@ Design invariants (baked in here, not reliant on any external agent's rules):
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -57,7 +58,12 @@ if str(SERVER_DIR) not in sys.path:
 # Implementation modules; names are re-exported for callers and tests of this module.
 # Only CONFIG and run_ircollect are meant to be replaced on this module at
 # runtime; other names are bound inside ir_collect.* and must be patched there.
-from ir_collect.bounded import MAX_RESPONSE_CHARS, bound_response  # noqa: F401
+from ir_collect.bounded import (  # noqa: F401
+    DATA_BUDGET_CHARS,
+    MAX_RESPONSE_CHARS,
+    MIN_DATA_BUDGET_CHARS,
+    bound_response,
+)
 from ir_collect.limits import (  # noqa: F401
     CREATE_NO_WINDOW,
     DEFAULT_ANALYZE_TIMEOUT,
@@ -157,14 +163,22 @@ def ir_response(
     target_identifier: str,
 ) -> Any:
     # Engine summaries and ingested reports carry evidence text: one size budget
-    # covers the whole response, including fields added after shaping.
-    return format_tool_response(
-        response_format,
-        tool=f"ir-collect/{tool_name}",
-        target_type=target_type,
-        target_identifier=target_identifier,
-        data=bound_response(data),
-    )
+    # covers the whole envelope, including fields added after shaping. The
+    # envelope around data (target, its copy of provenance) varies, so measure
+    # the finished envelope and shrink the data budget if it is still too big.
+    data_budget = DATA_BUDGET_CHARS
+    while True:
+        response = format_tool_response(
+            response_format,
+            tool=f"ir-collect/{tool_name}",
+            target_type=target_type,
+            target_identifier=target_identifier,
+            data=bound_response(data, data_budget),
+        )
+        size = len(json.dumps(response, default=str))
+        if size <= MAX_RESPONSE_CHARS or data_budget <= MIN_DATA_BUDGET_CHARS:
+            return response
+        data_budget = max(data_budget - (size - MAX_RESPONSE_CHARS) - 1_000, MIN_DATA_BUDGET_CHARS)
 
 
 def load_config() -> Config:

@@ -314,6 +314,28 @@ def check_ingested_report_cannot_forge_envelope(m, cfg, root: Path) -> None:
     }))
     assert len(json.dumps(claims_env)) <= m.MAX_RESPONSE_CHARS, len(json.dumps(claims_env))
 
+    # A long escaped target path still leaves the finished envelope within budget.
+    long_path = "C:/evidence/" + "/".join(["\U0001f600" * 100] * 20) + "/report.json"
+    raw_graph = {
+        "export_schema": "graph_v1",
+        "nodes": ["A" * 900] * 100,
+        **{key: "\u4e00" * 256 for key in ("tool_name", "tool_version", "generated_at", "evidence_digest")},
+    }
+    shaped_graph = m.shape_graph(raw_graph, {"ingested": True, "source_report": long_path})
+    full = m.ir_response("evidence_v1", "ingest_analysis_report", shaped_graph, "analysis_report", long_path)
+    assert len(json.dumps(full)) <= m.MAX_RESPONSE_CHARS, len(json.dumps(full))
+    assert full["status"] == "DEGRADED"
+
+    # Malformed count fields are UNAVAILABLE and reported, never an empty analysis.
+    counts_bad = _ingest(m, cfg, root, "counts.json", {
+        "export_schema": "summary_v3", "fact_count": 0,
+        "fact_source_counts": [{"evtx": 9}], "entity_type_counts": "bad", "evidence": 42,
+    })
+    coverage = counts_bad["coverage_reporting"]
+    assert coverage["fact_source_counts"] == "UNAVAILABLE" and coverage["entity_type_counts"] == "UNAVAILABLE"
+    assert len(counts_bad["shape_warnings"]) == 3, counts_bad["shape_warnings"]
+    assert _envelope(m, "ingest_analysis_report", counts_bad)["status"] == "DEGRADED"
+
     # Malformed list entries, null included, are reported, not silently dropped.
     for name, report in {
         "badhost.json": {"export_schema": "correlation_v1", "hosts": [42]},

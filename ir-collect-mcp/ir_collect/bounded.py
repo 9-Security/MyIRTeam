@@ -25,6 +25,8 @@ RESERVED_CHARS = 4_000
 # bounded provenance and report claims), status, errors and limitations.
 ENVELOPE_RESERVE_CHARS = 12_000
 DATA_BUDGET_CHARS = MAX_RESPONSE_CHARS - RESERVED_CHARS - ENVELOPE_RESERVE_CHARS
+# The smallest data budget a caller shrinks to when the envelope itself is large.
+MIN_DATA_BUDGET_CHARS = 4_000
 MAX_FIELD_CHARS = 4_000
 MAX_KEY_CHARS = 200
 MAX_DEPTH = 8
@@ -245,9 +247,9 @@ def _field_cap(group: str, budget: _Budget, secondary_left: int, secondary_total
     return SECONDARY_SHARE
 
 
-def bound_response(result: Any) -> Any:
-    """Copy ``result`` within MAX_RESPONSE_CHARS and report what was cut."""
-    budget = _Budget(DATA_BUDGET_CHARS)
+def bound_response(result: Any, data_budget: int = DATA_BUDGET_CHARS) -> Any:
+    """Copy ``result`` within ``data_budget`` serialized characters and report what was cut."""
+    budget = _Budget(data_budget)
     if not isinstance(result, dict):
         return _copy(result, budget, "", 0)
     scalars, leading, primary, secondary = _order(result)
@@ -270,7 +272,7 @@ def bound_response(result: Any) -> Any:
                 bounded[name] = copied
                 names[key] = name
     ordered = {names[key]: bounded[names[key]] for key in result if key in names}
-    _enforce_total(ordered, budget, [names[key] for key in [*secondary, *primary] if key in names])
+    _enforce_total(ordered, budget, [names[key] for key in [*secondary, *primary] if key in names], data_budget)
     if budget.cut:
         if "truncated" in ordered:
             ordered["truncated"] = True
@@ -278,9 +280,8 @@ def bound_response(result: Any) -> Any:
     return ordered
 
 
-def _enforce_total(ordered: dict[str, Any], budget: _Budget, droppable: list[str]) -> None:
+def _enforce_total(ordered: dict[str, Any], budget: _Budget, droppable: list[str], limit: int) -> None:
     """Drop whole fields, largest first, if the serialized response is still too big."""
-    limit = DATA_BUDGET_CHARS
     while _json_len(ordered) > limit and droppable:
         largest = max(droppable, key=lambda key: _json_len(ordered[key]))
         droppable.remove(largest)
