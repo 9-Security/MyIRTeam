@@ -90,6 +90,37 @@ def write_minimal_pe(path: Path) -> None:
     path.write_bytes(image)
 
 
+def write_overlapping_section_pe(path: Path, size: int, sections: int = 96) -> None:
+    """A PE whose sections all claim the whole file (F-11: 96x entropy work)."""
+    write_minimal_pe(path)
+    image = bytearray(path.read_bytes()) + bytes(range(256)) * ((size - 0x400) // 256)
+    struct.pack_into("<H", image, 0x86, sections)
+    section_offset = 0x98 + 0xF0
+    for index in range(sections):
+        entry = section_offset + 40 * index
+        image[entry:entry + 8] = b".s%02d\x00\x00\x00" % index
+        struct.pack_into("<IIII", image, entry + 8, len(image), 0x1000, len(image), 0)
+    path.write_bytes(image)
+
+
+def check_overlapping_sections_bounded(m, cfg, evidence: Path) -> None:
+    import time
+
+    pe_file = evidence / "overlap.exe"
+    write_overlapping_section_pe(pe_file, 4 * 1024 * 1024)
+    started = time.perf_counter()
+    own_cfg = m.Config(evidence_roots=(evidence.resolve(),), work_dir=cfg.work_dir)
+    inspection = m.inspect_binary_file_impl(own_cfg, str(pe_file), False, 5)
+    elapsed = time.perf_counter() - started
+    pe = inspection["pe"]
+    assert pe["section_count"] == 96
+    entropies = [section["entropy"] for section in pe["sections"]]
+    assert entropies[0] is not None and entropies.count(None) == 95, entropies[:3]
+    assert "section_entropy_budget_exceeded" in pe["structural_observations"]
+    # Unbounded, 96 sections x 4 MiB took minutes; bounded, it is about one pass.
+    assert elapsed < 30, elapsed
+
+
 def main() -> None:
     m = _load_module()
     assert "myirteam-core" in m.mcp.instructions
@@ -291,6 +322,7 @@ def main() -> None:
         assert enrichment_inventory["artifact_candidate_counts"]["executable"] == 1
         assert enrichment_inventory["artifact_candidate_counts"]["registry_log"] == 3
         inspection = m.inspect_binary_file_impl(cfg, str(pe_file), True, 20)
+        check_overlapping_sections_bounded(m, cfg, evidence)
         assert inspection["status"] == "SUCCESS"
         assert inspection["detected_format"] == "windows_pe"
         assert inspection["pe"]["machine"] == "x64"

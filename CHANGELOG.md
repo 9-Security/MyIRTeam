@@ -22,6 +22,11 @@ Changes to the standalone ledger package are listed in
   tab splitting instead of failing the collection. A forged, correctly sized line can still
   move launch arguments out of view; the module documents this residual limit of the
   tab-delimited format.
+- `inspect_binary_file` no longer spends minutes on a PE whose sections overlap. Up to 96
+  sections could each claim the whole file and were each read for entropy; section entropy is
+  now computed for at most the file's size in total, and sections past that budget report
+  `entropy: null` with the observation `section_entropy_budget_exceeded`. Byte counting is
+  also about three times faster.
 
 ## 1.8.2 — 2026-12-07
 

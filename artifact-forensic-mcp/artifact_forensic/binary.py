@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import math
 import struct
@@ -35,21 +36,15 @@ def file_hashes_and_entropy(path: Path) -> dict[str, Any]:
         "sha1": sha1_digest,
         "sha256": hashlib.sha256(),
     }
-    counts = [0] * 256
+    counts: Counter[int] = Counter()
     total = 0
     with open(path, "rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             total += len(chunk)
             for digest in hashes.values():
                 digest.update(chunk)
-            for value in chunk:
-                counts[value] += 1
-    entropy = 0.0
-    if total:
-        for count in counts:
-            if count:
-                probability = count / total
-                entropy -= probability * math.log2(probability)
+            counts.update(chunk)
+    entropy = _shannon_entropy(counts, total)
     return {
         "size_bytes": total,
         "hashes": {name: digest.hexdigest() for name, digest in hashes.items()},
@@ -57,10 +52,19 @@ def file_hashes_and_entropy(path: Path) -> dict[str, Any]:
     }
 
 
+def _shannon_entropy(counts: Counter[int], total: int) -> float:
+    entropy = 0.0
+    if total:
+        for count in counts.values():
+            probability = count / total
+            entropy -= probability * math.log2(probability)
+    return round(entropy, 4)
+
+
 def stream_region_entropy(handle: Any, offset: int, size: int) -> float | None:
     if size <= 0:
         return 0.0
-    counts = [0] * 256
+    counts: Counter[int] = Counter()
     total = 0
     handle.seek(offset)
     remaining = size
@@ -70,16 +74,10 @@ def stream_region_entropy(handle: Any, offset: int, size: int) -> float | None:
             break
         total += len(chunk)
         remaining -= len(chunk)
-        for value in chunk:
-            counts[value] += 1
+        counts.update(chunk)
     if not total:
         return None
-    entropy = 0.0
-    for count in counts:
-        if count:
-            probability = count / total
-            entropy -= probability * math.log2(probability)
-    return round(entropy, 4)
+    return _shannon_entropy(counts, total)
 
 
 def detect_file_format(header: bytes) -> str:
@@ -169,6 +167,10 @@ def parse_pe_structure(path: Path) -> dict[str, Any]:
         observations: list[str] = []
         raw_end = min(size_of_headers, file_size)
         entrypoint_section = None
+        # Section ranges may overlap, so up to 96 sections could each claim the
+        # whole file. Entropy is computed for at most the file's size in total;
+        # past that budget a section's entropy is reported as None.
+        entropy_budget = file_size
         for _ in range(section_count):
             section_header = handle.read(40)
             if len(section_header) != 40:
@@ -186,7 +188,12 @@ def parse_pe_structure(path: Path) -> dict[str, Any]:
             if raw_size and valid_raw_size != raw_size:
                 observations.append(f"section_raw_range_outside_file:{name}")
             return_position = handle.tell()
-            entropy = stream_region_entropy(handle, raw_offset, valid_raw_size)
+            if valid_raw_size <= entropy_budget:
+                entropy = stream_region_entropy(handle, raw_offset, valid_raw_size)
+                entropy_budget -= valid_raw_size
+            else:
+                entropy = None
+                observations.append("section_entropy_budget_exceeded")
             handle.seek(return_position)
             if entropy is not None and entropy >= 7.2:
                 observations.append(f"high_entropy_section:{name}")
