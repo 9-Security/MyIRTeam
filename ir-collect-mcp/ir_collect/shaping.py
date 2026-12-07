@@ -88,6 +88,11 @@ class _Checks:
                 self.reject(f"{path}[]", type(item).__name__)
         return kept
 
+    def reject_value(self, path: str, expected: str, value: Any) -> None:
+        warning = f"{path}: expected {expected}, got {type(value).__name__}; ignored"
+        if warning not in self.warnings and len(self.warnings) < 50:
+            self.warnings.append(warning)
+
     def reject(self, path: str, found: str) -> None:
         warning = f"{path}: expected dict, got {found}; ignored"
         if warning not in self.warnings and len(self.warnings) < 50:
@@ -116,12 +121,22 @@ def _nonzero(counts: Any) -> dict[str, Any]:
 def _counts(checks: _Checks, data: dict[str, Any], key: str, fact_count: Any) -> tuple[dict[str, Any], str]:
     """Non-zero counts and their coverage status; a malformed field is UNAVAILABLE, never empty."""
     raw = data.get(key)
-    counts = _nonzero(checks.typed(raw, dict, key))
+    typed = checks.typed(raw, dict, key)
+    valid = True
+    for name, value in typed.items():
+        if not _is_count(value):
+            checks.reject_value(f"{key}.{name}"[:120], "a non-negative integer", value)
+            valid = False
+    counts = {name: value for name, value in typed.items() if _is_count(value) and value}
     if counts:
         return counts, "AVAILABLE"
-    if (raw is None or isinstance(raw, dict)) and fact_count == 0:
+    if valid and (raw is None or isinstance(raw, dict)) and fact_count == 0:
         return counts, "EMPTY_ANALYSIS"
     return counts, "UNAVAILABLE"
+
+
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -160,8 +175,8 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
 
     evidence = checks.typed(data.get("evidence"), list, "evidence")
     fact_count = data.get("fact_count")
-    if fact_count is not None and (isinstance(fact_count, bool) or not isinstance(fact_count, int)):
-        checks.typed(fact_count, int, "fact_count")
+    if fact_count is not None and not _is_count(fact_count):
+        checks.reject_value("fact_count", "a non-negative integer", fact_count)
         fact_count = None
     fact_source_counts, fact_source_status = _counts(checks, data, "fact_source_counts", fact_count)
     entity_type_counts, entity_type_status = _counts(checks, data, "entity_type_counts", fact_count)

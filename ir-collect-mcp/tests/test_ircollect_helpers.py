@@ -336,6 +336,17 @@ def check_ingested_report_cannot_forge_envelope(m, cfg, root: Path) -> None:
     assert len(counts_bad["shape_warnings"]) == 3, counts_bad["shape_warnings"]
     assert _envelope(m, "ingest_analysis_report", counts_bad)["status"] == "DEGRADED"
 
+    # Count values that are not non-negative integers, and a boolean fact_count, are reported.
+    for name, report in {
+        "countvals.json": {"export_schema": "summary_v3", "fact_count": 0,
+                           "fact_source_counts": {"evtx": []}, "entity_type_counts": {"ip": False}},
+        "boolcount.json": {"export_schema": "summary_v3", "fact_count": True},
+    }.items():
+        bad_counts = _ingest(m, cfg, root, name, report)
+        assert bad_counts["shape_warnings"], (name, bad_counts)
+        assert "EMPTY_ANALYSIS" not in bad_counts["coverage_reporting"].values(), (name, bad_counts)
+        assert _envelope(m, "ingest_analysis_report", bad_counts)["status"] == "DEGRADED"
+
     # Malformed list entries, null included, are reported, not silently dropped.
     for name, report in {
         "badhost.json": {"export_schema": "correlation_v1", "hosts": [42]},
