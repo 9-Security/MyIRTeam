@@ -63,8 +63,8 @@ medium 以上的偵測。MyIRTeam 現在會傳入 `-A` 載入全部規則。修�
 
 Nextron Systems 的 [evtx-baseline](https://github.com/NextronSystems/evtx-baseline)（Apache-2.0，
 release v0.8.5，`win10-client` 與 `win2022-evtx`）收錄乾淨 Windows 系統的日誌。這次執行使用與上面相同的
-commit 和工具，並把 `--max-file-bytes` 從預設的 256 MiB 提高到 1 GiB，因此納入了兩個大型 Sysmon 日誌；
-它們占 90% 的事件與 95% 的 medium 以上警示。用預設值執行會跳過這兩個檔案，得到不同的數字。
+commit 和工具，並把 `--max-file-bytes` 從預設的 256 MiB 提高到 1 GiB，因此納入了 win10-client 的 Sysmon 日誌（762 MiB）；
+它占 73% 的事件與 92% 的 medium 以上警示。用預設值執行會跳過這個檔案，得到不同的數字。
 
 | 來源 | 檔案數 | 事件數 | Medium 以上警示 | High 以上警示 |
 |---|---|---|---|---|
@@ -73,7 +73,7 @@ commit 和工具，並把 `--max-file-bytes` 從預設的 256 MiB 提高到 1 Gi
 | 合計 | 682 | 1,026,289 | 5,287 | 50 |
 
 `-A` 修正沒有改變這些總數與比率。依規則名稱的警示統計只涵蓋測試工具保留下來的列：5,287 個中的 1,431 個，因為 win10-client 的 Sysmon 日誌達到 1,000 列上限。
-在這些樣本中，排在前面的是少數幾條會在正常管理操作時觸發的規則，第一名是「Raw Access Read」（853 個）。每個警示都只是給分析人員的線索，不是判決。細節在
+在這 1,431 個警示中，排在前面的是少數幾條會在正常管理操作時觸發的規則，第一名是「Raw Access Read」（853 個）。每個警示都只是給分析人員的線索，不是判決。細節在
 [`validation/results/evtx-baseline/summary.json`](validation/results/evtx-baseline/summary.json)。
 
 ## B 階段：端對端
@@ -142,7 +142,7 @@ DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-
 每個結果資料夾都有一份 `run_manifest.json`（A 階段自動寫出，B 階段為手動記錄），內容包括：
 - commit，A 階段另記錄工作樹是否乾淨；
 - A 階段另記錄工具版本、雜湊值與所有非預設設定；
-- 資料集版本釘選或封存檔雜湊值，B 階段另記錄映像與資料包的雜湊值；
+- A 階段記錄資料集版本釘選或封存檔雜湊值，B 階段記錄映像與資料包的雜湊值；
 - B 階段另記錄模型、客戶端版本與提示詞。
 
 ## 下一步

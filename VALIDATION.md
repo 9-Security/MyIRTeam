@@ -70,8 +70,9 @@ The earlier run is kept in
 [evtx-baseline](https://github.com/NextronSystems/evtx-baseline) by Nextron Systems (Apache-2.0,
 release v0.8.5, `win10-client` and `win2022-evtx`) holds logs from clean Windows systems. The
 run used the same commit and tools as above, with `--max-file-bytes` raised from the 256 MiB
-default to 1 GiB. That includes the two large Sysmon logs, which hold 90% of the events and 95%
-of the medium-or-higher alerts; a run with the default skips them and gives different numbers.
+default to 1 GiB. That includes the win10-client Sysmon log (762 MiB), which holds 73% of the
+events and 92% of the medium-or-higher alerts; a run with the default skips it and gives
+different numbers.
 
 | Source | Files | Events | Medium+ alerts | High+ alerts |
 |---|---|---|---|---|
@@ -165,7 +166,7 @@ Each result folder has a `run_manifest.json` (phase A writes it; phase B's was r
 with:
 - the commit, and for phase A whether the tree was clean;
 - for phase A, tool versions and hashes and any non-default setting;
-- the dataset pin or archive hashes, and for phase B the image and package hashes;
+- for phase A, the dataset pin or archive hashes; for phase B, the image and package hashes;
 - for phase B, the model, client version and prompt.
 
 ## Next

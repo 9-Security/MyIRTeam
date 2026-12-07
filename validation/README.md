@@ -67,9 +67,9 @@ def extract(archive: Path, dest: Path, expected_sha256: str) -> None:
 ```
 
 Unpack both archives under one parent (for example `D:\dfir-datasets\evtx-baseline\extracted\`)
-so `win10-client` and `win2022-evtx` sit beside each other. Many files are empty; two Sysmon
-logs exceed the default 256 MiB `ARTIFACT_MAX_FILE_BYTES` — use `--max-file-bytes` if you need
-them included.
+so `win10-client` and `win2022-evtx` sit beside each other. Many files are empty; the win10-client
+Sysmon log (762 MiB) exceeds the default 256 MiB `ARTIFACT_MAX_FILE_BYTES` — use
+`--max-file-bytes` if you need it included.
 
 ## Build the answer key (labeled set)
 

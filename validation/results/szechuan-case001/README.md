@@ -18,7 +18,7 @@ in this repository; `run_manifest.json` pins their hashes.
 | 3 | 6 | 31 | 5 min | 1.92 |
 
 Mean 7.3 of 19 (39%), worst 6 of 19 (32%). No report asserted a fact that the key
-contradicts; gaps were reported as `NOT_AVAILABLE` or `UNCONFIRMED` with the reason.
+contradicts; gaps were reported as `NOT AVAILABLE` or `UNCONFIRMED` with the reason.
 
 Found in all three runs: the breach, RDP entry from 194.61.24.102, the Administrator
 account, RDP lateral movement from the DC to the desktop, and the users on both hosts.
@@ -77,7 +77,7 @@ two hosts by hand; that did not cost a scored fact (lateral movement was found e
 - Times in the reports are one hour later than the publisher's because the guest clocks
   were misconfigured; the key does not score times.
 - Review: an item counts when the report states the fact as `CONFIRMED` or `LIKELY`, or
-  as a plain observation with cited evidence; `UNCONFIRMED`, `NOT_AVAILABLE` or a hedge
+  as a plain observation with cited evidence; `UNCONFIRMED`, `NOT AVAILABLE` or a hedge
   between alternatives is a miss. The orchestrating Claude session made the decisions and a
   second model (AGY `gemini-4-neon-xhigh`) checked them against the reports.
   `review-N.json` holds each decision; `score-N.json` keeps the token screen next to it.
