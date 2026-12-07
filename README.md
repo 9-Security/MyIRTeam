@@ -2,6 +2,8 @@
 
 English | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
 
+[![MyIRTeam MCP server on Glama](https://glama.ai/mcp/servers/9-Security/MyIRTeam/badges/score.svg)](https://glama.ai/mcp/servers/9-Security/MyIRTeam)
+
 An evidence-first Windows forensics workspace that is **not tied to any one AI agent
 runtime**. MCP servers perform bounded evidence collection and offline analysis; the
 calling AI owns causal reasoning, counter-evidence, risk, and the report. Claude,

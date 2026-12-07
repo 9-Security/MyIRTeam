@@ -20,6 +20,8 @@ Changes to the standalone ledger package are listed in
 - Directory listing files: a `Dockerfile` that runs only `myirteam-core` over stdio (no
   evidence, no forensic tools), `glama.json`, and `server.json` for the official MCP
   Registry. A CI job builds the image and completes an MCP handshake with it.
+- The project is listed on Glama and in the official MCP Registry as
+  `io.github.9-Security/myirteam`; the READMEs carry the Glama score badge.
 
 ### Documentation
 

@@ -2,6 +2,8 @@
 
 [English](README.md) | 繁體中文 | [日本語](README.ja.md)
 
+[![MyIRTeam MCP server on Glama](https://glama.ai/mcp/servers/9-Security/MyIRTeam/badges/score.svg)](https://glama.ai/mcp/servers/9-Security/MyIRTeam)
+
 一個以證據為核心、**不綁定特定 AI agent runtime** 的 Windows 鑑識工作區。MCP server 負責受限蒐證與離線分析,呼叫端 AI 負責因果、反證、風險與報告。Claude、Codex、Cursor、AGY 或自製 agent 只要能連接 stdio MCP,都能使用相同核心能力。
 
 跨 runtime 最小入口見 [`BOOTSTRAP.md`](BOOTSTRAP.md)，通用操作契約見 [`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md)（中文翻譯；以英文版 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) 為準）,機器可讀能力見 [`agent-manifest.json`](agent-manifest.json),MCP 設定起點見 [`mcp-config.example.json`](mcp-config.example.json)。[`AGENTS.md`](AGENTS.md) 是支援該格式之 agent 的入口（英文；中文翻譯見 [`AGENTS.zh-TW.md`](AGENTS.zh-TW.md)）；[`.agents/`](.agents/) 則只是選用的 AGY adapter,不是核心依賴。
