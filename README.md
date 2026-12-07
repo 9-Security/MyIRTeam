@@ -17,9 +17,9 @@ the entry point for agents that support that format; [`.agents/`](.agents/) is o
 an optional AGY adapter, not a core dependency.
 
 > Language of the other documents: all are in English. `AI_AGENT_GUIDE.md`,
-> `AGENTS.md`, `PORTABLE.md`, `DEPLOYMENT_CHECKLIST.md`, `ir-collect-mcp/DESIGN.md`,
-> the `mcp-server/` and `artifact-forensic-mcp/` READMEs, and the `usb-collect/`
-> manuals also have Traditional Chinese translations (`*.zh-TW.md`); the AGY
+> `AGENTS.md`, `PORTABLE.md`, `DEPLOYMENT_CHECKLIST.md`, `PRIVACY.md`, `VALIDATION.md`,
+> `ir-collect-mcp/DESIGN.md`, the `mcp-server/` and `artifact-forensic-mcp/` READMEs, and the
+> `usb-collect/` manuals also have Traditional Chinese translations (`*.zh-TW.md`); the AGY
 > adapter under `.agents/` has its translation in
 > [`docs/zh-TW/agents/`](docs/zh-TW/agents/agents.md). All are kept in step by
 > `tests/test_translations.py`.

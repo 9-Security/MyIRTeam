@@ -40,12 +40,15 @@ EvtxECmd 2026.11.0; Wilson 95% intervals in brackets:
 
 | Metric | Result |
 |---|---|
-| Parsed | 291 / 291 |
+| Parsed | 291 / 291 (100%) [99%, 100%] |
 | Every labeled event ID present in the parsed output | 282 / 289 (98%) [95%, 99%] |
 | Medium-or-higher alert on a labeled event ID | 146 / 290 (50%) [45%, 56%] |
 | File got any medium-or-higher alert | 160 / 291 (55%) [49%, 61%] |
 | File got any high-or-higher alert | 113 / 291 (39%) [33%, 45%] |
-| File got any alert | 189 / 291 (65%) [59%, 70%] |
+| File got any low-or-higher alert | 189 / 291 (65%) [59%, 70%] |
+
+The corpus has 293 files: the 2 `Antivirus/` samples are reported separately, 1 attack file
+names no event IDs (hence 290), and 1 file's EvtxECmd output was cut off (hence 289).
 
 The event-matched row is the closest to recall: the alert sits on an event the label names,
 though it is not checked against the technique (Hayabusa output through MyIRTeam carries no
@@ -65,7 +68,10 @@ The earlier run is kept in
 ### Benign baseline
 
 [evtx-baseline](https://github.com/NextronSystems/evtx-baseline) by Nextron Systems (Apache-2.0,
-release v0.8.5, `win10-client` and `win2022-evtx`) holds logs from clean Windows systems:
+release v0.8.5, `win10-client` and `win2022-evtx`) holds logs from clean Windows systems. The
+run used the same commit and tools as above, with `--max-file-bytes` raised from the 256 MiB
+default to 1 GiB. That includes the two large Sysmon logs, which hold 90% of the events and 95%
+of the medium-or-higher alerts; a run with the default skips them and gives different numbers.
 
 | Source | Files | Events | Medium+ alerts | High+ alerts |
 |---|---|---|---|---|
@@ -73,19 +79,22 @@ release v0.8.5, `win10-client` and `win2022-evtx`) holds logs from clean Windows
 | win2022-evtx | 330 | 242,133 | 271 | 7 |
 | Total | 682 | 1,026,289 | 5,287 | 50 |
 
-Most medium alerts come from a few rules that fire on normal administration, led by
-"Raw Access Read" (853). The `-A` fix did not change these numbers. Every alert is a lead for the
-analyst, not a verdict. Details are in
+The `-A` fix did not change these totals or rates. Alerts by rule title cover only the rows the
+harness kept: 1,431 of the 5,287, because the win10-client Sysmon log reached the 1,000-row cap.
+In that sample a few rules that fire on normal administration lead, "Raw Access Read" first
+(853). Every alert is a lead for the analyst, not a verdict. Details are in
 [`validation/results/evtx-baseline/summary.json`](validation/results/evtx-baseline/summary.json).
 
 ## Phase B: end to end
 
 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-szechuan-sauce/) by DFIR Madness
-is a two-host intrusion: a domain controller and a desktop. Triage packages were extracted from
+(free for teaching and learning with credit; no formal license) is a two-host intrusion: a domain controller and a desktop. Triage packages were extracted from
 the disk images. Three fresh Claude sessions then each ran the `deep-analysis` workflow and
 wrote a report. The answer key
 ([`validation/answer_keys/szechuan-case001.json`](validation/answer_keys/szechuan-case001.json))
-holds 19 facts a triage package can show, restated from the publisher's answers.
+holds 19 facts a triage package can show, restated from the
+[publisher's answers](https://dfirmadness.com/answers-to-szechuan-case-001/), which the publisher
+calls functional, not final.
 
 | Run | Facts confirmed (of 19) | Time | Cost (USD) |
 |---|---|---|---|
@@ -93,8 +102,8 @@ holds 19 facts a triage package can show, restated from the publisher's answers.
 | 2 | 8 | 6 min | 2.63 |
 | 3 | 6 | 5 min | 1.92 |
 
-No report asserted a fact the key contradicts; gaps were reported as `NOT_AVAILABLE` or
-`UNCONFIRMED` with the reason.
+No report asserted a fact the key contradicts; gaps were reported as `NOT AVAILABLE`,
+`NOT_OBSERVED` or `UNCONFIRMED` with the reason.
 
 Every run found:
 - the breach and the RDP entry from 194.61.24.102;
@@ -106,13 +115,13 @@ None found:
 - the brute force;
 - the malware's System32 path and move;
 - persistence;
-- the archives and files taken;
+- the `secret.zip` and `loot.zip` archives, access to `Szechuan Sauce.txt`, and the Beth file swap;
 - the timestomp.
 
 These runs used commit `ec3d83bdd10872147a20c95e975e977c54a32fef` (`claude-opus-5-5`, Claude
 Code 2.1.337). The reports traced the misses to limits of the tool layer, not to missing
-evidence. Those limits are fixed in later releases (see the Unreleased section of
-[`CHANGELOG.md`](CHANGELOG.md)):
+evidence. Those limits are fixed in later commits, not yet released (see the Unreleased section
+of [`CHANGELOG.md`](CHANGELOG.md)):
 - parsers now filter and page;
 - large results fit the client;
 - Hayabusa counts low-level rules;
@@ -146,15 +155,17 @@ earlier version. The full reading guide, reports and per-item decisions are in
 safe extraction, the commands for phase A and the steps for phase B.
 
 Before you start:
-- The attack samples and the Szechuan images hold live malware. Keep the datasets outside the
-  repository, in a folder your antivirus excludes from real-time scanning.
-- Otherwise the antivirus may quarantine Hayabusa's derived output. The harness then counts
-  the file as a tool error, not a miss.
+- The Szechuan images hold live malware, and the attack logs hold strings that antivirus
+  signatures match. Keep the datasets and the `--work-dir` folder outside the repository, in
+  folders your antivirus excludes from real-time scanning.
+- Otherwise the antivirus may quarantine Hayabusa's output under `--work-dir`. The harness then
+  counts the file as a tool error, not a miss.
 
-Each run writes `run_manifest.json` with:
-- the commit and whether the tree was clean;
-- tool versions and hashes;
-- dataset hashes;
+Each result folder has a `run_manifest.json` (phase A writes it; phase B's was recorded by hand)
+with:
+- the commit, and for phase A whether the tree was clean;
+- for phase A, tool versions and hashes and any non-default setting;
+- the dataset pin or archive hashes, and for phase B the image and package hashes;
 - for phase B, the model, client version and prompt.
 
 ## Next

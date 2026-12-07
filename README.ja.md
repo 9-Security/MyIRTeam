@@ -15,7 +15,7 @@ Codex、Cursor、AGY、独自エージェントのいずれでも同じコア機
 あってコア依存ではありません。
 
 > 他のドキュメントの言語：すべて英語です。`AI_AGENT_GUIDE.md`、`AGENTS.md`、`PORTABLE.md`、
-> `DEPLOYMENT_CHECKLIST.md`、`ir-collect-mcp/DESIGN.md`、`mcp-server/` と `artifact-forensic-mcp/` の README、
+> `DEPLOYMENT_CHECKLIST.md`、`PRIVACY.md`、`VALIDATION.md`、`ir-collect-mcp/DESIGN.md`、`mcp-server/` と `artifact-forensic-mcp/` の README、
 > `usb-collect/` のマニュアルには繁体字中国語訳（`*.zh-TW.md`）もあり、`.agents/` の AGY アダプターの訳は
 > [`docs/zh-TW/agents/`](docs/zh-TW/agents/agents.md) にあります。`tests/test_translations.py` が整合を確認します。
 

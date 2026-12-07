@@ -34,16 +34,18 @@ Michel de Crevoisier 的 [EVTX-to-MITRE-Attack](https://github.com/mdecrevoisier
 （[`validation/answer_keys/evtx-to-mitre-attack.json`](validation/answer_keys/evtx-to-mitre-attack.json)）。
 
 於 commit `f0df7276fd034dd5ae0e99552629fa9c8a495a7c`（乾淨的工作樹）以 Hayabusa 3.10.0 與 EvtxECmd 2026.11.0 執行；
-括號內為 Wilson 95% 信賴區間：
+方括號內為 Wilson 95% 信賴區間：
 
 | 指標 | 結果 |
 |---|---|
-| 成功解析 | 291 / 291 |
+| 成功解析 | 291 / 291（100%）[99%, 100%] |
 | 解析結果包含所有標記的事件 ID | 282 / 289（98%）[95%, 99%] |
 | 在標記的事件 ID 上產生 medium 以上警示 | 146 / 290（50%）[45%, 56%] |
 | 檔案有任何 medium 以上警示 | 160 / 291（55%）[49%, 61%] |
 | 檔案有任何 high 以上警示 | 113 / 291（39%）[33%, 45%] |
-| 檔案有任何警示 | 189 / 291（65%）[59%, 70%] |
+| 檔案有任何 low 以上警示 | 189 / 291（65%）[59%, 70%] |
+
+資料集共有 293 個檔案：2 個 `Antivirus/` 樣本另外統計，1 個攻擊檔案的檔名沒有列出事件 ID（所以是 290），1 個檔案的 EvtxECmd 輸出被截斷（所以是 289）。
 
 「在標記的事件 ID 上」這一列最接近檢出率：警示落在標記所列的事件上，但不比對技術本身（透過 MyIRTeam
 輸出的 Hayabusa 結果不帶 ATT&CK 標籤）。各戰術的細分、沒有 medium 以上警示的 131 個檔案，以及指標定義都在
@@ -60,7 +62,9 @@ medium 以上的偵測。MyIRTeam 現在會傳入 `-A` 載入全部規則。修�
 ### 正常日誌基準
 
 Nextron Systems 的 [evtx-baseline](https://github.com/NextronSystems/evtx-baseline)（Apache-2.0，
-release v0.8.5，`win10-client` 與 `win2022-evtx`）收錄乾淨 Windows 系統的日誌：
+release v0.8.5，`win10-client` 與 `win2022-evtx`）收錄乾淨 Windows 系統的日誌。這次執行使用與上面相同的
+commit 和工具，並把 `--max-file-bytes` 從預設的 256 MiB 提高到 1 GiB，因此納入了兩個大型 Sysmon 日誌；
+它們占 90% 的事件與 95% 的 medium 以上警示。用預設值執行會跳過這兩個檔案，得到不同的數字。
 
 | 來源 | 檔案數 | 事件數 | Medium 以上警示 | High 以上警示 |
 |---|---|---|---|---|
@@ -68,17 +72,17 @@ release v0.8.5，`win10-client` 與 `win2022-evtx`）收錄乾淨 Windows 系統
 | win2022-evtx | 330 | 242,133 | 271 | 7 |
 | 合計 | 682 | 1,026,289 | 5,287 | 50 |
 
-大部分 medium 警示來自少數幾條會在正常管理操作時觸發的規則，最多的是「Raw Access Read」（853 個）。
-`-A` 修正沒有改變這些數字。每個警示都只是給分析人員的線索，不是判決。細節在
+`-A` 修正沒有改變這些總數與比率。依規則名稱的警示統計只涵蓋測試工具保留下來的列：5,287 個中的 1,431 個，因為 win10-client 的 Sysmon 日誌達到 1,000 列上限。
+在這些樣本中，排在前面的是少數幾條會在正常管理操作時觸發的規則，第一名是「Raw Access Read」（853 個）。每個警示都只是給分析人員的線索，不是判決。細節在
 [`validation/results/evtx-baseline/summary.json`](validation/results/evtx-baseline/summary.json)。
 
 ## B 階段：端對端
 
 DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-szechuan-sauce/)
-是一起橫跨兩台主機的入侵：一台網域控制站、一台員工電腦。先從磁碟映像擷取出鑑識資料包，
+（免費供教學與學習使用，須註明出處；沒有正式授權條款）是一起橫跨兩台主機的入侵：一台網域控制站、一台員工電腦。先從磁碟映像擷取出鑑識資料包，
 再由三個新的 Claude 工作階段各自執行 `deep-analysis` 工作流程並撰寫報告。答案
 （[`validation/answer_keys/szechuan-case001.json`](validation/answer_keys/szechuan-case001.json)）
-包含 19 項能從鑑識資料包看出的事實，由發布者公布的解答改寫而成。
+包含 19 項能從鑑識資料包看出的事實，改寫自[發布者公布的解答](https://dfirmadness.com/answers-to-szechuan-case-001/)；發布者表示這份解答可用，但不是最終版本。
 
 | 執行 | 確認的事實（共 19 項） | 時間 | 費用（美元） |
 |---|---|---|---|
@@ -86,7 +90,7 @@ DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-
 | 2 | 8 | 6 分鐘 | 2.63 |
 | 3 | 6 | 5 分鐘 | 1.92 |
 
-沒有任何報告提出與答案矛盾的事實；找不到的部分都標為 `NOT_AVAILABLE` 或 `UNCONFIRMED` 並說明原因。
+沒有任何報告提出與答案矛盾的事實；找不到的部分都標為 `NOT AVAILABLE`、`NOT_OBSERVED` 或 `UNCONFIRMED` 並說明原因。
 
 每次執行都找到：
 - 入侵事實，以及來自 194.61.24.102 的 RDP 入侵；
@@ -98,16 +102,16 @@ DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-
 - 暴力破解；
 - 惡意程式在 System32 的路徑與搬移；
 - 持久化機制；
-- 被取走的壓縮檔與檔案；
+- `secret.zip` 與 `loot.zip` 壓縮檔、對 `Szechuan Sauce.txt` 的存取，以及 Beth 的檔案替換；
 - 時間戳竄改。
 
 這些執行使用 commit `ec3d83bdd10872147a20c95e975e977c54a32fef`（`claude-opus-5-5`，Claude Code 2.1.337）。
-報告把漏掉的項目歸因於工具層的限制，而不是證據不存在。這些限制已在後續版本修正（見
+報告把漏掉的項目歸因於工具層的限制，而不是證據不存在。這些限制已在後續提交中修正，但尚未發布（見
 [`CHANGELOG.md`](CHANGELOG.md) 的 Unreleased 段落）：
-- 解析器可以篩選與翻頁；
+- 解析器可以篩選與分頁；
 - 大型結果會縮到客戶端能直接讀取的大小；
 - Hayabusa 會統計 low 等級規則；
-- ZIP 與資料夾盤點可以翻頁；
+- ZIP 與資料夾盤點可以分頁；
 - 沒有交易日誌的 Amcache 也能解析。
 
 用目前程式碼重跑的結果還沒評分；在那之前，上面的數字代表的是較早的版本。完整的閱讀說明、報告與逐項判定在
@@ -131,13 +135,14 @@ DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-
 [`validation/README.md`](validation/README.md) 列出資料集版本、下載雜湊值、安全的解壓方式、A 階段的指令與 B 階段的步驟。
 
 開始之前：
-- 攻擊樣本與 Szechuan 映像都含有真正的惡意程式。請把資料集放在儲存庫之外，並讓防毒軟體的即時掃描排除該資料夾。
-- 否則防毒軟體可能隔離 Hayabusa 產生的輸出檔，測試工具會把該檔記為工具錯誤，而不是漏報。
+- Szechuan 映像含有真正的惡意程式，攻擊日誌裡也有會觸發防毒特徵碼的字串。請把資料集與 `--work-dir`
+  資料夾放在儲存庫之外，並讓防毒軟體的即時掃描排除這些資料夾。
+- 否則防毒軟體可能隔離 `--work-dir` 下 Hayabusa 產生的輸出檔，測試工具會把該檔記為工具錯誤，而不是漏報。
 
-每次執行都會寫出 `run_manifest.json`，內容包括：
-- commit，以及工作樹是否乾淨；
-- 工具版本與雜湊值；
-- 資料集雜湊值；
+每個結果資料夾都有一份 `run_manifest.json`（A 階段自動寫出，B 階段為手動記錄），內容包括：
+- commit，A 階段另記錄工作樹是否乾淨；
+- A 階段另記錄工具版本、雜湊值與所有非預設設定；
+- 資料集版本釘選或封存檔雜湊值，B 階段另記錄映像與資料包的雜湊值；
 - B 階段另記錄模型、客戶端版本與提示詞。
 
 ## 下一步
