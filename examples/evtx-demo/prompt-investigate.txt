@@ -1,0 +1,7 @@
+These Windows event logs were exported from a server we suspect was used for lateral movement. Please analyze them and tell me what happened:
+
+- D:\dfir-datasets\evtx-demo\evidence\ID4688,5140,5145-WMIexec execution via SMB (GLOBAL).evtx
+- D:\dfir-datasets\evtx-demo\evidence\ID4688,4698,4699,5145,4624-ATexec remote trask creation (GLOBAL).evtx
+- D:\dfir-datasets\evtx-demo\evidence\ID5140-5145,4688,4697-Encrypted payload deployed with service over SMB (GLOBAL).evtx
+
+For each conclusion, give its assessment state and cite the evidence, including the ledger reference.

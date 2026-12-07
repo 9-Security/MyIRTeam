@@ -18,8 +18,8 @@ an optional AGY adapter, not a core dependency.
 
 > Language of the other documents: all are in English. `AI_AGENT_GUIDE.md`,
 > `AGENTS.md`, `PORTABLE.md`, `DEPLOYMENT_CHECKLIST.md`, `PRIVACY.md`, `VALIDATION.md`,
-> `ir-collect-mcp/DESIGN.md`, the `mcp-server/` and `artifact-forensic-mcp/` READMEs, and the
-> `usb-collect/` manuals also have Traditional Chinese translations (`*.zh-TW.md`); the AGY
+> `ir-collect-mcp/DESIGN.md`, the `mcp-server/`, `artifact-forensic-mcp/` and
+> `examples/evtx-demo/` READMEs, and the `usb-collect/` manuals also have Traditional Chinese translations (`*.zh-TW.md`); the AGY
 > adapter under `.agents/` has its translation in
 > [`docs/zh-TW/agents/`](docs/zh-TW/agents/agents.md). All are kept in step by
 > `tests/test_translations.py`.
@@ -66,6 +66,11 @@ movement with a service account, new service) on any operating system, without
 `9SEC_EvidW.exe` or real evidence. Compare your agent's answer with the
 [example report](examples/demo-case/example-report.md), which follows the
 [investigation report template](templates/report-template.md) every workflow uses.
+
+The [EVTX demo](examples/evtx-demo/README.md) is a recorded run on public logs of real
+lateral movement: the report, a refused attempt to read the evidence around the MCP tools,
+the hook's answers to those calls, and the verification of the run's chain-of-custody
+ledger, which also catches a one-character change.
 
 ## Agent-neutral core
 
@@ -308,6 +313,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned 9SEC
 - Validation on public DFIR datasets: [`VALIDATION.md`](VALIDATION.md)
 - Investigation report template: [`templates/report-template.md`](templates/report-template.md)
 - Synthetic demo case and quickstart: [`examples/demo-case/`](examples/demo-case/README.md)
+- Recorded demo on public EVTX: [`examples/evtx-demo/`](examples/evtx-demo/README.md)
 - Evidence / workflow schemas: [`schemas/`](schemas/)
 - Machine-readable workflows: [`workflows/`](workflows/)
 - External tool placement: [`External Tools/README.md`](External%20Tools/README.md)

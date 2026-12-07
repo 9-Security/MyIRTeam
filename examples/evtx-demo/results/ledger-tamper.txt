@@ -1,0 +1,3 @@
+$ python -m mcp_evidence_ledger verify tampered.jsonl   # seq 5: result_sha256 42f2668f... changed to 52f2668f...
+{"path": "tampered.jsonl", "status": "INVALID", "session_id": "ledger_59dc0a1f025f40b69af9d540a86ba9bd", "records": 13, "last_record_hash": "96420c20543c203896dd55308973e217787284a46eccf50b8ca685235ca58024", "anchors_checked": 0, "errors": ["line 6: record_hash mismatch"]}
+exit=1
