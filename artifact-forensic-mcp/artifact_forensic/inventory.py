@@ -28,6 +28,7 @@ from artifact_forensic.paths import (
     validate_bounded_count,
     validate_evidence_path,
     zip_info_is_symlink,
+    is_link_or_junction,
 )
 
 
@@ -91,8 +92,7 @@ def inventory_evidence_path_impl(
             return {"error": f"could not list evidence folder: {exc}"}
         for item in entries:
             try:
-                is_junction = getattr(item, "is_junction", lambda: False)()
-                if item.is_symlink() or is_junction:
+                if is_link_or_junction(item):
                     skipped_links += 1
                     continue
                 if not item.is_file():
@@ -122,8 +122,7 @@ def inventory_evidence_path_impl(
             for name in directory_names:
                 directory = current_path / name
                 try:
-                    is_junction = getattr(directory, "is_junction", lambda: False)()
-                    if directory.is_symlink() or is_junction:
+                    if is_link_or_junction(directory):
                         skipped_links += 1
                         continue
                     if not is_under_roots(directory, cfg.evidence_roots):

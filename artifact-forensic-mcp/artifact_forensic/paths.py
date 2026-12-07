@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -40,9 +41,24 @@ def is_under_roots(path: Path, roots: tuple[Path, ...]) -> bool:
     return any(resolved == root or resolved.is_relative_to(root) for root in roots)
 
 
+# Reparse tags of the links Windows follows. Path.is_junction() exists only from
+# Python 3.12, so the tag is read from lstat, which works on every supported version.
+_LINK_REPARSE_TAGS = frozenset({0xA0000003, 0xA000000C})  # mount point (junction), symlink
+
+
+def is_link_or_junction(path: Path) -> bool:
+    """True for a symbolic link or a junction, checked without following it."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    return getattr(info, "st_reparse_tag", 0) in _LINK_REPARSE_TAGS
+
+
 def _is_link(path: Path) -> bool:
-    is_junction = getattr(path, "is_junction", None)
-    return path.is_symlink() or bool(is_junction and is_junction())
+    return is_link_or_junction(path)
 
 
 def first_link_inside(folder: Path) -> Path | None:

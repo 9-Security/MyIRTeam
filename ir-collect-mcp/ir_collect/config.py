@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -74,6 +75,22 @@ def expand_known_variables(value: str) -> str:
         return os.environ.get(name, match.group(0))
 
     return re.sub(r"%([^%\\/]+)%", replace, os.path.expanduser(value))
+
+
+# Reparse tags of the links Windows follows. Path.is_junction() exists only from
+# Python 3.12, so the tag is read from lstat, which works on every supported version.
+_LINK_REPARSE_TAGS = frozenset({0xA0000003, 0xA000000C})  # mount point (junction), symlink
+
+
+def is_link_or_junction(path: Path) -> bool:
+    """True for a symbolic link or a junction, checked without following it."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    return getattr(info, "st_reparse_tag", 0) in _LINK_REPARSE_TAGS
 
 
 def is_network_path(value: str) -> bool:

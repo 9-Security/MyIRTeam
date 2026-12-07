@@ -16,6 +16,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 import zipfile
 
+from ir_collect.config import is_link_or_junction
+
 # File names that only IR_Collect writes (its collection coverage report and its
 # system information snapshot), compared case-insensitively.
 IR_COLLECT_MARKERS = frozenset({
@@ -61,10 +63,7 @@ _NOTES = {
 
 
 def _is_link_or_junction(path: Path) -> bool:
-    if path.is_symlink():
-        return True
-    is_junction = getattr(path, "is_junction", None)
-    return bool(is_junction and is_junction())
+    return is_link_or_junction(path)
 
 
 def _parent_parts(relative: str) -> tuple[str, ...]:

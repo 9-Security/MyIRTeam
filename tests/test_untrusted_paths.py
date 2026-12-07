@@ -152,6 +152,12 @@ def check_reserved_names() -> None:
         raise AssertionError("control character accepted")
 
 
+def artifact_paths_module():  # type: ignore[no-untyped-def]
+    from artifact_forensic import paths
+
+    return paths
+
+
 def check_links_inside_folders() -> None:
     from artifact_forensic.paths import first_link_inside
 
@@ -174,6 +180,11 @@ def check_links_inside_folders() -> None:
             print(f"NOTE: link test skipped ({exc})")
             return
         assert first_link_inside(folder) == link, first_link_inside(folder)
+        # Path.is_junction() does not exist before Python 3.12; both packages must
+        # still see the junction.
+        assert artifact_paths_module().is_link_or_junction(link)
+        assert ircollect_config.is_link_or_junction(link)  # type: ignore[attr-defined]
+        assert not ircollect_config.is_link_or_junction(folder / "logs" / "a.evtx")  # type: ignore[attr-defined]
 
 
 def check_validators_do_not_open_network_paths() -> None:

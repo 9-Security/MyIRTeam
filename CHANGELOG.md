@@ -66,7 +66,10 @@ its rules.
   that contains a symbolic link or junction, which Hayabusa would follow out of the
   evidence roots. A path whose last component is a link is now checked as written
   (after the network and root checks), so the existing refusal of symbolic-link
-  evidence paths takes effect.
+  evidence paths takes effect. Junctions are now detected on Python 3.11 too: the
+  earlier checks relied on `Path.is_junction()`, which exists only from Python 3.12,
+  so on 3.11 ir-collect's safe copy and artifact-forensic's inventory did not see
+  junctions.
 - **Option-like arguments.** `list_open_handles` refuses a target starting with `-` or
   `/`, process names may not start with `-`, and `expand_investigation_graph` checks
   that `seed_type` is an entity type name and that `seed_value` does not start with
