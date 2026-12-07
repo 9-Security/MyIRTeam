@@ -18,8 +18,8 @@ Changes to the standalone ledger package are listed in
   differs from the header is flagged `field_count_mismatch`, and tab-less lines that follow a
   row are kept with it and flagged `line_continuation`. Flags on such rows are checked against
   every field, and continuation lines no longer use up the 50,000-row limit. Fully quoted
-  output is read quote-aware, and a quoted value over the csv field size limit falls back to
-  tab splitting instead of failing the collection. A forged, correctly sized line can still
+  output is read quote-aware and strictly: malformed quoting, or a quoted value over the csv
+  field size limit, falls back to tab splitting instead of hiding lines or failing the collection. A forged, correctly sized line can still
   move launch arguments out of view; the module documents this residual limit of the
   tab-delimited format. Output that is mostly line breaks is parsed with near-constant memory
   per line, and the summary caps the extra fields and continuation lines it repeats.

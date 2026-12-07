@@ -176,6 +176,32 @@ def check_shifted_rows_stay_flagged(raw: str) -> None:
     assert all(autoruns.review_flags(row) for row in parsed["rows"]), parsed["rows"]
     assert any("encoded_or_remote_reference" in row["flags"] for row in parsed["rows"])
 
+    # Malformed quoting (text after a closing quote) must not absorb later lines
+    # into one field: the parser falls back to tab splitting and flags them.
+    malformed = list(values)
+    malformed[6] = 'desc'
+    bad_line = quote(malformed).replace('"desc"', '"desc"x', 1)
+    hidden = "powershell -enc SQBFAFgA"
+    parsed = autoruns.parse_autoruns_tsv(quote(columns) + "\n" + bad_line + "\n" + hidden + "\n")
+    assert any("Quoted parsing failed" in error for error in parsed["parse_errors"]), parsed["parse_errors"]
+    assert any("encoded_or_remote_reference" in row["flags"] for row in parsed["rows"]), parsed["rows"]
+    unterminated = quote(columns) + "\n" + quote(values)[:-1] + "\n" + hidden + "\n"
+    parsed = autoruns.parse_autoruns_tsv(unterminated)
+    assert any("Quoted parsing failed" in error for error in parsed["parse_errors"]), parsed["parse_errors"]
+    assert any("encoded_or_remote_reference" in row["flags"] for row in parsed["rows"]), parsed["rows"]
+
+    # Quoted output made of blank lines is consumed lazily.
+    import tracemalloc
+
+    blank_body = quote(columns) + "\n" + quote(values) + "\n" * 400_000
+    tracemalloc.start()
+    parsed = autoruns.parse_autoruns_tsv(blank_body)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert len(parsed["rows"]) == 1
+    # About 21x here (the split line list); a list of records costs about 150x.
+    assert peak < 40 * len(blank_body), (peak, len(blank_body))
+
 
 def test_summary_and_pages(raw: str) -> None:
     parsed = autoruns.parse_autoruns_tsv(raw)

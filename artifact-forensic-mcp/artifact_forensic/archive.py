@@ -169,6 +169,12 @@ def extract_archive_member_copies(
         raise
 
 
+def _remove_extracted(extracted: dict[str, Any] | None) -> None:
+    """Never leave extracted copies of untrusted members behind."""
+    if extracted is not None:
+        shutil.rmtree(extracted["work"], ignore_errors=True)
+
+
 def run_archive_member_analysis_impl(
     cfg: Config,
     archive_path: str,
@@ -208,9 +214,7 @@ def run_archive_member_analysis_impl(
     except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
         result = {"error": f"could not safely analyze archive member: {exc}"}
     except BaseException:
-        # Never leave extracted copies of untrusted members behind.
-        if extracted is not None:
-            shutil.rmtree(extracted["work"], ignore_errors=True)
+        _remove_extracted(extracted)
         raise
 
     try:
@@ -218,6 +222,9 @@ def run_archive_member_analysis_impl(
     except OSError as exc:
         archive_digest_after = None
         result = {"error": f"could not re-hash ZIP after member analysis: {exc}"}
+    except BaseException:
+        _remove_extracted(extracted)
+        raise
 
     replacements: dict[str, str] = {}
     if extracted is not None:

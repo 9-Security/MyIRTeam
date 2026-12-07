@@ -372,6 +372,33 @@ def check_archive_cleanup_on_crash(m: types.ModuleType, cfg: Any, files: dict[st
         raise AssertionError("the analyzer's exception must propagate")
     assert set(cfg.work_dir.glob("archive_member_*")) == before
 
+    # An interrupt during the ZIP re-hash after analysis also removes the copies.
+    import artifact_forensic.archive as archive_module
+
+    real_hash = archive_module.sha256_file
+    calls = {"n": 0}
+
+    def hash_then_interrupt(path: Path) -> str:
+        calls["n"] += 1
+        if calls["n"] == 3:  # before, member after analysis, then the ZIP again
+            raise KeyboardInterrupt
+        return real_hash(path)
+
+    archive_module.sha256_file = hash_then_interrupt
+    try:
+        m.run_archive_member_analysis_impl(
+            cfg, str(files["zip"]), "HOST/sample.bin", lambda _cfg, path: {"ok": True},
+            analysis_mode="test", coverage_type="test",
+        )
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("the interrupt must propagate")
+    finally:
+        archive_module.sha256_file = real_hash
+    assert calls["n"] == 3, calls
+    assert set(cfg.work_dir.glob("archive_member_*")) == before
+
 
 def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     plan: dict[str, Any] = {}

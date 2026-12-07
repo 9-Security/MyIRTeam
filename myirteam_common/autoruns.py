@@ -157,7 +157,10 @@ def _strip_quotes(value: str) -> str:
 
 def _quoted_records(body: str, first_line: int) -> Iterator[tuple[int, list[str], str]]:
     """Yield (line number, fields, text) for fully quoted output; quoted values may hold tabs and line breaks."""
-    reader = csv.reader(io.StringIO(body), delimiter="\t", quotechar='"', doublequote=True, strict=False)
+    # strict: malformed quoting (text after a closing quote, an unterminated quote)
+    # raises csv.Error and the caller falls back to tab splitting, instead of
+    # silently absorbing later physical lines into one field.
+    reader = csv.reader(io.StringIO(body), delimiter="\t", quotechar='"', doublequote=True, strict=True)
     consumed = 0
     for fields in reader:
         yield first_line + consumed, fields, "\t".join(fields)
@@ -193,52 +196,17 @@ def _finish_continuation(row: dict[str, Any]) -> None:
         row["_scan_text"] = "\n".join(parts)[:MAX_SCAN_CHARS]
 
 
-def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
-    """Parse ``autorunsc -ct`` output into header-keyed rows without altering values."""
-    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    header_index = None
-    for index, line in enumerate(lines):
-        lowered = line.lower()
-        if "\t" in line and "entry location" in lowered and "category" in lowered:
-            header_index = index
-            break
-    if header_index is None:
-        return {"columns": [], "rows": [], "quoted_fields": False, "parse_errors": [
-            "No Autoruns header row (with 'Entry Location' and 'Category') was found."
-        ]}
-
-    header_fields = lines[header_index].split("\t")
-    quoted = all(len(field) >= 2 and field.startswith('"') and field.endswith('"') for field in header_fields)
-    columns = [_strip_quotes(field).strip() if quoted else field.strip() for field in header_fields]
-    lookup = {name.casefold(): position for position, name in enumerate(columns)}
-    key_positions = {
-        key: next((lookup[alias] for alias in aliases if alias in lookup), None)
-        for key, aliases in COLUMN_KEYS.items()
-    }
-
+def _collect_rows(
+    records: Iterable[tuple[int, list[str], str]],
+    split_on_tabs: bool,
+    columns: list[str],
+    key_positions: dict[str, int | None],
+) -> tuple[list[dict[str, Any]], list[str], bool]:
+    """Build bounded rows from (line number, fields, text) records."""
     rows: list[dict[str, Any]] = []
     parse_errors: list[str] = []
     truncated = False
     continuation_lines = 0
-    body_lines = lines[header_index + 1:]
-    split_on_tabs = not quoted
-    # The plain path is consumed lazily: a list of per-line records costs about
-    # 150 bytes per line, which an output of mostly line breaks multiplies.
-    records: Iterable[tuple[int, list[str], str]]
-    if quoted:
-        try:
-            records = list(_quoted_records("\n".join(body_lines), header_index + 2))
-        except csv.Error as exc:
-            # For example a value over the csv field size limit: fall back to
-            # tab splitting rather than losing the whole collection.
-            parse_errors.append(f"Quoted parsing failed ({exc}); fields were split on tabs instead.")
-            split_on_tabs = True
-            records = (
-                (number, [_strip_quotes(field) for field in fields], line)
-                for number, fields, line in _plain_records(body_lines, header_index + 2)
-            )
-    else:
-        records = _plain_records(body_lines, header_index + 2)
     for line_number, fields, line in records:
         if not line.strip():
             continue
@@ -284,6 +252,58 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
         parse_errors.append(
             f"{continuation_lines} line(s) without a tab were attached to the row before them "
             "(a value probably contains a line break)."
+        )
+    return rows, parse_errors, truncated
+
+
+def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
+    """Parse ``autorunsc -ct`` output into header-keyed rows without altering values."""
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    header_index = None
+    for index, line in enumerate(lines):
+        lowered = line.lower()
+        if "\t" in line and "entry location" in lowered and "category" in lowered:
+            header_index = index
+            break
+    if header_index is None:
+        return {"columns": [], "rows": [], "quoted_fields": False, "parse_errors": [
+            "No Autoruns header row (with 'Entry Location' and 'Category') was found."
+        ]}
+
+    header_fields = lines[header_index].split("\t")
+    quoted = all(len(field) >= 2 and field.startswith('"') and field.endswith('"') for field in header_fields)
+    columns = [_strip_quotes(field).strip() if quoted else field.strip() for field in header_fields]
+    lookup = {name.casefold(): position for position, name in enumerate(columns)}
+    key_positions = {
+        key: next((lookup[alias] for alias in aliases if alias in lookup), None)
+        for key, aliases in COLUMN_KEYS.items()
+    }
+
+    body_lines = lines[header_index + 1:]
+    first_line = header_index + 2
+    # Records are consumed lazily: a list of per-line records costs about 150
+    # bytes per line, which an output of mostly line breaks multiplies.
+    if quoted:
+        try:
+            rows, parse_errors, truncated = _collect_rows(
+                _quoted_records("\n".join(body_lines), first_line), False, columns, key_positions
+            )
+        except csv.Error as exc:
+            # Malformed quoting or a value over the csv field size limit: start
+            # again with tab splitting rather than losing the whole collection.
+            rows, parse_errors, truncated = _collect_rows(
+                (
+                    (number, [_strip_quotes(field) for field in fields], line)
+                    for number, fields, line in _plain_records(body_lines, first_line)
+                ),
+                True,
+                columns,
+                key_positions,
+            )
+            parse_errors.insert(0, f"Quoted parsing failed ({exc}); fields were split on tabs instead.")
+    else:
+        rows, parse_errors, truncated = _collect_rows(
+            _plain_records(body_lines, first_line), True, columns, key_positions
         )
     return {
         "columns": columns,
