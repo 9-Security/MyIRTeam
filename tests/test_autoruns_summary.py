@@ -123,6 +123,23 @@ def check_shifted_rows_stay_flagged(raw: str) -> None:
     projected = autoruns.project_row(row)
     assert projected["continuation_lines"] == [tail] and projected["continuation_line_count"] == 1
 
+    # Extra fields are reported with their count, capped in number and length.
+    wide = first + "\t" * 5000 + "\t" + "z" * 5000
+    (row,) = autoruns.parse_autoruns_tsv(header + "\n" + wide + "\n")["rows"]
+    projected = autoruns.project_row(row)
+    assert projected["extra_field_count"] == 5001
+    assert len(projected["extra_fields"]) == autoruns.MAX_EXTRA_FIELDS_SHOWN
+    wide_tail = autoruns.project_row(
+        autoruns.parse_autoruns_tsv(header + "\n" + first + "\t" + "z" * 5000 + "\n")["rows"][0]
+    )
+    assert len(wide_tail["extra_fields"][0]) == autoruns.MAX_EXTRA_FIELD_CHARS
+
+    # A long continuation tail is still scanned past the kept excerpt.
+    long_tail = "a" * 3000 + " c:\\users\\bob\\appdata\\late.exe"
+    (row,) = autoruns.parse_autoruns_tsv(header + "\n" + first + "\n" + long_tail + "\n")["rows"]
+    assert "user_or_shared_data_path" in row["flags"], row["flags"]
+    assert "_scan_parts" not in row and "_scan_size" not in row
+
     # Padding with tab-less lines no longer uses up the row limit: later rows are parsed.
     padding = "\n".join("x" for _ in range(60_000))
     later = "\t".join(["t", "WMI", "Late", "enabled", "WMI", "System-wide", "", "", "", "", "cmd.exe /c x.bat"])

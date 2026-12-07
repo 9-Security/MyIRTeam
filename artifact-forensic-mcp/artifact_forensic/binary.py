@@ -168,9 +168,11 @@ def parse_pe_structure(path: Path) -> dict[str, Any]:
         raw_end = min(size_of_headers, file_size)
         entrypoint_section = None
         # Section ranges may overlap, so up to 96 sections could each claim the
-        # whole file. Entropy is computed for at most the file's size in total;
-        # past that budget a section's entropy is reported as None.
-        entropy_budget = file_size
+        # whole file. A range read once is not read again, and entropy is
+        # computed for at most twice the file's size in total; past that budget a
+        # section's entropy is None and the section is named in an observation.
+        entropy_budget = 2 * file_size
+        entropy_by_range: dict[tuple[int, int], float | None] = {}
         for _ in range(section_count):
             section_header = handle.read(40)
             if len(section_header) != 40:
@@ -188,12 +190,17 @@ def parse_pe_structure(path: Path) -> dict[str, Any]:
             if raw_size and valid_raw_size != raw_size:
                 observations.append(f"section_raw_range_outside_file:{name}")
             return_position = handle.tell()
-            if valid_raw_size <= entropy_budget:
+            region = (raw_offset, valid_raw_size)
+            if region in entropy_by_range:
+                entropy = entropy_by_range[region]
+            elif valid_raw_size <= entropy_budget:
                 entropy = stream_region_entropy(handle, raw_offset, valid_raw_size)
                 entropy_budget -= valid_raw_size
+                entropy_by_range[region] = entropy
             else:
                 entropy = None
                 observations.append("section_entropy_budget_exceeded")
+                observations.append(f"section_entropy_not_computed:{name}")
             handle.seek(return_position)
             if entropy is not None and entropy >= 7.2:
                 observations.append(f"high_entropy_section:{name}")

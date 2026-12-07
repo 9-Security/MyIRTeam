@@ -163,7 +163,8 @@ def extract_archive_member_copies(
             "primary": copied[0],
             "companions": copied[1:],
         }
-    except Exception:
+    except BaseException:
+        # Also on KeyboardInterrupt or SystemExit: no copies of untrusted members remain.
         shutil.rmtree(work, ignore_errors=True)
         raise
 

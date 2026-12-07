@@ -90,8 +90,11 @@ def write_minimal_pe(path: Path) -> None:
     path.write_bytes(image)
 
 
-def write_overlapping_section_pe(path: Path, size: int, sections: int = 96) -> None:
-    """A PE whose sections all claim the whole file (F-11: 96x entropy work)."""
+def write_overlapping_section_pe(path: Path, size: int, sections: int = 96, step: int = 4096) -> None:
+    """A PE whose sections each claim (nearly) the whole file (F-11: 96x entropy work).
+
+    With ``step`` > 0 every section has a distinct range, so none can reuse another's result.
+    """
     write_minimal_pe(path)
     image = bytearray(path.read_bytes()) + bytes(range(256)) * ((size - 0x400) // 256)
     struct.pack_into("<H", image, 0x86, sections)
@@ -99,7 +102,8 @@ def write_overlapping_section_pe(path: Path, size: int, sections: int = 96) -> N
     for index in range(sections):
         entry = section_offset + 40 * index
         image[entry:entry + 8] = b".s%02d\x00\x00\x00" % index
-        struct.pack_into("<IIII", image, entry + 8, len(image), 0x1000, len(image), 0)
+        raw_size = len(image) - step * (index + 1) if step else len(image)
+        struct.pack_into("<IIII", image, entry + 8, raw_size, 0x1000, raw_size, 0)
     path.write_bytes(image)
 
 
@@ -115,10 +119,20 @@ def check_overlapping_sections_bounded(m, cfg, evidence: Path) -> None:
     pe = inspection["pe"]
     assert pe["section_count"] == 96
     entropies = [section["entropy"] for section in pe["sections"]]
-    assert entropies[0] is not None and entropies.count(None) == 95, entropies[:3]
-    assert "section_entropy_budget_exceeded" in pe["structural_observations"]
-    # Unbounded, 96 sections x 4 MiB took minutes; bounded, it is about one pass.
+    # The budget is twice the file size: two near-whole-file ranges, then none.
+    assert entropies[:2] != [None, None] and entropies.count(None) == 94, entropies[:3]
+    observations = pe["structural_observations"]
+    assert "section_entropy_budget_exceeded" in observations
+    assert "section_entropy_not_computed:.s95" in observations
+    # Unbounded, 96 sections x 4 MiB took minutes; bounded, it is about two passes.
     assert elapsed < 30, elapsed
+
+    # Identical ranges are read once and every section still gets its entropy.
+    same = evidence / "same_ranges.exe"
+    write_overlapping_section_pe(same, 4 * 1024 * 1024, step=0)
+    same_pe = m.inspect_binary_file_impl(own_cfg, str(same), False, 5)["pe"]
+    assert all(section["entropy"] is not None for section in same_pe["sections"])
+    assert "section_entropy_budget_exceeded" not in same_pe["structural_observations"]
 
 
 def main() -> None:

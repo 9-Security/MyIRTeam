@@ -82,7 +82,7 @@ Prefer analyzing an already-collected folder with `analyze_artifact_folder` inst
   "mcpServers": {
     "ir-collect": {
       "command": "python",
-      "args": ["portable_mcp.py", "ir-collect"],
+      "args": ["-B", "-E", "portable_mcp.py", "ir-collect"],
       "env": {
         "PYTHONUTF8": "1",
         "PYTHONUNBUFFERED": "1",

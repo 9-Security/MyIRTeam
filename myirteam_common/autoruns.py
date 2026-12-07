@@ -33,7 +33,7 @@ Rules this module keeps:
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 import csv
 import hashlib
 import io
@@ -52,7 +52,10 @@ SNAPSHOT_CACHE_SIZE = 8
 MAX_CACHED_ROWS = 100000
 MAX_SNAPSHOT_ROWS = 50000
 MAX_CONTINUATION_LINES_KEPT = 20
-MAX_CONTINUATION_CHARS_KEPT = 4000
+MAX_CONTINUATION_CHARS_KEPT = 1000
+# Fields past the header's count shown per row, and the characters kept of each.
+MAX_EXTRA_FIELDS_SHOWN = 20
+MAX_EXTRA_FIELD_CHARS = 1000
 # Text of a shifted row that the path and launch checks scan; past it, the row is
 # still flagged by field_count_mismatch or line_continuation.
 MAX_SCAN_CHARS = 65536
@@ -163,7 +166,8 @@ def _quoted_records(body: str, first_line: int) -> Iterator[tuple[int, list[str]
 
 def _plain_records(lines: list[str], first_line: int) -> Iterator[tuple[int, list[str], str]]:
     for offset, line in enumerate(lines):
-        yield first_line + offset, line.split("\t"), line
+        if line.strip():
+            yield first_line + offset, line.split("\t"), line
 
 
 def _attach_continuation(row: dict[str, Any], line: str) -> None:
@@ -172,9 +176,21 @@ def _attach_continuation(row: dict[str, Any], line: str) -> None:
     row["continuation_line_count"] = row.get("continuation_line_count", 0) + 1
     if len(kept) < MAX_CONTINUATION_LINES_KEPT:
         kept.append(line[:MAX_CONTINUATION_CHARS_KEPT])
-    scan = row.get("_scan_text", "")
-    if len(scan) < MAX_SCAN_CHARS:
-        row["_scan_text"] = (scan + "\n" + line)[:MAX_SCAN_CHARS]
+    # Collect parts and join once at the end: re-joining the scan text per line
+    # would copy up to MAX_SCAN_CHARS for every attached line.
+    parts = row.setdefault("_scan_parts", [row.get("_scan_text", "")])
+    size = row.get("_scan_size", len(parts[0]))
+    if size < MAX_SCAN_CHARS:
+        piece = line[: MAX_SCAN_CHARS - size]
+        parts.append(piece)
+        row["_scan_size"] = size + 1 + len(piece)
+
+
+def _finish_continuation(row: dict[str, Any]) -> None:
+    parts = row.pop("_scan_parts", None)
+    row.pop("_scan_size", None)
+    if parts is not None:
+        row["_scan_text"] = "\n".join(parts)[:MAX_SCAN_CHARS]
 
 
 def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
@@ -206,7 +222,9 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
     continuation_lines = 0
     body_lines = lines[header_index + 1:]
     split_on_tabs = not quoted
-    records: list[tuple[int, list[str], str]]
+    # The plain path is consumed lazily: a list of per-line records costs about
+    # 150 bytes per line, which an output of mostly line breaks multiplies.
+    records: Iterable[tuple[int, list[str], str]]
     if quoted:
         try:
             records = list(_quoted_records("\n".join(body_lines), header_index + 2))
@@ -215,12 +233,12 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
             # tab splitting rather than losing the whole collection.
             parse_errors.append(f"Quoted parsing failed ({exc}); fields were split on tabs instead.")
             split_on_tabs = True
-            records = [
+            records = (
                 (number, [_strip_quotes(field) for field in fields], line)
                 for number, fields, line in _plain_records(body_lines, header_index + 2)
-            ]
+            )
     else:
-        records = list(_plain_records(body_lines, header_index + 2))
+        records = _plain_records(body_lines, header_index + 2)
     for line_number, fields, line in records:
         if not line.strip():
             continue
@@ -260,6 +278,7 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
         rows.append(row)
     for row in rows:
         if row.get("continuation_line_count"):
+            _finish_continuation(row)
             row["flags"] = row_flags(row)
     if continuation_lines:
         parse_errors.append(
@@ -324,7 +343,11 @@ def project_row(row: dict[str, Any]) -> dict[str, Any]:
         projected["continuation_line_count"] = row["continuation_line_count"]
         projected["continuation_lines"] = list(row["values"].get("_continuation_lines", []))
     if "_extra_fields" in row.get("values", {}):
-        projected["extra_fields"] = list(row["values"]["_extra_fields"])
+        extra = row["values"]["_extra_fields"]
+        projected["extra_field_count"] = len(extra)
+        projected["extra_fields"] = [
+            str(value)[:MAX_EXTRA_FIELD_CHARS] for value in extra[:MAX_EXTRA_FIELDS_SHOWN]
+        ]
     return projected
 
 

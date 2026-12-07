@@ -389,7 +389,8 @@ def run_hayabusa(
             raise subprocess.TimeoutExpired([str(cfg.exe_path), *args], limit)
         if execution["output_limited"]:
             raise HayabusaOutputLimitError(
-                f"Hayabusa output passed {MAX_HAYABUSA_OUTPUT_BYTES} bytes and the run was stopped."
+                f"Hayabusa output passed its limit ({MAX_HAYABUSA_OUTPUT_BYTES} bytes on disk or "
+                f"{MAX_STATIC_OUTPUT_BYTES} bytes of console output) and the run was stopped."
             )
         return execution["exit_code"], execution["stdout"], execution["stderr"]
     completed = subprocess.run(
@@ -406,10 +407,20 @@ def run_hayabusa(
 
 
 def _tree_bytes(run_dir: Path) -> int:
+    """Bytes of the files under run_dir; a file that cannot be read is skipped,
+    not the whole count, so one failed stat does not skip the limit check."""
+    total = 0
     try:
-        return sum(item.stat().st_size for item in run_dir.rglob("*") if item.is_file())
+        items = list(run_dir.rglob("*"))
     except OSError:
-        return 0
+        return total
+    for item in items:
+        try:
+            if item.is_file():
+                total += item.stat().st_size
+        except OSError:
+            continue
+    return total
 
 
 def _stream_bytes(run_dir: Path) -> int:
@@ -925,6 +936,9 @@ def analyze_evtx_with_hayabusa_impl(
             str(output_path),
             "-w",
             "-q",
+            # No error logs: they would be written next to hayabusa.exe, outside
+            # run_dir, so neither the output limit nor the cleanup would cover them.
+            "-Q",
             "-N",
             "-K",
             "-O",

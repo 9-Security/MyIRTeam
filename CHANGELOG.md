@@ -21,25 +21,31 @@ Changes to the standalone ledger package are listed in
   output is read quote-aware, and a quoted value over the csv field size limit falls back to
   tab splitting instead of failing the collection. A forged, correctly sized line can still
   move launch arguments out of view; the module documents this residual limit of the
-  tab-delimited format.
+  tab-delimited format. Output that is mostly line breaks is parsed with near-constant memory
+  per line, and the summary caps the extra fields and continuation lines it repeats.
 - `inspect_binary_file` no longer spends minutes on a PE whose sections overlap. Up to 96
   sections could each claim the whole file and were each read for entropy; section entropy is
-  now computed for at most the file's size in total, and sections past that budget report
-  `entropy: null` with the observation `section_entropy_budget_exceeded`. Byte counting is
-  also about three times faster.
+  now computed once per distinct range and for at most twice the file's size in total;
+  sections past that budget report `entropy: null` and are named in
+  `section_entropy_not_computed:<name>` next to `section_entropy_budget_exceeded`. Byte
+  counting is also about three times faster.
 - `analyze_evtx_with_hayabusa` stops a Hayabusa timeline run that writes more than 1 GiB,
   instead of letting crafted EVTX input fill the disk, and returns an error that suggests a
   higher `min_level` or fewer files. The run directory is polled the same way as the
-  EZ Tools, capa and YARA runs.
+  EZ Tools, capa and YARA runs, and Hayabusa no longer writes error logs next to its
+  executable (`-Q`), where they escaped both the limit and the cleanup and kept evidence paths.
 - Single-use `request_state` tokens are now recognized by their decrypted payload instead of
   their text, and a used token is remembered until its own wall-clock expiry has passed too, so
   a wall clock set back cannot make a used approval usable again.
-- Archive-member analysis removes its extracted copies of untrusted members even when an
-  analyzer raises an unexpected exception.
+- Archive-member analysis removes its extracted copies of untrusted members even when
+  extraction or an analyzer is interrupted or raises an unexpected exception.
 - The ledger verifier refuses a record whose `seq` is a JSON boolean.
-- `portable_mcp.py` starts servers with `-E`, so `PYTHONPATH`, `PYTHONSTARTUP` and other
-  `PYTHON*` variables from the MCP client cannot add code to them; `portable-mcp.cmd` no longer
-  lets a `python.exe` in the current directory win the PATH search.
+- The launcher and the servers start with `-E`, so `PYTHONPATH`, `PYTHONSTARTUP` and other
+  `PYTHON*` variables from the MCP client cannot add code to them; generated configs pass
+  `-B -E` before `portable_mcp.py`, and the servers get `-X utf8 -u` explicitly in place of
+  the now ignored `PYTHONUTF8` and `PYTHONUNBUFFERED`. Rerun `portable_setup.py` to update a
+  machine's config. `portable-mcp.cmd` no longer lets a `python.exe` in the current directory
+  win the PATH search.
 
 ## 1.8.2 — 2026-12-07
 
