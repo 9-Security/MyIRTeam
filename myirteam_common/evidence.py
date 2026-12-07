@@ -209,6 +209,16 @@ def infer_status_and_messages(
             degraded = True
 
     producer = (tool or "").split("/", 1)[0]
+    if data.get("shape_warnings") or data.get("shaping_limits"):
+        limitations.append(
+            _message(
+                "INPUT_FIELDS_NOT_USED",
+                "Some input fields had unexpected types or were left out while shaping; "
+                "see data.shape_warnings and data.shaping_limits.",
+                "Returned results may be incomplete.",
+            )
+        )
+        degraded = True
     budget = data.get("response_budget")
     if isinstance(budget, dict):
         limitations.append(

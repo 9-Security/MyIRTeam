@@ -251,9 +251,51 @@ def check_ingested_report_cannot_forge_envelope(m, cfg, root: Path) -> None:
     bounded = m.bound_response(shaped)
     assert bounded["truncated"] is True and bounded["response_budget"]["omitted_items"]
 
-    # Two long keys with the same prefix stay distinct.
+    # Two long keys with the same prefix stay distinct, and so does a key that
+    # is already the clipped form of another.
     keyed = m.bound_response({"x": {"A" * 300 + "1": 1, "A" * 300 + "2": 2}})
     assert len(keyed["x"]) == 2
+    import ir_collect.bounded as bounded
+
+    long_key = "K" * 300
+    collide = m.bound_response({"x": {long_key: 1, bounded._clip_key(long_key): 2}})
+    assert sorted(collide["x"].values()) == [1, 2] and collide["response_budget"]["renamed_keys"]
+
+    # Size is charged as serialized JSON: long numbers and escaped text stay in budget.
+    for payload in (
+        {"export_schema": "graph_v1", "nodes": [int("9" * 4000)] * 100},
+        {"export_schema": "graph_v1", "nodes": ["\x00" * 3900] * 100},
+        {"export_schema": "summary_v3", "host": {f"h{i}": "\u2603" * 3900 for i in range(100)}},
+    ):
+        out = m.bound_response(_ingest(m, cfg, root, "size.json", payload))
+        assert len(json.dumps(out)) <= m.MAX_RESPONSE_CHARS, len(json.dumps(out))
+        assert out["response_budget"], out.keys()
+
+    # Supporting fields the server writes survive an oversized secondary field.
+    crowded = m.bound_response(_ingest(m, cfg, root, "crowd.json", {
+        "export_schema": "summary_v3",
+        "host": {f"h{i}": "H" * 3000 for i in range(50)},
+        "fact_source_counts": {f"s{i}": "B" * 3000 for i in range(50)},
+        "entity_type_counts": {f"e{i}": "C" * 3000 for i in range(50)},
+        "parser_notes": ["note"],
+        "load_warnings": ["warn"],
+    }))
+    assert crowded["coverage_reporting"] and crowded["parser_notes"] == ["note"]
+    assert crowded["load_warnings"] == ["warn"]
+
+    # A wrong field type is reported and degrades the envelope instead of reading as empty.
+    wrong = _ingest(m, cfg, root, "wrong.json", {"export_schema": "summary_v3", "guided_hunt": {"rule_matches": 42}})
+    assert wrong["shape_warnings"], wrong
+    wrong_env = _envelope(m, "ingest_analysis_report", wrong)
+    assert wrong_env["status"] == "DEGRADED"
+    assert any(item["code"] == "INPUT_FIELDS_NOT_USED" for item in wrong_env["limitations"])
+
+    # A cut string alone still marks the response truncated.
+    graph = _ingest(m, cfg, root, "graph.json", {"export_schema": "graph_v1", "seed_value": "S" * 5000})
+    assert m.bound_response(graph)["truncated"] is True
+
+    # Engine output whose root is not an object is an error, not an exception.
+    assert "error" in m.shape_checked(m.shape_summary, [1, 2], {})
 
     # A host failure from local-forensic still degrades its own envelope.
     local = build_evidence_envelope(

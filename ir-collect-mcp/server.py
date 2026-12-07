@@ -127,6 +127,7 @@ from ir_collect.shaping import (  # noqa: F401
     _nonzero,
     ingest_analysis_report_impl,
     shape_correlation,
+    shape_checked,
     shape_graph,
     shape_summary,
 )
@@ -342,7 +343,7 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
             "exit_code": rc,
             "analyzer_sha256": integrity["sha256"],
         }
-        result = shape_summary(data, provenance)
+        result = shape_checked(shape_summary, data, provenance)
         result["input_layout"] = input_layout
         if copy_summary is not None:
             result["copy_summary"] = copy_summary
@@ -405,7 +406,8 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
             source_zip_digest_after = sha256_file(p)
         except OSError as exc:
             return {"error": f"could not hash source ZIP after analysis: {exc}", "exit_code": rc}
-        result = shape_summary(
+        result = shape_checked(
+            shape_summary,
             data,
             {
                 "analyzed_copy": True,
@@ -468,7 +470,7 @@ def _run_multi_folder(cfg: Config, folder_paths: list[str], work_on_copy: bool,
                 "source_folders": [str(_resolve(f)) for f in folder_paths],
                 "exit_code": rc,
                 "analyzer_sha256": integrity["sha256"]}
-        return shaper(data, prov)
+        return shape_checked(shaper, data, prov)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
