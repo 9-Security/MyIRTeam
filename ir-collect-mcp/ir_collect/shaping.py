@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from ir_collect.bounded import clip_text
 from ir_collect.common import read_json_file, utc_now
 from ir_collect.config import Config
 from ir_collect.limits import (
     MAX_EDGES,
     MAX_EVIDENCE_PER_RULE,
+    MAX_INGESTED_REPORT_BYTES,
     MAX_NODES,
     MAX_NOTES,
     MAX_SHARED_ENTITIES,
@@ -19,19 +21,133 @@ from ir_collect.limits import (
 from ir_collect.workspace import validate_evidence_file
 
 
+REPORT_CLAIM_KEYS = ("tool_name", "tool_version", "export_schema", "generated_at", "evidence_digest")
+
+
+def _provenance(data: dict[str, Any], measured: dict[str, Any]) -> dict[str, Any]:
+    """Provenance with what the report says about itself kept apart.
+
+    For an ingested report every field is the file's own claim, so tool name,
+    version and digest go under ``report_claims`` instead of standing next to
+    the server's measured values. Engine output keeps them at the top, since
+    the verified engine wrote them.
+    """
+    claims = {
+        key: _claim(data.get(key)) for key in REPORT_CLAIM_KEYS if data.get(key) is not None
+    }
+    if measured.get("ingested"):
+        return {**measured, "report_claims": claims}
+    return {**claims, **measured}
+
+
+MAX_CLAIM_CHARS = 128
+SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4, "info": 4}
+
+
+def _claim(value: Any) -> Any:
+    """A report's claim about itself: a short scalar, or a note of its type."""
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str):
+        return clip_text(value, MAX_CLAIM_CHARS)
+    return f"[non-scalar {type(value).__name__}]"
+
+
+class _Checks:
+    """What shaping could not use or left out, reported with the result."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+        self.limits: dict[str, int] = {}
+
+    def typed(self, value: Any, kind: type, path: str) -> Any:
+        """``value`` if it has the expected type; absent is empty, anything else is reported."""
+        if value is None:
+            return kind()
+        if isinstance(value, kind):
+            return value
+        warning = f"{path}: expected {kind.__name__}, got {type(value).__name__}; ignored"
+        if warning not in self.warnings and len(self.warnings) < 50:
+            self.warnings.append(warning)
+        return kind()
+
+    def first(self, items: list[Any], limit: int, path: str) -> list[Any]:
+        if len(items) > limit:
+            self.limits[path] = self.limits.get(path, 0) + len(items) - limit
+        return items[:limit]
+
+    def objects(self, items: list[Any], path: str) -> list[dict[str, Any]]:
+        """The JSON objects in ``items``; anything else is reported, not silently dropped."""
+        kept = []
+        for item in items:
+            if isinstance(item, dict):
+                kept.append(item)
+            else:
+                self.reject(f"{path}[]", type(item).__name__)
+        return kept
+
+    def reject_value(self, path: str, expected: str, value: Any) -> None:
+        warning = f"{path}: expected {expected}, got {type(value).__name__}; ignored"
+        if warning not in self.warnings and len(self.warnings) < 50:
+            self.warnings.append(warning)
+
+    def reject(self, path: str, found: str) -> None:
+        warning = f"{path}: expected dict, got {found}; ignored"
+        if warning not in self.warnings and len(self.warnings) < 50:
+            self.warnings.append(warning)
+
+    def attach(self, result: dict[str, Any]) -> dict[str, Any]:
+        if "truncated" in result and self.limits:
+            result["truncated"] = True
+        if self.warnings:
+            result["shape_warnings"] = self.warnings
+        if self.limits:
+            result["shaping_limits"] = self.limits
+        return result
+
+
+def _severity_rank(match: dict[str, Any]) -> int:
+    return SEVERITY_ORDER.get(str(match.get("severity") or "").strip().lower(), 5)
+
+
 def _nonzero(counts: Any) -> dict[str, Any]:
     if not isinstance(counts, dict):
         return {}
     return {k: v for k, v in counts.items() if v}
 
 
+def _counts(checks: _Checks, data: dict[str, Any], key: str, fact_count: Any) -> tuple[dict[str, Any], str]:
+    """Non-zero counts and their coverage status; a malformed field is UNAVAILABLE, never empty."""
+    raw = data.get(key)
+    typed = checks.typed(raw, dict, key)
+    valid = True
+    for name, value in typed.items():
+        if not _is_count(value):
+            checks.reject_value(f"{key}.{name}"[:120], "a non-negative integer", value)
+            valid = False
+    counts = {name: value for name, value in typed.items() if _is_count(value) and value}
+    if counts:
+        return counts, "AVAILABLE"
+    if valid and (raw is None or isinstance(raw, dict)) and fact_count == 0:
+        return counts, "EMPTY_ANALYSIS"
+    return counts, "UNAVAILABLE"
+
+
+def _is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     """Trim a raw summary_v3 payload to a capped, caller-friendly structure."""
-    gh = data.get("guided_hunt") or {}
+    checks = _Checks()
+    gh = checks.typed(data.get("guided_hunt"), dict, "guided_hunt")
     rule_matches = []
-    for m in (gh.get("rule_matches") or []):
-        if not isinstance(m, dict):
-            continue
+    for m in checks.objects(
+        checks.typed(gh.get("rule_matches"), list, "guided_hunt.rule_matches"), "guided_hunt.rule_matches"
+    ):
+        rule_evidence = checks.typed(m.get("evidence"), list, "guided_hunt.rule_matches[].evidence")
         rule_matches.append({
             "id": m.get("id"),
             "title": m.get("title"),
@@ -40,44 +156,34 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
             "attack_technique_id": m.get("attack_technique_id"),
             "attack_technique_name": m.get("attack_technique_name"),
             "summary": m.get("summary"),
-            "evidence": (m.get("evidence") or [])[:MAX_EVIDENCE_PER_RULE],
-            "fact_id_count": len(m.get("fact_ids") or []),
+            "evidence": checks.first(rule_evidence, MAX_EVIDENCE_PER_RULE, "guided_hunt.rule_matches[].evidence"),
+            "evidence_count": len(rule_evidence),
+            "fact_id_count": len(checks.typed(m.get("fact_ids"), list, "guided_hunt.rule_matches[].fact_ids")),
             "suggested_hypothesis_id": m.get("suggested_hypothesis_id"),
             "assessment_status": "UNCONFIRMED",
             "requires_correlation": True,
         })
+    # The most severe matches first, so a response cut to its size budget keeps them.
+    rule_matches.sort(key=_severity_rank)
     hypotheses = []
-    for h in (gh.get("hypothesis_templates") or []):
+    for h in checks.objects(
+        checks.typed(gh.get("hypothesis_templates"), list, "guided_hunt.hypothesis_templates"),
+        "guided_hunt.hypothesis_templates",
+    ):
         if isinstance(h, dict):
             hypotheses.append({k: h.get(k) for k in ("id", "title", "question", "why")})
 
-    evidence = data.get("evidence") or []
-    fact_source_counts = _nonzero(data.get("fact_source_counts"))
-    entity_type_counts = _nonzero(data.get("entity_type_counts"))
+    evidence = checks.typed(data.get("evidence"), list, "evidence")
     fact_count = data.get("fact_count")
-    if fact_source_counts:
-        fact_source_status = "AVAILABLE"
-    elif isinstance(fact_count, int) and fact_count == 0:
-        fact_source_status = "EMPTY_ANALYSIS"
-    else:
-        fact_source_status = "UNAVAILABLE"
-    if entity_type_counts:
-        entity_type_status = "AVAILABLE"
-    elif isinstance(fact_count, int) and fact_count == 0:
-        entity_type_status = "EMPTY_ANALYSIS"
-    else:
-        entity_type_status = "UNAVAILABLE"
-    return {
+    if fact_count is not None and not _is_count(fact_count):
+        checks.reject_value("fact_count", "a non-negative integer", fact_count)
+        fact_count = None
+    fact_source_counts, fact_source_status = _counts(checks, data, "fact_source_counts", fact_count)
+    entity_type_counts, entity_type_status = _counts(checks, data, "entity_type_counts", fact_count)
+    result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
-        "provenance": {
-            "tool_name": data.get("tool_name"),
-            "tool_version": data.get("tool_version"),
-            "export_schema": data.get("export_schema"),
-            "generated_at": data.get("generated_at"),
-            "evidence_digest": data.get("evidence_digest"),
-            **provenance,
-        },
+        "provenance": _provenance(data, provenance),
         "host": data.get("host"),
         "analysis_mode": data.get("analysis_mode"),
         "fact_count": fact_count,
@@ -93,59 +199,57 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
             ),
         },
         "guided_hunt": {"rule_matches": rule_matches, "hypothesis_templates": hypotheses},
-        "parser_notes": (data.get("parser_notes") or [])[:MAX_NOTES],
-        "load_warnings": (data.get("load_warnings") or [])[:MAX_NOTES],
-        "evidence_manifest_count": len(evidence) if isinstance(evidence, list) else 0,
+        "parser_notes": checks.first(
+            checks.typed(data.get("parser_notes"), list, "parser_notes"), MAX_NOTES, "parser_notes"
+        ),
+        "load_warnings": checks.first(
+            checks.typed(data.get("load_warnings"), list, "load_warnings"), MAX_NOTES, "load_warnings"
+        ),
+        "evidence_manifest_count": len(evidence),
         "disclaimer": "Guided Hunt rule matches are explainable leads derived from facts, not verdicts.",
     }
-
-
-def _base_provenance(data: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "tool_name": data.get("tool_name"),
-        "tool_version": data.get("tool_version"),
-        "export_schema": data.get("export_schema"),
-        "generated_at": data.get("generated_at"),
-        **extra,
-    }
+    return checks.attach(result)
 
 
 def shape_correlation(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     """Trim a raw correlation_v1 payload (cross-host shared entities + temporal)."""
-    raw_shared = data.get("shared_entities")
-    shared: list[Any] = raw_shared if isinstance(raw_shared, list) else []
-    raw_temporal = data.get("temporal_correlations")
-    temporal: list[Any] = raw_temporal if isinstance(raw_temporal, list) else []
-    hosts = [h for h in (data.get("hosts") or []) if isinstance(h, dict)]
-    return {
+    checks = _Checks()
+    shared: list[Any] = checks.typed(data.get("shared_entities"), list, "shared_entities")
+    temporal: list[Any] = checks.typed(data.get("temporal_correlations"), list, "temporal_correlations")
+    hosts = checks.objects(checks.typed(data.get("hosts"), list, "hosts"), "hosts")
+    result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
-        "provenance": _base_provenance(data, {**provenance, "evidence_digest": data.get("evidence_digest")}),
+        "provenance": _provenance(data, provenance),
         "host_count": data.get("host_count"),
         "ready_hosts": data.get("ready_hosts"),
         "skipped_hosts": data.get("skipped_hosts"),
         "bucket_minutes": data.get("bucket_minutes"),
         "entity_types": data.get("entity_types"),
-        "hosts": [{k: h.get(k) for k in ("host", "case_id", "fact_count", "evidence_digest")} for h in hosts][:MAX_NOTES],
+        "hosts": checks.first(
+            [{k: h.get(k) for k in ("host", "case_id", "fact_count", "evidence_digest")} for h in hosts],
+            MAX_NOTES,
+            "hosts",
+        ),
         "shared_entity_count": len(shared),
-        "shared_entities": shared[:MAX_SHARED_ENTITIES],
+        "shared_entities": checks.first(shared, MAX_SHARED_ENTITIES, "shared_entities"),
         "temporal_correlation_count": len(temporal),
-        "temporal_correlations": temporal[:MAX_TEMPORAL],
-        "truncated": len(shared) > MAX_SHARED_ENTITIES or len(temporal) > MAX_TEMPORAL,
+        "temporal_correlations": checks.first(temporal, MAX_TEMPORAL, "temporal_correlations"),
+        "truncated": False,
         "disclaimer": "Shared entities are factual cross-host pivots, not verdicts.",
     }
+    return checks.attach(result)
 
 
 def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     """Trim a raw graph_v1 payload (multi-hop investigation graph)."""
-    raw_nodes = data.get("nodes")
-    nodes: list[Any] = raw_nodes if isinstance(raw_nodes, list) else []
-    raw_edges = data.get("edges")
-    edges: list[Any] = raw_edges if isinstance(raw_edges, list) else []
-    return {
+    checks = _Checks()
+    nodes: list[Any] = checks.typed(data.get("nodes"), list, "nodes")
+    edges: list[Any] = checks.typed(data.get("edges"), list, "edges")
+    result = {
         "schema_version": SERVER_SCHEMA_VERSION,
         "collected_at_utc": utc_now(),
-        "provenance": _base_provenance(data, provenance),
+        "provenance": _provenance(data, provenance),
         "seed_type": data.get("seed_type"),
         "seed_value": data.get("seed_value"),
         "max_depth": data.get("max_depth"),
@@ -153,14 +257,26 @@ def shape_graph(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, A
         "host_count": data.get("host_count"),
         "node_count": data.get("node_count"),
         "edge_count": data.get("edge_count"),
-        "nodes": nodes[:MAX_NODES],
-        "edges": edges[:MAX_EDGES],
-        "truncated": len(nodes) > MAX_NODES or len(edges) > MAX_EDGES,
+        "nodes": checks.first(nodes, MAX_NODES, "nodes"),
+        "edges": checks.first(edges, MAX_EDGES, "edges"),
+        "truncated": False,
         "disclaimer": "Graph nodes/edges are factual entity relationships, not verdicts.",
     }
+    return checks.attach(result)
 
 
 SHAPERS = {"summary_v3": shape_summary, "correlation_v1": shape_correlation, "graph_v1": shape_graph}
+
+
+def shape_checked(shaper: Any, data: Any, provenance: dict[str, Any]) -> dict[str, Any]:
+    """Run a shaper on engine output or a report, turning a malformed root or field into an error."""
+    if not isinstance(data, dict):
+        return {"error": "the JSON root is not an object; it was not analyzed."}
+    try:
+        result: dict[str, Any] = shaper(data, provenance)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        return {"error": f"report fields have unexpected types ({type(exc).__name__}); the report was not analyzed."}
+    return result
 
 
 def ingest_analysis_report_impl(cfg: Config, report_path: str) -> dict[str, Any]:
@@ -169,14 +285,15 @@ def ingest_analysis_report_impl(cfg: Config, report_path: str) -> dict[str, Any]
     except ValueError as exc:
         return {"error": str(exc)}
     try:
-        data = read_json_file(p)
+        data = read_json_file(p, MAX_INGESTED_REPORT_BYTES)
     except (ValueError, OSError) as exc:
-        return {"error": f"could not read/parse JSON report: {exc}"}
+        return {"error": f"could not read/parse JSON report: {clip_text(exc, 500)}"}
     if not isinstance(data, dict):
         return {"error": "report is not a JSON object."}
     schema = data.get("export_schema")
     # A non-string schema (e.g. a JSON list) is unhashable and simply unsupported.
     shaper = SHAPERS.get(schema) if isinstance(schema, str) else None
     if shaper is None:
-        return {"error": f"unrecognized or missing export_schema: {schema!r}. Supported: {list(SUPPORTED_SCHEMAS)}"}
-    return shaper(data, {"ingested": True, "source_report": str(p)})
+        shown = clip_text(repr(schema), 64)
+        return {"error": f"unrecognized or missing export_schema: {shown}. Supported: {list(SUPPORTED_SCHEMAS)}"}
+    return shape_checked(shaper, data, {"ingested": True, "source_report": str(p)})

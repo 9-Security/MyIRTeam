@@ -1094,7 +1094,7 @@ def analyze_file_with_capa_impl(
             warnings.append(f"capa returned non-zero exit code {execution['exit_code']}.")
         stderr = str(execution.get("stderr") or "").strip()
         if stderr:
-            warnings.append(_bounded_text(stderr) or "capa returned a warning.")
+            warnings.append("capa wrote to stderr; its text is in data.tool_stderr.")
         if source_digest_after != source_digest_before:
             warnings.append("The input file changed while capa was analyzing it.")
         if shaped["truncated"]:
@@ -1118,6 +1118,7 @@ def analyze_file_with_capa_impl(
             **shaped,
             "warnings": warnings,
             "note": "; ".join(warnings) if warnings else None,
+            "tool_stderr": _bounded_text(stderr) if stderr else None,
             "disclaimer": (
                 "capa matches describe inferred program capabilities and limitations, not a malicious "
                 "verdict. Packed or unsupported files can produce incomplete or misleading results."
@@ -1233,7 +1234,7 @@ def scan_file_with_yara_impl(
             warnings.append(f"{backend_name} returned non-zero exit code {execution['exit_code']}.")
         stderr = str(execution.get("stderr") or "").strip()
         if stderr:
-            warnings.append(_bounded_text(stderr) or f"{backend_name} returned a warning.")
+            warnings.append(f"{backend_name} wrote to stderr; its text is in data.tool_stderr.")
         if source_digest_after != source_digest_before:
             warnings.append("The input file changed during the YARA scan.")
         if shaped["truncated"]:
@@ -1263,6 +1264,7 @@ def scan_file_with_yara_impl(
             **shaped,
             "warnings": warnings,
             "note": "; ".join(warnings) if warnings else None,
+            "tool_stderr": _bounded_text(stderr) if stderr else None,
             "disclaimer": (
                 "YARA rule matches are rule-defined investigation leads, not a malicious verdict. "
                 "Rule quality, scope, version, and false-positive behavior must be reviewed."

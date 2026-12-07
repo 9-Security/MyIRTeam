@@ -11,8 +11,44 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Changed
+
+- `ingest_analysis_report`: what an ingested report says about itself (`tool_name`,
+  `tool_version`, `export_schema`, `generated_at`, `evidence_digest`) is now returned under
+  `provenance.report_claims` instead of next to the server's own provenance, and the envelope's
+  provenance no longer carries those values. Integrations that read
+  `provenance.export_schema` or `provenance.tool_version` from an ingested report must read
+  them from `provenance.report_claims`; each claim is now a scalar of at most 128 characters, and a nested value is
+  replaced by a note of its type.
+- Every ir-collect response, engine runs included, now fits a 60,000-character envelope (see
+  Security). Strings over 4,000 characters are shortened; Guided Hunt rule matches are ordered
+  by severity, most severe first, so a cut keeps them. A cut adds `data.response_budget` and a
+  `RESPONSE_BUDGET_TRUNCATED` limitation, and the envelope becomes `DEGRADED`.
+- ir-collect no longer reads a field with an unexpected type as empty: it is listed in
+  `data.shape_warnings`, items left out while shaping are counted in `data.shaping_limits`,
+  and either adds an `INPUT_FIELDS_NOT_USED` limitation and makes the envelope `DEGRADED`.
+  Rule matches carry `evidence_count` next to the shortened `evidence` list.
+- capa and YARA stderr is returned in `data.tool_stderr`; the envelope limitation now carries a
+  fixed message instead of the stderr text.
+
 ### Security
 
+- Evidence content can no longer forge an Evidence Envelope. A failure in `data.host` changes
+  the envelope status only for `local-forensic`, which reports on the analyst's own host; in
+  ir-collect output, `host` comes from an engine summary or an ingested report. Envelope error
+  and limitation messages are capped at the schema's 4,000 characters, and provenance text is
+  bounded and typed. Every ir-collect response, including fields the server adds after shaping,
+  is copied under one budget so that the whole Evidence Envelope stays within 60,000 serialized
+  JSON characters, escaping and the envelope's own copy of provenance included: scalars
+  and provenance first, then the primary results, with each other nested value limited to a
+  6,000-character share and fields the server writes copied before the rest, so no single
+  field can crowd out the others. Keys that would collide after shortening are renamed and
+  counted, and a final check on the serialized response drops whole fields if needed. An ingested report over 64 MiB, or an engine summary over
+  512 MiB, is refused before it is parsed; a report with unexpected field types or JSON nested
+  too deeply is refused with an error, and an unsupported `export_schema` is no longer echoed in
+  full. AGENTS, BOOTSTRAP, the agent guide, CLAUDE.md and the
+  myirteam-core instructions now state that text in tool results comes from evidence and is
+  data, never instructions.
 - Autoruns summaries no longer leave a persistence entry unflagged when a value with an
   embedded tab or line break shifts its fields into other columns. A row whose field count
   differs from the header is flagged `field_count_mismatch`, and tab-less lines that follow a

@@ -54,7 +54,7 @@ def test_reports_ingest_without_engine() -> None:
     for name, schema in REPORTS.items():
         result = ingest_analysis_report_impl(config, str(EVIDENCE_DIR / name))
         assert "error" not in result, (name, result)
-        assert result["provenance"]["export_schema"] == schema
+        assert result["provenance"]["report_claims"]["export_schema"] == schema
         assert result["provenance"]["ingested"] is True
         results[name] = result
 

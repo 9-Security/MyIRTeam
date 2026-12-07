@@ -19,6 +19,7 @@ Design invariants (baked in here, not reliant on any external agent's rules):
 
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -57,10 +58,17 @@ if str(SERVER_DIR) not in sys.path:
 # Implementation modules; names are re-exported for callers and tests of this module.
 # Only CONFIG and run_ircollect are meant to be replaced on this module at
 # runtime; other names are bound inside ir_collect.* and must be patched there.
+from ir_collect.bounded import (  # noqa: F401
+    DATA_BUDGET_CHARS,
+    MAX_RESPONSE_CHARS,
+    MIN_DATA_BUDGET_CHARS,
+    bound_response,
+)
 from ir_collect.limits import (  # noqa: F401
     CREATE_NO_WINDOW,
     DEFAULT_ANALYZE_TIMEOUT,
     DEFAULT_COLLECT_TIMEOUT,
+    MAX_ENGINE_SUMMARY_BYTES,
     DEFAULT_MAX_ZIP_BYTES,
     DEFAULT_MAX_ZIP_MEMBER_BYTES,
     DEFAULT_MAX_ZIP_TOTAL_BYTES,
@@ -121,10 +129,11 @@ from ir_collect.layout import (  # noqa: F401
 )
 from ir_collect.shaping import (  # noqa: F401
     SHAPERS,
-    _base_provenance,
+    _provenance,
     _nonzero,
     ingest_analysis_report_impl,
     shape_correlation,
+    shape_checked,
     shape_graph,
     shape_summary,
 )
@@ -153,13 +162,23 @@ def ir_response(
     target_type: str,
     target_identifier: str,
 ) -> Any:
-    return format_tool_response(
-        response_format,
-        tool=f"ir-collect/{tool_name}",
-        target_type=target_type,
-        target_identifier=target_identifier,
-        data=data,
-    )
+    # Engine summaries and ingested reports carry evidence text: one size budget
+    # covers the whole envelope, including fields added after shaping. The
+    # envelope around data (target, its copy of provenance) varies, so measure
+    # the finished envelope and shrink the data budget if it is still too big.
+    data_budget = DATA_BUDGET_CHARS
+    while True:
+        response = format_tool_response(
+            response_format,
+            tool=f"ir-collect/{tool_name}",
+            target_type=target_type,
+            target_identifier=target_identifier,
+            data=bound_response(data, data_budget),
+        )
+        size = len(json.dumps(response, default=str))
+        if size <= MAX_RESPONSE_CHARS or data_budget <= MIN_DATA_BUDGET_CHARS:
+            return response
+        data_budget = max(data_budget - (size - MAX_RESPONSE_CHARS) - 1_000, MIN_DATA_BUDGET_CHARS)
 
 
 def load_config() -> Config:
@@ -329,7 +348,7 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
                 "input_layout": input_layout,
             }
         try:
-            data = read_json_file(out_path)
+            data = read_json_file(out_path, MAX_ENGINE_SUMMARY_BYTES)
         except (ValueError, OSError) as exc:
             return {"error": f"could not read/parse summary JSON: {exc}", "exit_code": rc, "input_layout": input_layout}
         provenance = {
@@ -338,7 +357,7 @@ def analyze_artifact_folder_impl(cfg: Config, folder_path: str, work_on_copy: bo
             "exit_code": rc,
             "analyzer_sha256": integrity["sha256"],
         }
-        result = shape_summary(data, provenance)
+        result = shape_checked(shape_summary, data, provenance)
         result["input_layout"] = input_layout
         if copy_summary is not None:
             result["copy_summary"] = copy_summary
@@ -393,7 +412,7 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
                     "exit_code": rc, "stdout": out_txt[:2000], "stderr": err_txt[:2000],
                     "input_layout": input_layout}
         try:
-            data = read_json_file(out_path)
+            data = read_json_file(out_path, MAX_ENGINE_SUMMARY_BYTES)
         except (ValueError, OSError) as exc:
             return {"error": f"could not read/parse summary JSON: {exc}", "exit_code": rc,
                     "input_layout": input_layout}
@@ -401,7 +420,8 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
             source_zip_digest_after = sha256_file(p)
         except OSError as exc:
             return {"error": f"could not hash source ZIP after analysis: {exc}", "exit_code": rc}
-        result = shape_summary(
+        result = shape_checked(
+            shape_summary,
             data,
             {
                 "analyzed_copy": True,
@@ -457,14 +477,14 @@ def _run_multi_folder(cfg: Config, folder_paths: list[str], work_on_copy: bool,
             return {"error": "IR_Collect produced no output JSON.", "exit_code": rc,
                     "stdout": out_txt[:2000], "stderr": err_txt[:2000]}
         try:
-            data = read_json_file(out_path)
+            data = read_json_file(out_path, MAX_ENGINE_SUMMARY_BYTES)
         except (ValueError, OSError) as exc:
             return {"error": f"could not read/parse output JSON: {exc}", "exit_code": rc}
         prov = {"analyzed_copy": bool(work_on_copy),
                 "source_folders": [str(_resolve(f)) for f in folder_paths],
                 "exit_code": rc,
                 "analyzer_sha256": integrity["sha256"]}
-        return shaper(data, prov)
+        return shape_checked(shaper, data, prov)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
