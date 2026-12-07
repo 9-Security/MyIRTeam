@@ -9,7 +9,20 @@ Rules this module keeps:
 
 - Values are never rewritten. Fields are split on TAB only (no CSV quote
   processing, which would silently drop quotes from launch strings). Outer
-  quotes are removed only when the whole output uses fully quoted fields.
+  quotes are removed only when the whole output uses fully quoted fields; that
+  output is read quote-aware, so a quoted value may hold tabs and line breaks.
+- A value with an embedded tab or line break can shift fields into the wrong
+  columns. Such rows are never left unflagged: a row whose field count differs
+  from the header is flagged and its flags are checked against every field, and
+  tab-less lines that follow a row are kept with that row, flagged, and
+  checked too. Those lines do not count against the row limit.
+- Residual limit of the tab-delimited format: a value that holds a line break
+  followed by a complete, correctly sized line forges a well-formed row, and
+  such lines still count against the row limit. The program at the start of a
+  launch string stays in its column and is still checked, but arguments can be
+  moved out of view. Collecting with ``autorunsc -x`` (XML, values escaped)
+  removes this; until then, a truncated snapshot or an unexpected row with no
+  matching Entry Location should be re-collected per category selector.
 - Flags are factual, explainable row attributes used to prioritise review.
   They are not risk scores or verdicts. An unflagged row is not "benign"; the
   summary reports per-category unflagged counts so coverage stays explicit.
@@ -20,7 +33,10 @@ Rules this module keeps:
 from __future__ import annotations
 
 from collections import OrderedDict
+from collections.abc import Iterator
+import csv
 import hashlib
+import io
 import re
 import threading
 from typing import Any
@@ -35,6 +51,11 @@ MAX_PAGE_LIMIT = 500
 SNAPSHOT_CACHE_SIZE = 8
 MAX_CACHED_ROWS = 100000
 MAX_SNAPSHOT_ROWS = 50000
+MAX_CONTINUATION_LINES_KEPT = 20
+MAX_CONTINUATION_CHARS_KEPT = 4000
+# Text of a shifted row that the path and launch checks scan; past it, the row is
+# still flagged by field_count_mismatch or line_continuation.
+MAX_SCAN_CHARS = 65536
 SNAPSHOT_ID_RE = re.compile(r"^ars_[0-9a-f]{32}$")
 
 # Normalised key -> accepted header names (case-insensitive).
@@ -107,6 +128,16 @@ FLAG_DESCRIPTIONS = {
     "script_host_launcher": "Launch string invokes a script host or a commonly abused system binary.",
     "script_file_target": "Launch string or image path references a script file type.",
     "encoded_or_remote_reference": "Launch string has an encoded-command switch, base64 decoding, a URL, or a UNC path.",
+    "field_count_mismatch": (
+        "The row has a different number of fields than the header, so values may sit in the "
+        "wrong columns (for example a value with an embedded tab or line break). The other "
+        "flags were checked against every field of the row."
+    ),
+    "line_continuation": (
+        "Lines without a tab followed this row, so a value probably contains a line break. "
+        "They are kept in values['_continuation_lines'] and the other flags were checked "
+        "against them too."
+    ),
 }
 COUNTED_ONLY_FLAGS = {"disabled": "The entry is disabled."}
 
@@ -119,6 +150,31 @@ def _strip_quotes(value: str) -> str:
     if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
         return value[1:-1].replace('""', '"')
     return value
+
+
+def _quoted_records(body: str, first_line: int) -> Iterator[tuple[int, list[str], str]]:
+    """Yield (line number, fields, text) for fully quoted output; quoted values may hold tabs and line breaks."""
+    reader = csv.reader(io.StringIO(body), delimiter="\t", quotechar='"', doublequote=True, strict=False)
+    consumed = 0
+    for fields in reader:
+        yield first_line + consumed, fields, "\t".join(fields)
+        consumed = reader.line_num
+
+
+def _plain_records(lines: list[str], first_line: int) -> Iterator[tuple[int, list[str], str]]:
+    for offset, line in enumerate(lines):
+        yield first_line + offset, line.split("\t"), line
+
+
+def _attach_continuation(row: dict[str, Any], line: str) -> None:
+    """Keep a tab-less line with the row it follows (bounded); flags are recomputed once afterwards."""
+    kept = row["values"].setdefault("_continuation_lines", [])
+    row["continuation_line_count"] = row.get("continuation_line_count", 0) + 1
+    if len(kept) < MAX_CONTINUATION_LINES_KEPT:
+        kept.append(line[:MAX_CONTINUATION_CHARS_KEPT])
+    scan = row.get("_scan_text", "")
+    if len(scan) < MAX_SCAN_CHARS:
+        row["_scan_text"] = (scan + "\n" + line)[:MAX_SCAN_CHARS]
 
 
 def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
@@ -147,17 +203,37 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     parse_errors: list[str] = []
     truncated = False
-    for line_number, line in enumerate(lines[header_index + 1:], start=header_index + 2):
+    continuation_lines = 0
+    body_lines = lines[header_index + 1:]
+    split_on_tabs = not quoted
+    records: list[tuple[int, list[str], str]]
+    if quoted:
+        try:
+            records = list(_quoted_records("\n".join(body_lines), header_index + 2))
+        except csv.Error as exc:
+            # For example a value over the csv field size limit: fall back to
+            # tab splitting rather than losing the whole collection.
+            parse_errors.append(f"Quoted parsing failed ({exc}); fields were split on tabs instead.")
+            split_on_tabs = True
+            records = [
+                (number, [_strip_quotes(field) for field in fields], line)
+                for number, fields, line in _plain_records(body_lines, header_index + 2)
+            ]
+    else:
+        records = list(_plain_records(body_lines, header_index + 2))
+    for line_number, fields, line in records:
         if not line.strip():
+            continue
+        if split_on_tabs and "\t" not in line and rows:
+            continuation_lines += 1
+            _attach_continuation(rows[-1], line)
             continue
         if len(rows) >= MAX_SNAPSHOT_ROWS:
             truncated = True
             parse_errors.append(f"Row limit {MAX_SNAPSHOT_ROWS} reached; later rows were not parsed.")
             break
-        fields = line.split("\t")
-        if quoted:
-            fields = [_strip_quotes(field) for field in fields]
-        if len(fields) != len(columns):
+        mismatch = len(fields) != len(columns)
+        if mismatch:
             parse_errors.append(
                 f"line {line_number}: {len(fields)} field(s), header has {len(columns)}"
             )
@@ -177,8 +253,19 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
             "values": values,
             **normalised,
         }
+        if mismatch:
+            row["field_count_mismatch"] = True
+            row["_scan_text"] = "\t".join(fields)[:MAX_SCAN_CHARS]
         row["flags"] = row_flags(row)
         rows.append(row)
+    for row in rows:
+        if row.get("continuation_line_count"):
+            row["flags"] = row_flags(row)
+    if continuation_lines:
+        parse_errors.append(
+            f"{continuation_lines} line(s) without a tab were attached to the row before them "
+            "(a value probably contains a line break)."
+        )
     return {
         "columns": columns,
         "rows": rows,
@@ -189,9 +276,18 @@ def parse_autoruns_tsv(raw: str) -> dict[str, Any]:
 
 
 def row_flags(row: dict[str, Any]) -> list[str]:
-    """Return factual attribute flags for one parsed row."""
+    """Return factual attribute flags for one parsed row.
+
+    For a row whose fields may be shifted (wrong field count or attached
+    continuation lines), the path and launch checks also run over every field,
+    so a launch string pushed out of its column is still checked.
+    """
     image = str(row.get("image_path") or "")
     launch = str(row.get("launch_string") or "")
+    shifted = str(row.get("_scan_text") or "")
+    if shifted:
+        image = image + "\n" + shifted
+        launch = launch + "\n" + shifted
     flags: list[str] = []
     if "file not found" in image.lower():
         flags.append("image_file_not_found")
@@ -205,6 +301,10 @@ def row_flags(row: dict[str, Any]) -> list[str]:
         flags.append("script_file_target")
     if ENCODED_OR_REMOTE_RE.search(launch) or has_encoded_command_switch(launch):
         flags.append("encoded_or_remote_reference")
+    if row.get("field_count_mismatch"):
+        flags.append("field_count_mismatch")
+    if row.get("continuation_line_count"):
+        flags.append("line_continuation")
     if str(row.get("enabled") or "").strip().lower() == "disabled":
         flags.append("disabled")
     return flags
@@ -220,6 +320,11 @@ def project_row(row: dict[str, Any]) -> dict[str, Any]:
         if row.get(key) is not None:
             projected[key] = row[key]
     projected["flags"] = list(row.get("flags", []))
+    if row.get("continuation_line_count"):
+        projected["continuation_line_count"] = row["continuation_line_count"]
+        projected["continuation_lines"] = list(row["values"].get("_continuation_lines", []))
+    if "_extra_fields" in row.get("values", {}):
+        projected["extra_fields"] = list(row["values"]["_extra_fields"])
     return projected
 
 

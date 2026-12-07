@@ -9,6 +9,20 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Security
+
+- Autoruns summaries no longer leave a persistence entry unflagged when a value with an
+  embedded tab or line break shifts its fields into other columns. A row whose field count
+  differs from the header is flagged `field_count_mismatch`, and tab-less lines that follow a
+  row are kept with it and flagged `line_continuation`. Flags on such rows are checked against
+  every field, and continuation lines no longer use up the 50,000-row limit. Fully quoted
+  output is read quote-aware, and a quoted value over the csv field size limit falls back to
+  tab splitting instead of failing the collection. A forged, correctly sized line can still
+  move launch arguments out of view; the module documents this residual limit of the
+  tab-delimited format.
+
 ## 1.8.2 — 2026-12-07
 
 ### Added
