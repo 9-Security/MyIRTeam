@@ -497,6 +497,11 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     in_list = m.fit_records(dict(data, records=[{"RuleTitle": "t", "Events": [details]}], warnings=[]))
     event = in_list["records"][0]["Events"][0]
     assert isinstance(event, dict) and "k00" in event and event["_omitted_field_count"] > 0, event
+    # A nested list cut to fit keeps its items: the count marker cannot push it over the limit.
+    nested_list, _ = m.bound_row([["v" * 21] * 3000])
+    assert len(nested_list) == 1 and len(nested_list[0]) > 700, (len(nested_list), len(nested_list[0]))
+    assert nested_list[0][-1].endswith("ITEMS TRUNCATED]")
+    assert len(json.dumps(nested_list)) <= m.MAX_ROW_CHARS
     plain = m.fit_records(dict(data, records=[{"n": 1}], warnings=[]))
     assert "values_shortened" not in plain and plain["status"] == "SUCCESS"
     assert m.fit_records({"error": "boom"}) == {"error": "boom"}
@@ -567,6 +572,16 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     # The size cap drops other levels before high and critical ones, but keeps the busiest few.
     other_levels = [entry for entry in summary["rule_title_counts"] if entry["level"] != "high"]
     assert len(other_levels) == m.PROTECTED_BUSIEST_TITLES, len(other_levels)
+    # Among the busiest few, a high-count critical title outlives long low-level ones.
+    busy = m.RuleTitleCounter()
+    for _ in range(50):
+        busy.add({"RuleTitle": "Security Log Cleared", "Level": "crit"})
+    for index in range(9):
+        for _ in range(10):
+            busy.add({"RuleTitle": f"{index}" + "\u65e5" * 250, "Level": "low"})
+    fitted = busy.summary()["rule_title_counts"]
+    assert fitted[0]["rule_title"] == "Security Log Cleared", [entry["level"] for entry in fitted]
+    assert len(json.dumps(fitted)) <= m.MAX_RULE_TITLE_COUNTS_CHARS
 
     long_titles = m.RuleTitleCounter()
     for index in range(300):

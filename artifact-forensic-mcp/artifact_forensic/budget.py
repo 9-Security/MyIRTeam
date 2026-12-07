@@ -186,7 +186,8 @@ def _bound_value(value: Any, limit: int) -> Any:
         return value
     if isinstance(value, dict):
         kept: dict[str, Any] = {}
-        used = _size({"_omitted_field_count": 0})
+        # Reserve the widest possible count, so the marker cannot push the result past limit.
+        used = _size({"_omitted_field_count": len(value)})
         omitted = 0
         for key, item in value.items():
             room = limit - used - _size({key: None})
@@ -203,7 +204,7 @@ def _bound_value(value: Any, limit: int) -> Any:
         return kept
     if isinstance(value, list):
         items: list[Any] = []
-        used = _size(["[0 ITEMS TRUNCATED]"])
+        used = _size([f"[{len(value)} ITEMS TRUNCATED]"])
         for item in value:
             room = limit - used
             if _size(item) > room and isinstance(item, (dict, list)) and room >= MIN_NESTED_CHARS:

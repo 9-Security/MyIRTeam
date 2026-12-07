@@ -109,6 +109,7 @@ from artifact_forensic.budget import (  # noqa: F401
     MEMBERS,
     RECORDS,
     SHORTENED_PREFIX,
+    bound_row,
     fit_files,
     fit_members,
     fit_page_to_budget,

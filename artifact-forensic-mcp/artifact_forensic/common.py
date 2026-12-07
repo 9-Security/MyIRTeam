@@ -185,10 +185,12 @@ def _fit_rule_titles(
     def is_severe(key: tuple[str, str]) -> bool:
         return key[1].casefold() in SEVERE_LEVELS
 
-    # Drop order: other titles outside the busiest few, then high and critical, then the rest.
+    # Drop order: titles outside the busiest few (other levels, then high and critical),
+    # then the busiest few (other levels, then high and critical).
     passes = (
         lambda key: not is_severe(key) and key not in busiest,
-        is_severe,
+        lambda key: is_severe(key) and key not in busiest,
+        lambda key: not is_severe(key),
         lambda key: True,
     )
     for droppable in passes:
