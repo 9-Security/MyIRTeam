@@ -13,6 +13,8 @@ from __future__ import annotations
 import functools
 import hashlib
 import inspect
+import json
+import math
 import os
 import sys
 import threading
@@ -114,13 +116,17 @@ class SingleUseRequestStateCodec:
     a lost final round fails closed and the client asks again.
 
     The wrapped codec authenticates first, so only tokens this process minted are
-    remembered; entries are dropped once older than the state's lifetime.
+    remembered. A token is identified by its decrypted payload, not by its text, so
+    a second encoding of the same ciphertext cannot pass as new even with a lenient
+    codec. An entry is dropped only when it is older than the state's lifetime on
+    the monotonic clock and the payload's own wall-clock ``exp`` (which the SDK
+    checks) has also passed, so a wall clock set back cannot revive a used token.
     """
 
     def __init__(self, inner: RequestStateCodec, ttl_seconds: float) -> None:
         self._inner = inner
         self._ttl = ttl_seconds
-        self._used: dict[str, float] = {}
+        self._used: dict[str, tuple[float, float | None]] = {}
         self._lock = threading.Lock()
 
     def seal(self, payload: bytes) -> str:
@@ -128,16 +134,33 @@ class SingleUseRequestStateCodec:
 
     def unseal(self, token: str) -> bytes:
         payload = self._inner.unseal(token)
-        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(payload).hexdigest()
         now = time.monotonic()
+        wall_now = time.time()
         with self._lock:
-            expired = [key for key, used_at in self._used.items() if now - used_at > self._ttl]
+            expired = [
+                key
+                for key, (used_at, expires_at) in self._used.items()
+                if now - used_at > self._ttl and (expires_at is None or wall_now > expires_at)
+            ]
             for key in expired:
                 del self._used[key]
             if digest in self._used:
                 raise InvalidRequestState("request state already used")
-            self._used[digest] = now
+            self._used[digest] = (now, _payload_expiry(payload))
         return payload
+
+
+def _payload_expiry(payload: bytes) -> float | None:
+    """The wall-clock ``exp`` the SDK seals into request state, if readable."""
+    try:
+        claims = json.loads(payload)
+    except (UnicodeDecodeError, ValueError):
+        return None
+    expiry = claims.get("exp") if isinstance(claims, dict) else None
+    if isinstance(expiry, bool) or not isinstance(expiry, (int, float)) or not math.isfinite(expiry):
+        return None
+    return float(expiry)
 
 
 def single_use_request_state_security() -> RequestStateSecurity:
