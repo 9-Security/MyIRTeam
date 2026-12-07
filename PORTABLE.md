@@ -77,10 +77,12 @@ To generate only one client format, use `--client codex`, `--client claude`,
 `--client cursor`, `--client agy`, or `--client generic`; then `--output <path>`
 can also set the output file.
 
-## Moving the project or changing the USB drive letter
+## Moving the project, changing the drive letter, or upgrading
 
 Nothing inside the project needs to change. Just run this once more in the new
-location:
+location, and after each upgrade (the generated configs now start the
+launcher with `python -B -E`, which ignores `PYTHONPATH` and other `PYTHON*`
+variables; older configs keep working without that protection):
 
 ```powershell
 python portable_setup.py
