@@ -1,0 +1,3 @@
+$ python -m mcp_evidence_ledger verify <ledger> --anchor 12:<prev_record_hash from the report>
+{"path": "20261207T035905Z-1952-d540a86ba9bd.jsonl", "status": "VALID", "session_id": "ledger_59dc0a1f025f40b69af9d540a86ba9bd", "records": 13, "last_record_hash": "96420c20543c203896dd55308973e217787284a46eccf50b8ca685235ca58024", "anchors_checked": 1, "errors": []}
+exit=0

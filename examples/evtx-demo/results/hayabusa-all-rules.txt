@@ -1,0 +1,19 @@
+Hayabusa v3.10.0, file: ID4674,5142-Mimikatz print spool privileges requested.evtx
+(copied as printspool.evtx; summary of the two JSONL outputs, one alert per line)
+SHA-256 01a103032a0e14ad6bfb999b00a155a5e5efd5e03d0c9cd129e0bbb6387dec4b
+
+Same arguments as artifact-forensic, with and without -A (--enable-all-rules):
+
+$ hayabusa json-timeline -f printspool.evtx -L -o without.jsonl -w -q -N -K -O -C -m low -p standard
+alerts: 0
+
+$ hayabusa json-timeline -f printspool.evtx -L -o with.jsonl -w -q -N -K -O -C -m low -p standard -A
+alerts: 4
+  high | Mimikatz Use | EventID 4674 | Channel: Sec
+  high | Mimikatz Use | EventID 5142 | Channel: Sec
+  high | Mimikatz Use | EventID 4674 | Channel: Sec
+  high | Mimikatz Use | EventID 5142 | Channel: Sec
+
+Without -A, Hayabusa picks rules by the channels it detects in the file, and the
+"Mimikatz Use" rule was not among them. MyIRTeam passes -A since 1.8.0, a fix found by the
+phase A validation (see VALIDATION.md).

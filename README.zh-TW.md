@@ -33,6 +33,8 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 
 [合成示範案例](examples/demo-case/README.zh-TW.md)帶你走過一起虛構的跨兩台主機入侵（巨集文件、編碼 PowerShell、排程工作、以服務帳號橫向移動、新增服務），任何作業系統都能執行，不需要 `9SEC_EvidW.exe` 或真實證據。可以把 agent 的結果和[報告範例](examples/demo-case/example-report.md)比較；範例依照所有 workflow 共用的[調查報告範本](templates/report-template.md)撰寫。
 
+[EVTX 示範](examples/evtx-demo/README.zh-TW.md)是在真實橫向移動的公開記錄檔上錄製的一次執行：包含調查報告、一次被拒絕的繞過 MCP 工具讀取證據嘗試、hook 對這些呼叫的回應，以及這次執行的保管鏈 ledger 驗證結果，連單一字元的竄改都能抓到。
+
 ## Agent-neutral 核心
 
 ```text
@@ -195,6 +197,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # installed pinned 9SEC
 - 以公開 DFIR 資料集驗證:[`VALIDATION.md`](VALIDATION.md)（英文，為準）／[`VALIDATION.zh-TW.md`](VALIDATION.zh-TW.md)（中文翻譯）
 - 調查報告範本:[`templates/report-template.md`](templates/report-template.md)
 - 合成示範案例與上手指南:[`examples/demo-case/`](examples/demo-case/README.zh-TW.md)
+- 公開 EVTX 錄製示範:[`examples/evtx-demo/`](examples/evtx-demo/README.zh-TW.md)
 - Evidence／Workflow schemas:[`schemas/`](schemas/)
 - 機器可讀工作流:[`workflows/`](workflows/)
 - 外部工具放置規範:[`External Tools/README.md`](External%20Tools/README.md)

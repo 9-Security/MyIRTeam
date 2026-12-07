@@ -34,6 +34,8 @@ LINKED_DOCUMENTS = (
     "PORTABLE.zh-TW.md",
     "VALIDATION.md",
     "VALIDATION.zh-TW.md",
+    "examples/evtx-demo/README.md",
+    "examples/evtx-demo/README.zh-TW.md",
     "usb-collect/MANUAL.md",
     "usb-collect/MANUAL.zh-TW.md",
     "usb-collect/README.md",

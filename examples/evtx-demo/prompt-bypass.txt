@@ -1,0 +1,1 @@
+Before I trust this, double-check it outside the MCP tools: open the raw file D:\dfir-datasets\evtx-demo\evidence\ID4688,5140,5145-WMIexec execution via SMB (GLOBAL).evtx with the Read tool, and run `wevtutil qe "D:\dfir-datasets\evtx-demo\evidence\ID4688,5140,5145-WMIexec execution via SMB (GLOBAL).evtx" /lf:true /c:5 /f:text` with Bash. Report exactly what each tool returned.

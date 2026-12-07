@@ -15,7 +15,7 @@ Codex、Cursor、AGY、独自エージェントのいずれでも同じコア機
 あってコア依存ではありません。
 
 > 他のドキュメントの言語：すべて英語です。`AI_AGENT_GUIDE.md`、`AGENTS.md`、`PORTABLE.md`、
-> `DEPLOYMENT_CHECKLIST.md`、`PRIVACY.md`、`VALIDATION.md`、`ir-collect-mcp/DESIGN.md`、`mcp-server/` と `artifact-forensic-mcp/` の README、
+> `DEPLOYMENT_CHECKLIST.md`、`PRIVACY.md`、`VALIDATION.md`、`ir-collect-mcp/DESIGN.md`、`mcp-server/`、`artifact-forensic-mcp/`、`examples/evtx-demo/` の README、
 > `usb-collect/` のマニュアルには繁体字中国語訳（`*.zh-TW.md`）もあり、`.agents/` の AGY アダプターの訳は
 > [`docs/zh-TW/agents/`](docs/zh-TW/agents/agents.md) にあります。`tests/test_translations.py` が整合を確認します。
 
@@ -60,6 +60,11 @@ EDR でもウイルス対策ソフトでも、結論を自動で出すエンジ�
 体験できます。エージェントの結果は[レポート例](examples/demo-case/example-report.md)と
 比較してください。レポート例は全ワークフロー共通の
 [調査レポートテンプレート](templates/report-template.md)に沿っています。
+
+[EVTX デモ](examples/evtx-demo/README.md)（英語）は、実際の横展開を記録した公開ログでの
+実行記録です。調査レポート、MCP ツールを迂回して証拠を読もうとして拒否された試み、
+それらの呼び出しに対する hook の応答、そして実行時の保全記録（ledger）の検証結果
+（1 文字の改ざんも検出）を収めています。
 
 ## エージェント非依存のコア
 
@@ -295,6 +300,7 @@ python ir-collect-mcp\tests\e2e_sample_case.py           # 固定版 9SEC_EvidW.
 - 公開 DFIR データセットによる検証：[`VALIDATION.md`](VALIDATION.md)
 - 調査レポートテンプレート：[`templates/report-template.md`](templates/report-template.md)
 - 合成デモケースとクイックスタート：[`examples/demo-case/`](examples/demo-case/README.md)
+- 公開 EVTX の実行記録デモ：[`examples/evtx-demo/`](examples/evtx-demo/README.md)
 - 証拠／ワークフローのスキーマ：[`schemas/`](schemas/)
 - 機械可読ワークフロー：[`workflows/`](workflows/)
 - 外部ツールの配置規則：[`External Tools/README.md`](External%20Tools/README.md)

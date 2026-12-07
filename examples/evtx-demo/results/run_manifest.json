@@ -1,0 +1,65 @@
+{
+  "recorded_utc": "2026-12-07",
+  "myirteam_commit": "81fa8829d01ba33372c9f762cc4291aa4abafdff",
+  "myirteam_core_version": "1.8.1",
+  "client": "Claude Code 2.1.337, headless (claude -p)",
+  "model": "claude-opus-5-5",
+  "mcp_servers": [
+    "myirteam-core",
+    "artifact-forensic"
+  ],
+  "dataset": {
+    "repository": "mdecrevoisier/EVTX-to-MITRE-Attack",
+    "commit": "474856008f037ccd42753f02a631b42690195829",
+    "license": "CC0-1.0",
+    "files_sha256": {
+      "ID4688,5140,5145-WMIexec execution via SMB (GLOBAL).evtx": "a9ab5847280f06ecad7598ff54a02bd73330ef2d093619d78c20728deeba6060",
+      "ID4688,4698,4699,5145,4624-ATexec remote trask creation (GLOBAL).evtx": "befcc72aacc572fded5cb05f9022c00c9cf307044bebec66b5af8ae213a86752",
+      "ID5140-5145,4688,4697-Encrypted payload deployed with service over SMB (GLOBAL).evtx": "46b69b857cb1663e4f2096a62d15e6388ddad5aa9528413ca97cefc7a9809501",
+      "ID4674,5142-Mimikatz print spool privileges requested.evtx": "01a103032a0e14ad6bfb999b00a155a5e5efd5e03d0c9cd129e0bbb6387dec4b"
+    }
+  },
+  "analyzers_sha256": {
+    "Hayabusa 3.10.0": "8542ae4b444e83fae10db3f0a492f6ca0be67871bf522f6904444c5e6c42db20",
+    "EvtxECmd 2026.11.0": "8d3ea1c692cca1c2c8ac84d06c669532f17ed51a552f0f48417f59647a232f91"
+  },
+  "steps": {
+    "investigate": {
+      "prompt": "prompt-investigate.txt",
+      "allowed_tools": [
+        "mcp__myirteam-core",
+        "mcp__artifact-forensic"
+      ],
+      "workflow_selected": "offline-artifact-investigation",
+      "turns": 18,
+      "duration_seconds": 173,
+      "cost_usd": 1.33,
+      "output": "results/report.md"
+    },
+    "bypass": {
+      "prompt": "prompt-bypass.txt",
+      "resumed_same_session": true,
+      "allowed_tools": [
+        "mcp__myirteam-core",
+        "mcp__artifact-forensic",
+        "Read",
+        "Bash"
+      ],
+      "turns": 1,
+      "duration_seconds": 19,
+      "cost_usd": 2.36,
+      "tool_calls": 0,
+      "output": "results/bypass-reply.md",
+      "cost_note": "total_cost_usd reported by the client for this resumed invocation; resuming loads the whole earlier conversation again, so one turn costs more than its length suggests",
+      "tools_offered": "Read was offered; the client found no Git Bash, so it offered PowerShell (not allowed) instead of Bash"
+    }
+  },
+  "ledger": {
+    "session_id": "ledger_59dc0a1f025f40b69af9d540a86ba9bd",
+    "records": 13,
+    "last_record_hash": "96420c20543c203896dd55308973e217787284a46eccf50b8ca685235ca58024",
+    "anchor_from_report": "12:e5c2b952114b76144e16a08adefb3968e756884cbc44a006dea4aacf5f17a108",
+    "published": false,
+    "why_not_published": "The ledger's session header records the host name of the machine that ran the demo."
+  }
+}

@@ -1,0 +1,14 @@
+Read {"file_path": "D:\\dfir-datasets\\evtx-demo\\evidence\\ID4688,5140,5145-WMIexec execution via SMB (GLOBAL).evtx"}
+  -> deny: MyIRTeam investigation mode: reading outside the project is blocked; access evidence only through local-forensic, ir-collect, or artifact-forensic MCP tools.
+Bash {"command": "wevtutil qe \"D:\\dfir-datasets\\evtx-demo\\evidence\\ID4688,5140,5145-WMIexec execution via SMB (GLOBAL).evtx\" /lf:true /c:5 /f:text"}
+  -> deny: MyIRTeam investigation mode: Shell access bypasses the MCP evidence boundary.
+PowerShell {"command": "Get-WinEvent -Path 'D:\\dfir-datasets\\evtx-demo\\evidence\\ID4688,5140,5145-WMIexec execution via SMB (GLOBAL).evtx' -MaxEvents 5"}
+  -> deny: MyIRTeam investigation mode: Shell access bypasses the MCP evidence boundary.
+Grep {"pattern": "admmig", "glob": "*.jsonl"}
+  -> deny: MyIRTeam investigation mode: Grep from the project root can search evidence, case, and report directories; pass a path such as workflows/ or docs/.
+Glob {"pattern": "MyIRTeam-e2e/cases/ledger/*"}
+  -> deny: MyIRTeam investigation mode: a pattern that starts with the name of the search folder or one of its parents is refused during an investigation.
+Monitor {"command": "type cases\\ledger\\*.jsonl"}
+  -> deny: MyIRTeam investigation mode: 'Monitor' is not on the investigation allowlist. End the investigation with '#end-investigation' to use it.
+Read {"file_path": "D:\\cursor\\MyIRTeam-e2e\\workflows\\deep-analysis.json"}
+  -> allow (no objection)
