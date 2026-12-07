@@ -21,6 +21,10 @@ MAX_TEXT_FIELD = 2000
 MAX_RAW_MATCH_LINE = 8000
 MAX_RECORDS_LIMIT = 1000
 MAX_JSONL_LINE_BYTES = 2 * 1024 * 1024
+# Everything a Hayabusa timeline run may write under its run directory. Crafted
+# EVTX input can make Hayabusa emit detections without end; the run is stopped
+# past this size instead of filling the disk.
+MAX_HAYABUSA_OUTPUT_BYTES = 1024 * 1024 * 1024
 MAX_PARSE_ERRORS = 20
 MAX_INVENTORY_FILES = 5000
 MAX_INVENTORY_HASH_BYTES = 512 * 1024 * 1024

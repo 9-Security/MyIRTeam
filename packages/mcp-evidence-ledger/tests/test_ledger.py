@@ -26,6 +26,7 @@ if not EXPECT_INSTALLED:
     sys.path.insert(0, str(PACKAGE_ROOT / "src"))
 
 import mcp_evidence_ledger as mel  # noqa: E402
+from mcp_evidence_ledger.canonical import record_digest  # noqa: E402
 
 if EXPECT_INSTALLED:
     assert not Path(mel.__file__).resolve().is_relative_to(PACKAGE_ROOT / "src"), mel.__file__
@@ -273,6 +274,11 @@ def test_verify_errors_and_cli(root: Path) -> None:
 
     foreign = json.loads(call)
     foreign["session_id"] = "ledger_other"
+    # A rehashed record whose seq is JSON true (== 1 in Python) must not verify.
+    boolean = json.loads(call)
+    assert boolean["seq"] == 1
+    boolean["seq"] = True
+    boolean["record_hash"] = record_digest(boolean)
     cases = {
         "missing": (root / "absent.jsonl", "No such file"),
         "empty": (write("empty.jsonl", []), "ledger is empty"),
@@ -281,6 +287,7 @@ def test_verify_errors_and_cli(root: Path) -> None:
         "object": (write("object.jsonl", [genesis, "[1]"]), "not an object"),
         "first": (write("first.jsonl", [call]), "first record is not session_start"),
         "session": (write("session.jsonl", [genesis, json.dumps(foreign)]), "session_id changed"),
+        "boolean": (write("boolean.jsonl", [genesis, json.dumps(boolean)]), "seq True"),
     }
     for name, (path, fragment) in cases.items():
         verdict = mel.verify_ledger_file(path)

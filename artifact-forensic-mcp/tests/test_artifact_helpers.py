@@ -90,6 +90,51 @@ def write_minimal_pe(path: Path) -> None:
     path.write_bytes(image)
 
 
+def write_overlapping_section_pe(path: Path, size: int, sections: int = 96, step: int = 4096) -> None:
+    """A PE whose sections each claim (nearly) the whole file (F-11: 96x entropy work).
+
+    With ``step`` > 0 every section has a distinct range, so none can reuse another's result.
+    """
+    write_minimal_pe(path)
+    image = bytearray(path.read_bytes()) + bytes(range(256)) * ((size - 0x400) // 256)
+    struct.pack_into("<H", image, 0x86, sections)
+    section_offset = 0x98 + 0xF0
+    for index in range(sections):
+        entry = section_offset + 40 * index
+        image[entry:entry + 8] = b".s%02d\x00\x00\x00" % index
+        raw_size = len(image) - step * (index + 1) if step else len(image)
+        struct.pack_into("<IIII", image, entry + 8, raw_size, 0x1000, raw_size, 0)
+    path.write_bytes(image)
+
+
+def check_overlapping_sections_bounded(m, cfg, evidence: Path) -> None:
+    import time
+
+    pe_file = evidence / "overlap.exe"
+    write_overlapping_section_pe(pe_file, 4 * 1024 * 1024)
+    started = time.perf_counter()
+    own_cfg = m.Config(evidence_roots=(evidence.resolve(),), work_dir=cfg.work_dir)
+    inspection = m.inspect_binary_file_impl(own_cfg, str(pe_file), False, 5)
+    elapsed = time.perf_counter() - started
+    pe = inspection["pe"]
+    assert pe["section_count"] == 96
+    entropies = [section["entropy"] for section in pe["sections"]]
+    # The budget is twice the file size: two near-whole-file ranges, then none.
+    assert entropies[:2] != [None, None] and entropies.count(None) == 94, entropies[:3]
+    observations = pe["structural_observations"]
+    assert "section_entropy_budget_exceeded" in observations
+    assert "section_entropy_not_computed:.s95" in observations
+    # Unbounded, 96 sections x 4 MiB took minutes; bounded, it is about two passes.
+    assert elapsed < 30, elapsed
+
+    # Identical ranges are read once and every section still gets its entropy.
+    same = evidence / "same_ranges.exe"
+    write_overlapping_section_pe(same, 4 * 1024 * 1024, step=0)
+    same_pe = m.inspect_binary_file_impl(own_cfg, str(same), False, 5)["pe"]
+    assert all(section["entropy"] is not None for section in same_pe["sections"])
+    assert "section_entropy_budget_exceeded" not in same_pe["structural_observations"]
+
+
 def main() -> None:
     m = _load_module()
     assert "myirteam-core" in m.mcp.instructions
@@ -291,6 +336,7 @@ def main() -> None:
         assert enrichment_inventory["artifact_candidate_counts"]["executable"] == 1
         assert enrichment_inventory["artifact_candidate_counts"]["registry_log"] == 3
         inspection = m.inspect_binary_file_impl(cfg, str(pe_file), True, 20)
+        check_overlapping_sections_bounded(m, cfg, evidence)
         assert inspection["status"] == "SUCCESS"
         assert inspection["detected_format"] == "windows_pe"
         assert inspection["pe"]["machine"] == "x64"
@@ -451,7 +497,7 @@ def main() -> None:
 
         seen_args: list[list[str]] = []
 
-        def fake_run(_cfg, args, *, timeout=None):
+        def fake_run(_cfg, args, *, timeout=None, run_dir=None):
             seen_args.append(list(args))
             if args == ["help"]:
                 return 0, "Hayabusa v3.10.0 - Test", ""

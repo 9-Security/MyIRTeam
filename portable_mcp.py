@@ -11,6 +11,11 @@ the server as a child on its own stdin/stdout/stderr, waits for it, and returns
 its exit code.  The launcher first joins a Job Object that kills its members
 when the launcher ends, so a client that terminates the launcher never leaves an
 orphaned server holding the pipes or the evidence ledger.
+
+The server runs with ``-E``, so PYTHONPATH, PYTHONSTARTUP and other PYTHON*
+variables inherited from the MCP client cannot add code to it; the generated
+configs start the launcher itself with ``-E`` too. Because ``-E`` also ignores
+PYTHONUTF8 and PYTHONUNBUFFERED, the server gets ``-X utf8 -u`` explicitly.
 """
 
 from __future__ import annotations
@@ -73,7 +78,7 @@ def launch_server(
     run_child: Callable[[list[str]], int] | None = None,
 ) -> int:
     """Start the server on this process's stdio; see the module docstring."""
-    command = [sys.executable, "-B", str(entrypoint)]
+    command = [sys.executable, "-B", "-E", "-X", "utf8", "-u", str(entrypoint)]
     if platform_name != "nt":
         execv(sys.executable, command)
         return 0

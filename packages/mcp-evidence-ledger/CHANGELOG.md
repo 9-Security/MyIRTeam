@@ -10,6 +10,8 @@ First standalone release, extracted from MyIRTeam's evidence ledger.
 - A value with a lone surrogate (legal in an NTFS file name) is encoded with
   `ensure_ascii=True` instead of failing, so such a call is still sealed.
   Other values keep their encoding, and existing ledgers verify unchanged.
+- `verify` requires `seq` to be an integer: a record whose `seq` is JSON
+  `true` or `false` (equal to 1 or 0 in Python) no longer verifies.
 - Ledger format `1.0`: hash-chained JSONL session files, `session_start`,
   `tool_call`, and `tool_exception` records. Ledgers written by MyIRTeam
   before the extraction verify unchanged.

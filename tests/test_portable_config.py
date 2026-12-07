@@ -145,7 +145,7 @@ def main() -> None:
         execv=lambda path, args: calls.append(("execv", list(args))),
         run_child=lambda args: calls.append(("child", list(args))) or 7,
     )
-    assert code == 7 and calls == [("child", [sys.executable, "-B", str(entry)])], calls
+    assert code == 7 and calls == [("child", [sys.executable, "-B", "-E", "-X", "utf8", "-u", str(entry)])], calls
     calls.clear()
     launcher.launch_server(
         entry,
@@ -153,7 +153,7 @@ def main() -> None:
         execv=lambda path, args: calls.append(("execv", list(args))),
         run_child=lambda args: calls.append(("child", list(args))) or 0,
     )
-    assert calls == [("execv", [sys.executable, "-B", str(entry)])], calls
+    assert calls == [("execv", [sys.executable, "-B", "-E", "-X", "utf8", "-u", str(entry)])], calls
     check_windows_child_dies_with_launcher(ROOT / "portable_mcp.py")
     check_windows_child_uses_launcher_pipes(ROOT / "portable_mcp.py")
 
@@ -166,7 +166,7 @@ def main() -> None:
     assert set(servers) == set(setup.SERVER_IDS)
     for server_id, server in servers.items():
         assert server["command"] == sys.executable
-        assert server["args"] == [str((ROOT / "portable_mcp.py").resolve()), server_id]
+        assert server["args"] == ["-B", "-E", str((ROOT / "portable_mcp.py").resolve()), server_id]
         assert server["env"]["MYIRTEAM_ROOT"] == str(ROOT)
 
     ir_env = servers["ir-collect"]["env"]
@@ -189,7 +189,7 @@ def main() -> None:
     # Committed reference configs are generated from the same manifest.
     assert setup.check_reference_configs(ROOT) == []
     reference = setup.build_reference_config(ROOT)
-    assert reference["mcpServers"]["ir-collect"]["args"] == ["portable_mcp.py", "ir-collect"]
+    assert reference["mcpServers"]["ir-collect"]["args"] == ["-B", "-E", "portable_mcp.py", "ir-collect"]
     with tempfile.TemporaryDirectory() as temp_dir:
         fake_root = Path(temp_dir)
         (fake_root / "External Tools").mkdir()

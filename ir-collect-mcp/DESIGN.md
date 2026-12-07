@@ -280,7 +280,7 @@ Put it at a fixed path as a build artifact and record its SHA-256 (in neither re
   "mcpServers": {
     "ir-collect": {
       "command": "python",
-      "args": ["portable_mcp.py", "ir-collect"],
+      "args": ["-B", "-E", "portable_mcp.py", "ir-collect"],
       "env": { "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1",
                "IRCOLLECT_EVIDENCE_ROOTS": "evidence" }
     }

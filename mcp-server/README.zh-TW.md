@@ -23,7 +23,7 @@
   "mcpServers": {
     "local-forensic": {
       "command": "python",
-      "args": ["portable_mcp.py", "local-forensic"],
+      "args": ["-B", "-E", "portable_mcp.py", "local-forensic"],
       "env": { "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1" }
     }
   }

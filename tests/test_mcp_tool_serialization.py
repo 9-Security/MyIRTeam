@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import os
 import sys
 import threading
@@ -89,6 +90,39 @@ def check_single_use_codec_and_guard() -> None:
     time.sleep(0.1)
     codec.unseal("other")  # prunes entries older than the lifetime
     assert "abc" not in str(codec._used) and len(codec._used) == 1
+
+    class Lenient(Echo):
+        """A codec that accepts several encodings of one payload."""
+
+        def unseal(self, token: str) -> bytes:
+            return token.strip().encode("ascii")
+
+    lenient = mcp_server.SingleUseRequestStateCodec(Lenient(), ttl_seconds=600)
+    lenient.unseal("xyz")
+    try:
+        lenient.unseal(" xyz ")
+    except InvalidRequestState:
+        pass
+    else:
+        raise AssertionError("another encoding of a used token must be refused")
+
+    # A used token stays remembered until its own wall-clock expiry has passed,
+    # even once the monotonic lifetime is over (a wall clock set back).
+    later = json.dumps({"exp": time.time() + 3600}).replace(" ", "")
+    expiring = mcp_server.SingleUseRequestStateCodec(Echo(), ttl_seconds=0.05)
+    expiring.unseal(later)
+    time.sleep(0.1)
+    try:
+        expiring.unseal(later)
+    except InvalidRequestState:
+        pass
+    else:
+        raise AssertionError("a token before its exp must stay single-use")
+    past = json.dumps({"exp": time.time() - 1}).replace(" ", "")
+    expiring.unseal(past)
+    time.sleep(0.1)
+    expiring.unseal("prune")
+    assert len(expiring._used) == 2  # "later" kept, "past" dropped, "prune" added
 
     server = mcp_server.create_myirteam_server("guard-test", instructions="test")
     try:

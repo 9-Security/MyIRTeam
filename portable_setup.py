@@ -130,6 +130,12 @@ def load_tool_pins(root: Path, *, prefer_local_pins: bool = True) -> dict[str, d
     return pins
 
 
+# Interpreter flags for the launcher: -E ignores PYTHONPATH and other PYTHON*
+# variables, so they cannot add code to the launcher (portable_mcp.py then
+# starts the server with -E as well).
+LAUNCHER_FLAGS = ["-B", "-E"]
+
+
 def _server_definitions(
     command: str,
     launcher: str,
@@ -147,7 +153,7 @@ def _server_definitions(
         elif server_id == "artifact-forensic":
             env["ARTIFACT_EVIDENCE_ROOTS"] = evidence_value
             env["YARA_RULE_ROOTS"] = rules_value
-        servers[server_id] = {"command": command, "args": [launcher, server_id], "env": env}
+        servers[server_id] = {"command": command, "args": [*LAUNCHER_FLAGS, launcher, server_id], "env": env}
     return {"mcpServers": servers}
 
 

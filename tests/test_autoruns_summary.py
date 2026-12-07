@@ -90,7 +90,117 @@ def test_parser() -> str:
 
     missing = autoruns.parse_autoruns_tsv("no header here\n")
     assert missing["columns"] == [] and missing["parse_errors"]
+    check_shifted_rows_stay_flagged(raw)
     return raw
+
+
+def check_shifted_rows_stay_flagged(raw: str) -> None:
+    """F-08: embedded tabs or line breaks must not hide a persistence entry from review."""
+    header = raw.split("\n")[0].rstrip("\r")
+    width = len(header.split("\t"))
+    # A forged, well-formed benign first half, then the real entry pushed left.
+    forged = "\t".join(
+        ["20240101-000000", "Task Scheduler", "\\Update", "enabled", "Scheduled Tasks", "System-wide",
+         "Update", "Microsoft Corporation", "c:\\windows\\system32\\svchost.exe", "10.0",
+         "c:\\windows\\system32\\svchost.exe"]
+    )
+    shifted = "20260101\tMicrosoft\tc:\\users\\bob\\appdata\\evil.exe\t1.0\tpowershell -enc SQBFAFgA"
+    parsed = autoruns.parse_autoruns_tsv(header + "\n" + forged + "\n" + shifted + "\n")
+    rows = parsed["rows"]
+    assert len(rows) == 2, rows
+    assert autoruns.review_flags(rows[0]) == [], "the forged half is well formed and benign"
+    hidden = rows[1]
+    assert {"field_count_mismatch", "user_or_shared_data_path", "script_host_launcher",
+            "encoded_or_remote_reference"} <= set(hidden["flags"]), hidden["flags"]
+
+    # A line break with no tab: the tail is kept with the row and still checked.
+    first = "\t".join(["t", "HKLM\\Run", "Upd", "enabled", "Logon", "System-wide", "desc"] + [""] * (width - 7))
+    tail = "c:\\users\\bob\\appdata\\x.exe /run"
+    parsed = autoruns.parse_autoruns_tsv(header + "\n" + first + "\n" + tail + "\n")
+    (row,) = parsed["rows"]
+    assert {"line_continuation", "user_or_shared_data_path"} <= set(row["flags"]), row["flags"]
+    assert row["values"]["_continuation_lines"] == [tail]
+    projected = autoruns.project_row(row)
+    assert projected["continuation_lines"] == [tail] and projected["continuation_line_count"] == 1
+
+    # Extra fields are reported with their count, capped in number and length.
+    wide = first + "\t" * 5000 + "\t" + "z" * 5000
+    (row,) = autoruns.parse_autoruns_tsv(header + "\n" + wide + "\n")["rows"]
+    projected = autoruns.project_row(row)
+    assert projected["extra_field_count"] == 5001
+    assert len(projected["extra_fields"]) == autoruns.MAX_EXTRA_FIELDS_SHOWN
+    wide_tail = autoruns.project_row(
+        autoruns.parse_autoruns_tsv(header + "\n" + first + "\t" + "z" * 5000 + "\n")["rows"][0]
+    )
+    assert len(wide_tail["extra_fields"][0]) == autoruns.MAX_EXTRA_FIELD_CHARS
+
+    # A long continuation tail is still scanned past the kept excerpt.
+    long_tail = "a" * 3000 + " c:\\users\\bob\\appdata\\late.exe"
+    (row,) = autoruns.parse_autoruns_tsv(header + "\n" + first + "\n" + long_tail + "\n")["rows"]
+    assert "user_or_shared_data_path" in row["flags"], row["flags"]
+    assert "_scan_parts" not in row and "_scan_size" not in row
+
+    # Padding with tab-less lines no longer uses up the row limit: later rows are parsed.
+    padding = "\n".join("x" for _ in range(60_000))
+    later = "\t".join(["t", "WMI", "Late", "enabled", "WMI", "System-wide", "", "", "", "", "cmd.exe /c x.bat"])
+    parsed = autoruns.parse_autoruns_tsv(header + "\n" + first + "\n" + padding + "\n" + later + "\n")
+    assert parsed["truncated"] is False
+    assert [row["entry"] for row in parsed["rows"]] == ["Upd", "Late"]
+    assert parsed["rows"][0]["continuation_line_count"] == 60_000
+    assert len(parsed["rows"][0]["values"]["_continuation_lines"]) == autoruns.MAX_CONTINUATION_LINES_KEPT
+
+    # Quoted output is read quote-aware: a quoted tab or line break stays inside its value.
+    def quote(fields: list[str]) -> str:
+        return "\t".join('"' + field.replace('"', '""') + '"' for field in fields)
+
+    columns = header.split("\t")
+    values = ["t", "HKLM\\Run", "Q", "enabled", "Logon", "System-wide", "line one\nline\ttwo"] + [""] * (width - 7)
+    values[-1] = '"c:\\users\\bob\\q.exe" -x'
+    parsed = autoruns.parse_autoruns_tsv(quote(columns) + "\n" + quote(values) + "\n" + quote(values) + "\n")
+    assert parsed["quoted_fields"] is True and parsed["parse_errors"] == [], parsed["parse_errors"]
+    assert len(parsed["rows"]) == 2
+    assert parsed["rows"][0]["description"] == "line one\nline\ttwo"
+    assert parsed["rows"][0]["launch_string"] == '"c:\\users\\bob\\q.exe" -x'
+    assert [row["line_number"] for row in parsed["rows"]] == [2, 4], "line numbers count physical lines"
+
+    # A quoted value past the csv field size limit must not fail the whole parse.
+    huge = list(values)
+    huge[-1] = "C:\\Windows\\System32\\svchost.exe " + "A" * 140_000
+    later = list(values)
+    later[2] = "Later"
+    later[-1] = "powershell -enc SQBFAFgA"
+    parsed = autoruns.parse_autoruns_tsv(quote(columns) + "\n" + quote(huge) + "\n" + quote(later) + "\n")
+    assert any("Quoted parsing failed" in error for error in parsed["parse_errors"]), parsed["parse_errors"]
+    # The fallback splits on tabs, so the quoted line break in the description
+    # splits rows again; every fragment stays flagged and the command is caught.
+    assert all(autoruns.review_flags(row) for row in parsed["rows"]), parsed["rows"]
+    assert any("encoded_or_remote_reference" in row["flags"] for row in parsed["rows"])
+
+    # Malformed quoting (text after a closing quote) must not absorb later lines
+    # into one field: the parser falls back to tab splitting and flags them.
+    malformed = list(values)
+    malformed[6] = 'desc'
+    bad_line = quote(malformed).replace('"desc"', '"desc"x', 1)
+    hidden = "powershell -enc SQBFAFgA"
+    parsed = autoruns.parse_autoruns_tsv(quote(columns) + "\n" + bad_line + "\n" + hidden + "\n")
+    assert any("Quoted parsing failed" in error for error in parsed["parse_errors"]), parsed["parse_errors"]
+    assert any("encoded_or_remote_reference" in row["flags"] for row in parsed["rows"]), parsed["rows"]
+    unterminated = quote(columns) + "\n" + quote(values)[:-1] + "\n" + hidden + "\n"
+    parsed = autoruns.parse_autoruns_tsv(unterminated)
+    assert any("Quoted parsing failed" in error for error in parsed["parse_errors"]), parsed["parse_errors"]
+    assert any("encoded_or_remote_reference" in row["flags"] for row in parsed["rows"]), parsed["rows"]
+
+    # Quoted output made of blank lines is consumed lazily.
+    import tracemalloc
+
+    blank_body = quote(columns) + "\n" + quote(values) + "\n" * 400_000
+    tracemalloc.start()
+    parsed = autoruns.parse_autoruns_tsv(blank_body)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert len(parsed["rows"]) == 1
+    # About 21x here (the split line list); a list of records costs about 150x.
+    assert peak < 40 * len(blank_body), (peak, len(blank_body))
 
 
 def test_summary_and_pages(raw: str) -> None:
@@ -109,10 +219,11 @@ def test_summary_and_pages(raw: str) -> None:
     assert summary["output_text_sha256"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
     # disabled is counted but does not make a row "flagged".
     assert summary["flag_counts"]["disabled"] == 1
-    assert summary["flagged_row_count"] == 5
+    # The malformed last line ("truncated<TAB>line") is flagged as field_count_mismatch.
+    assert summary["flagged_row_count"] == 6
     assert summary["flagged_rows_truncated"] is True
     assert [row["entry"] for row in summary["flagged_rows"]] == ["ConsumerX", "\\Maintenance\\Sync"]
-    assert summary["unflagged_counts_by_category"] == {"(no category)": 1, "Services": 1}
+    assert summary["unflagged_counts_by_category"] == {"Services": 1}
     assert "verdict" in summary["note"]
 
     snapshot = {
@@ -145,7 +256,7 @@ def test_summary_and_pages(raw: str) -> None:
     assert autoruns.build_page(snapshot, offset=0, limit=50, category="(no category)")["total_matching"] == 1
     assert page["rows_truncated"] is False
     flagged = autoruns.build_page(snapshot, offset=0, limit=50, flagged_only=True)
-    assert flagged["total_matching"] == 5
+    assert flagged["total_matching"] == 6
     assert all(row["values"] for row in flagged["rows"])
 
     store = autoruns.AutorunsSnapshotStore(capacity=2)

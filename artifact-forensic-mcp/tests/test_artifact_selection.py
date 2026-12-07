@@ -281,8 +281,9 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
 
 
 def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    def fake_hayabusa(config, args):
+    def fake_hayabusa(config, args, *, run_dir=None):
         output = Path(args[args.index("-o") + 1])
+        output.parent.mkdir(parents=True, exist_ok=True)
         lines = [{"EventID": 4625, "Level": "low", "n": n} for n in range(3)]
         lines.append({"EventID": 7045, "Level": "high", "n": 3})
         output.write_text("\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8")
@@ -365,6 +366,42 @@ def check_inventory(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> No
     m.CONFIG = cfg
     envelope = m.inventory_archive_members(str(archive), 2, False, "evidence_v1", 0, None, "ntfs")
     assert envelope["status"] == "SUCCESS", envelope
+
+
+def check_hayabusa_output_bound(m: types.ModuleType, cfg: Any, root: Path) -> None:
+    """A timeline run that writes past MAX_HAYABUSA_OUTPUT_BYTES is killed (F-11)."""
+    import dataclasses
+    import subprocess
+
+    flooder = (
+        "import sys, time\n"
+        "out = open(sys.argv[sys.argv.index('-o') + 1], 'wb')\n"
+        "while True:\n"
+        "    out.write(b'{\"RuleTitle\": \"x\"}\\n' * 4096); out.flush(); time.sleep(0.01)\n"
+    )
+    script = root / "flood_hayabusa.py"
+    script.write_text(flooder, encoding="utf-8")
+    python_cfg = dataclasses.replace(cfg, exe_path=Path(sys.executable))
+    original = m.MAX_HAYABUSA_OUTPUT_BYTES
+    m.MAX_HAYABUSA_OUTPUT_BYTES = 64 * 1024
+    run_dir = root / "flood_run"
+    try:
+        m.run_hayabusa(python_cfg, [str(script), "-o", str(run_dir / "timeline.jsonl")], timeout=60, run_dir=run_dir)
+    except m.HayabusaOutputLimitError:
+        pass
+    else:
+        raise AssertionError("the flooding run was not stopped")
+    finally:
+        m.MAX_HAYABUSA_OUTPUT_BYTES = original
+    assert (run_dir / "timeline.jsonl").stat().st_size < 16 * 1024 * 1024
+    sleeper = root / "sleep_hayabusa.py"
+    sleeper.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+    try:
+        m.run_hayabusa(python_cfg, [str(sleeper)], timeout=1, run_dir=root / "sleep_run")
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise AssertionError("the sleeping run did not time out")
 
 
 def check_output_limit(m: types.ModuleType, root: Path) -> None:
@@ -506,8 +543,9 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     assert "values_shortened" not in plain and plain["status"] == "SUCCESS"
     assert m.fit_records({"error": "boom"}) == {"error": "boom"}
 
-    def fake_hayabusa(config, args):
+    def fake_hayabusa(config, args, *, run_dir=None):
         output = Path(args[args.index("-o") + 1])
+        output.parent.mkdir(parents=True, exist_ok=True)
         lines = [
             {"RuleTitle": "Logon Failure (Wrong Password)", "Level": "low", "Details": "d" * 2000, "n": n}
             for n in range(60)
@@ -540,9 +578,10 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     finally:
         m.run_hayabusa = original
 
-    def many_rules(config, args):
+    def many_rules(config, args, *, run_dir=None):
         # 80 busy low-level rules and one rare critical rule: the critical one must be listed.
         output = Path(args[args.index("-o") + 1])
+        output.parent.mkdir(parents=True, exist_ok=True)
         lines = [{"RuleTitle": f"Noisy rule {i:02d}", "Level": "low"} for i in range(80) for _ in range(3)]
         lines.append({"RuleTitle": "Security Log Cleared", "Level": "crit"})
         output.write_text("\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8")
@@ -664,6 +703,7 @@ def main() -> None:
         check_readers(m, root)
         check_output_limit(m, root)
         cfg, files = t.make_fixture(m, root)
+        check_hayabusa_output_bound(m, cfg, root)
         original_config = m.CONFIG
         try:
             m.CONFIG = cfg

@@ -187,17 +187,21 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
 # Analyzer paths with fake runners
 # --------------------------------------------------------------------------- #
 def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    state: dict[str, Any] = {"mode": "ok", "args": []}
+    state: dict[str, Any] = {"mode": "ok", "args": [], "run_dirs": []}
 
-    def fake_hayabusa(_cfg, args, *, timeout=None):
+    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None):
         state["args"].append(list(args))
+        state["run_dirs"].append(run_dir)
         mode = state["mode"]
         if mode == "timeout":
             raise subprocess.TimeoutExpired("hayabusa", 1)
         if mode == "oserror":
             raise OSError("cannot start")
+        if mode == "output_limit":
+            raise m.HayabusaOutputLimitError("Hayabusa output passed the limit and the run was stopped.")
         if mode in {"ok", "nonzero", "tamper"}:
             output = Path(args[args.index("-o") + 1])
+            output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(json.dumps({"RuleTitle": "Lead", "Level": "high"}) + "\n", encoding="utf-8")
         if mode == "tamper":
             files["evtx"].write_bytes(files["evtx"].read_bytes() + b"!")
@@ -229,6 +233,11 @@ def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> Non
         assert "exceeded the configured timeout" in m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))["error"]
         state["mode"] = "oserror"
         assert "execution failed" in m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))["error"]
+        state["mode"] = "output_limit"
+        limited = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))
+        assert "run was stopped" in limited["error"] and "min_level" in limited["details"], limited
+        # The timeline run is bounded: it gets a run_dir, which it creates itself.
+        assert state["run_dirs"][-1] is not None and not state["run_dirs"][-1].exists()
 
         state["mode"] = "tamper"
         tampered = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "medium", 5)
@@ -344,6 +353,53 @@ def check_capa_and_yara(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -
     assert_no_run_dirs(cfg)
 
 
+def check_archive_cleanup_on_crash(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    """An analyzer that raises an unexpected exception leaves no extracted copies (F-16)."""
+
+    def crashing(_cfg: Any, path: str) -> dict[str, Any]:
+        assert Path(path).is_file()
+        raise KeyError("unexpected")
+
+    before = set(cfg.work_dir.glob("archive_member_*")) if cfg.work_dir.exists() else set()
+    try:
+        m.run_archive_member_analysis_impl(
+            cfg, str(files["zip"]), "HOST/sample.bin", crashing,
+            analysis_mode="test", coverage_type="test",
+        )
+    except KeyError:
+        pass
+    else:
+        raise AssertionError("the analyzer's exception must propagate")
+    assert set(cfg.work_dir.glob("archive_member_*")) == before
+
+    # An interrupt during the ZIP re-hash after analysis also removes the copies.
+    import artifact_forensic.archive as archive_module
+
+    real_hash = archive_module.sha256_file
+    calls = {"n": 0}
+
+    def hash_then_interrupt(path: Path) -> str:
+        calls["n"] += 1
+        if calls["n"] == 3:  # before, member after analysis, then the ZIP again
+            raise KeyboardInterrupt
+        return real_hash(path)
+
+    archive_module.sha256_file = hash_then_interrupt
+    try:
+        m.run_archive_member_analysis_impl(
+            cfg, str(files["zip"]), "HOST/sample.bin", lambda _cfg, path: {"ok": True},
+            analysis_mode="test", coverage_type="test",
+        )
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("the interrupt must propagate")
+    finally:
+        archive_module.sha256_file = real_hash
+    assert calls["n"] == 3, calls
+    assert set(cfg.work_dir.glob("archive_member_*")) == before
+
+
 def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     plan: dict[str, Any] = {}
     seen: list[tuple[str, list[str]]] = []
@@ -429,7 +485,7 @@ def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None
 
 
 def check_info(m: types.ModuleType, cfg: Any) -> None:
-    def failing_probe(_cfg, args, *, timeout=None):
+    def failing_probe(_cfg, args, *, timeout=None, run_dir=None):
         raise OSError("probe blocked")
 
     original = m.run_hayabusa
@@ -460,9 +516,10 @@ def assert_envelope(envelope: Any, tool: str, target_type: str) -> dict:
 
 
 def check_tool_layer(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    def fake_hayabusa(_cfg, args, *, timeout=None):
+    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None):
         if args == ["help"]:
             return 0, "Hayabusa v3.10.0", ""
+        Path(args[args.index("-o") + 1]).parent.mkdir(parents=True, exist_ok=True)
         Path(args[args.index("-o") + 1]).write_text('{"RuleTitle": "Lead"}\n', encoding="utf-8")
         return 0, "", ""
 
@@ -779,6 +836,7 @@ def main() -> None:
         check_hayabusa(m, cfg, files)
         check_capa_and_yara(m, cfg, files)
         check_eztools(m, cfg, files)
+        check_archive_cleanup_on_crash(m, cfg, files)
         check_info(m, cfg)
         check_tool_layer(m, cfg, files)
         check_load_config(m, root)

@@ -280,7 +280,7 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
   "mcpServers": {
     "ir-collect": {
       "command": "python",
-      "args": ["portable_mcp.py", "ir-collect"],
+      "args": ["-B", "-E", "portable_mcp.py", "ir-collect"],
       "env": { "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1",
                "IRCOLLECT_EVIDENCE_ROOTS": "evidence" }
     }

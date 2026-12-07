@@ -3,6 +3,8 @@
     "myirteam-core": {
       "command": "python",
       "args": [
+        "-B",
+        "-E",
         "portable_mcp.py",
         "myirteam-core"
       ],
@@ -14,6 +16,8 @@
     "local-forensic": {
       "command": "python",
       "args": [
+        "-B",
+        "-E",
         "portable_mcp.py",
         "local-forensic"
       ],
@@ -25,6 +29,8 @@
     "ir-collect": {
       "command": "python",
       "args": [
+        "-B",
+        "-E",
         "portable_mcp.py",
         "ir-collect"
       ],
@@ -38,6 +44,8 @@
     "artifact-forensic": {
       "command": "python",
       "args": [
+        "-B",
+        "-E",
         "portable_mcp.py",
         "artifact-forensic"
       ],

@@ -116,10 +116,10 @@ def main() -> int:
         fail("AGY and generic MCP configs must declare the same servers.")
     for server_id, generic_server in generic_servers.items():
         agy_server = agy_servers[server_id]
-        if agy_server.get("args") != ["portable_mcp.py", server_id]:
+        if agy_server.get("args") != ["-B", "-E", "portable_mcp.py", server_id]:
             fail(f"Unexpected AGY launcher arguments for {server_id}.")
         generic_args = generic_server.get("args", [])
-        if len(generic_args) != 2 or generic_args[1] != server_id:
+        if len(generic_args) != 4 or generic_args[3] != server_id:
             fail(f"Unexpected generic launcher arguments for {server_id}.")
         expected_pins = {
             key: value

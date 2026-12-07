@@ -64,7 +64,9 @@ def verify_ledger_file(
                 errors.append(f"line {line_number}: record is not an object")
                 break
             expected_seq = records
-            if record.get("seq") != expected_seq:
+            seq = record.get("seq")
+            # bool is an int subclass: JSON true/false must not stand in for 1/0.
+            if type(seq) is not int or seq != expected_seq:
                 errors.append(
                     f"line {line_number}: seq {record.get('seq')!r} != expected {expected_seq}"
                 )

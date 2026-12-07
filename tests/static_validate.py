@@ -735,9 +735,13 @@ def main() -> int:
 
     for server_id in manifest_servers:
         generic_args = generic_config["mcpServers"][server_id]["args"]
-        if len(generic_args) != 2 or Path(generic_args[0]).name != "portable_mcp.py":
-            fail(f"Generic config must use the portable launcher for {server_id}.")
-        if generic_args[1] != server_id:
+        if (
+            len(generic_args) != 4
+            or generic_args[:2] != ["-B", "-E"]
+            or Path(generic_args[2]).name != "portable_mcp.py"
+        ):
+            fail(f"Generic config must use the portable launcher with -B -E for {server_id}.")
+        if generic_args[3] != server_id:
             fail(f"Generic config launcher server ID mismatch for {server_id}.")
 
     path_override_envs = {
