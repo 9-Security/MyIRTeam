@@ -51,8 +51,11 @@ Michel de Crevoisier 的 [EVTX-to-MITRE-Attack](https://github.com/mdecrevoisier
 輸出的 Hayabusa 結果不帶 ATT&CK 標籤）。各戰術的細分、沒有 medium 以上警示的 131 個檔案，以及指標定義都在
 [`validation/results/evtx-to-mitre-attack/summary.json`](validation/results/evtx-to-mitre-attack/summary.json)。
 
-這項檢查找到一個產品錯誤。Hayabusa 會依檔案中偵測到的 channel 挑選規則，結果在 13 個檔案上漏掉了
-medium 以上的偵測。MyIRTeam 現在會傳入 `-A` 載入全部規則。修正前：
+這項檢查找到一個產品錯誤。不加 `-A` 時，Hayabusa 只載入每個檔案第一筆紀錄所屬 channel 的規則，
+也會略過兩條沒有 `Channel` 的規則，因此 13 個混合多個 channel 或符合那兩條規則的檔案漏掉了
+medium 以上的偵測。我們回報後，Hayabusa 已在
+[`dfir-timeline` 文件](https://github.com/Yamato-Security/hayabusa/blob/main/website/docs/commands/dfir-timeline.md)中加入混合 channel 檔案的警告（[#1989](https://github.com/Yamato-Security/hayabusa/issues/1989)）。
+MyIRTeam 現在會傳入 `-A` 載入全部規則。修正前：
 - 147 個檔案有 medium 以上警示；
 - 134 個在標記的事件 ID 上有警示。
 

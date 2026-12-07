@@ -59,7 +59,7 @@ ledger 檔案本身沒有公開，因為它的 session 標頭記錄了執行示�
 
 ## 4. 一個 Hayabusa 參數
 
-第四個檔案 `ID4674,5142-Mimikatz print spool privileges requested.evtx` 不在調查範圍內。用 MyIRTeam 的參數執行 Hayabusa，不加 `-A` 什麼都找不到，加了則有 4 筆 high 等級的「Mimikatz Use」告警（[`results/hayabusa-all-rules.txt`](results/hayabusa-all-rules.txt)）。不加 `-A` 時，Hayabusa 會依檔案中偵測到的 channel 挑選規則。A 階段驗證在 13 個檔案上發現這個問題，MyIRTeam 從 1.8.0 起都會加上 `-A`。
+第四個檔案 `ID4674,5142-Mimikatz print spool privileges requested.evtx` 不在調查範圍內。用 MyIRTeam 的參數執行 Hayabusa，不加 `-A` 什麼都找不到，加了則有 4 筆 high 等級的「Mimikatz Use」告警（[`results/hayabusa-all-rules.txt`](results/hayabusa-all-rules.txt)）。不加 `-A` 時，Hayabusa 只載入每個檔案第一筆紀錄所屬 channel 的規則，也會略過兩條沒有 `Channel` 的規則，「Mimikatz Use」就是其中之一。A 階段驗證在 13 個檔案上發現漏偵測，MyIRTeam 從 1.8.0 起都會加上 `-A`。Hayabusa 的 [`dfir-timeline` 文件](https://github.com/Yamato-Security/hayabusa/blob/main/website/docs/commands/dfir-timeline.md)說明了這兩種情況（[#1989](https://github.com/Yamato-Security/hayabusa/issues/1989)）。
 
 ## 重現
 

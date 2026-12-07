@@ -104,8 +104,10 @@ The fourth file, `ID4674,5142-Mimikatz print spool privileges requested.evtx`, i
 the investigation. Hayabusa run with MyIRTeam's arguments finds nothing on it without `-A`,
 and four high "Mimikatz Use" alerts with it
 ([`results/hayabusa-all-rules.txt`](results/hayabusa-all-rules.txt)). Without `-A` Hayabusa
-picks rules by the channels it detects in a file. The phase A validation found this on 13
-files, and MyIRTeam passes `-A` since 1.8.0.
+loads only the rules for the channel of each file's first record and skips the two rules
+without a `Channel`; "Mimikatz Use" is one of them. The phase A validation found missed
+detections on 13 files, and MyIRTeam passes `-A` since 1.8.0. Hayabusa documents both cases
+in its [`dfir-timeline` documentation](https://github.com/Yamato-Security/hayabusa/blob/main/website/docs/commands/dfir-timeline.md) ([#1989](https://github.com/Yamato-Security/hayabusa/issues/1989)).
 
 ## Reproduce
 
