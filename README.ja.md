@@ -2,6 +2,8 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | 日本語
 
+[![MyIRTeam MCP server on Glama](https://glama.ai/mcp/servers/9-Security/MyIRTeam/badges/score.svg)](https://glama.ai/mcp/servers/9-Security/MyIRTeam)
+
 証拠を中心に据え、**特定の AI エージェントランタイムに依存しない** Windows フォレンジック
 ワークスペースです。MCP サーバーは範囲を限定した証拠収集とオフライン解析を担当し、呼び出し側の
 AI が因果分析、反証、リスク評価、レポート作成を担当します。stdio MCP に接続できれば、Claude、
