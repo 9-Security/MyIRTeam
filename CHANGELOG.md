@@ -31,6 +31,15 @@ Changes to the standalone ledger package are listed in
   instead of letting crafted EVTX input fill the disk, and returns an error that suggests a
   higher `min_level` or fewer files. The run directory is polled the same way as the
   EZ Tools, capa and YARA runs.
+- Single-use `request_state` tokens are now recognized by their decrypted payload instead of
+  their text, and a used token is remembered until its own wall-clock expiry has passed too, so
+  a wall clock set back cannot make a used approval usable again.
+- Archive-member analysis removes its extracted copies of untrusted members even when an
+  analyzer raises an unexpected exception.
+- The ledger verifier refuses a record whose `seq` is a JSON boolean.
+- `portable_mcp.py` starts servers with `-E`, so `PYTHONPATH`, `PYTHONSTARTUP` and other
+  `PYTHON*` variables from the MCP client cannot add code to them; `portable-mcp.cmd` no longer
+  lets a `python.exe` in the current directory win the PATH search.
 
 ## 1.8.2 — 2026-12-07
 

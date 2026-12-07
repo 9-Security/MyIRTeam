@@ -206,6 +206,11 @@ def run_archive_member_analysis_impl(
         member_digest_after = sha256_file(primary["extracted_path"])
     except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
         result = {"error": f"could not safely analyze archive member: {exc}"}
+    except BaseException:
+        # Never leave extracted copies of untrusted members behind.
+        if extracted is not None:
+            shutil.rmtree(extracted["work"], ignore_errors=True)
+        raise
 
     try:
         archive_digest_after = sha256_file(source)

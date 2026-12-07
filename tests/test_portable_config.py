@@ -145,7 +145,7 @@ def main() -> None:
         execv=lambda path, args: calls.append(("execv", list(args))),
         run_child=lambda args: calls.append(("child", list(args))) or 7,
     )
-    assert code == 7 and calls == [("child", [sys.executable, "-B", str(entry)])], calls
+    assert code == 7 and calls == [("child", [sys.executable, "-B", "-E", str(entry)])], calls
     calls.clear()
     launcher.launch_server(
         entry,
@@ -153,7 +153,7 @@ def main() -> None:
         execv=lambda path, args: calls.append(("execv", list(args))),
         run_child=lambda args: calls.append(("child", list(args))) or 0,
     )
-    assert calls == [("execv", [sys.executable, "-B", str(entry)])], calls
+    assert calls == [("execv", [sys.executable, "-B", "-E", str(entry)])], calls
     check_windows_child_dies_with_launcher(ROOT / "portable_mcp.py")
     check_windows_child_uses_launcher_pipes(ROOT / "portable_mcp.py")
 

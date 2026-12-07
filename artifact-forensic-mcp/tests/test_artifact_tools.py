@@ -353,6 +353,26 @@ def check_capa_and_yara(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -
     assert_no_run_dirs(cfg)
 
 
+def check_archive_cleanup_on_crash(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
+    """An analyzer that raises an unexpected exception leaves no extracted copies (F-16)."""
+
+    def crashing(_cfg: Any, path: str) -> dict[str, Any]:
+        assert Path(path).is_file()
+        raise KeyError("unexpected")
+
+    before = set(cfg.work_dir.glob("archive_member_*")) if cfg.work_dir.exists() else set()
+    try:
+        m.run_archive_member_analysis_impl(
+            cfg, str(files["zip"]), "HOST/sample.bin", crashing,
+            analysis_mode="test", coverage_type="test",
+        )
+    except KeyError:
+        pass
+    else:
+        raise AssertionError("the analyzer's exception must propagate")
+    assert set(cfg.work_dir.glob("archive_member_*")) == before
+
+
 def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     plan: dict[str, Any] = {}
     seen: list[tuple[str, list[str]]] = []
@@ -789,6 +809,7 @@ def main() -> None:
         check_hayabusa(m, cfg, files)
         check_capa_and_yara(m, cfg, files)
         check_eztools(m, cfg, files)
+        check_archive_cleanup_on_crash(m, cfg, files)
         check_info(m, cfg)
         check_tool_layer(m, cfg, files)
         check_load_config(m, root)
