@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ir_collect.config import Config, is_link_or_junction, resolve_untrusted
+from ir_collect.zipguard import open_bounded_zip
 from ir_collect.limits import (
     DEFAULT_MAX_ZIP_BYTES,
     DEFAULT_MAX_ZIP_MEMBER_BYTES,
@@ -162,7 +163,7 @@ def _safe_extract_zip(
             f"ZIP is {archive_size} bytes, above IRCOLLECT_MAX_ZIP_BYTES={max_zip_bytes}."
         )
     dest = dest.resolve()
-    with zipfile.ZipFile(zip_path) as archive:
+    with open_bounded_zip(zip_path, max_members=max_members) as archive:
         infos = archive.infolist()
         if len(infos) > max_members:
             raise ValueError(f"ZIP contains {len(infos)} members; maximum is {max_members}.")

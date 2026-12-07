@@ -23,6 +23,18 @@ Changes to the standalone ledger package are listed in
 - The project is listed on Glama and in the official MCP Registry as
   `io.github.9-Security/myirteam`; the READMEs carry the Glama score badge.
 
+### Security
+
+- Evidence ZIPs are refused before `zipfile` reads an oversized central directory
+  ([GHSA-gxv7-28pj-jx52](https://github.com/9-Security/MyIRTeam/security/advisories/GHSA-gxv7-28pj-jx52),
+  reported by Refrain4). `zipfile.ZipFile` builds one entry object per declared member while it
+  opens a file, so the member-count limits ran only after a ZIP declaring millions of empty
+  members had cost several gigabytes of memory, which could get the ir-collect and
+  artifact-forensic servers killed. Every evidence ZIP is now opened through
+  `open_bounded_zip`, which walks the central directory with constant memory as zipfile is
+  about to read it and refuses it past the member limit or 64 MiB. Affects
+  `analyze_triage_zip`, `inventory_archive_members` and the archive-member tools.
+
 ### Documentation
 
 - `VALIDATION.md` and the EVTX demo now give the exact cause of the detections Hayabusa misses
