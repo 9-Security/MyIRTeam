@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ir_collect.config import Config, resolve_untrusted
+from ir_collect.config import Config, is_link_or_junction, resolve_untrusted
 from ir_collect.limits import (
     DEFAULT_MAX_ZIP_BYTES,
     DEFAULT_MAX_ZIP_MEMBER_BYTES,
@@ -106,10 +106,7 @@ def _zip_info_is_symlink(info: zipfile.ZipInfo) -> bool:
 
 
 def _path_is_link_or_junction(path: Path) -> bool:
-    if path.is_symlink():
-        return True
-    is_junction = getattr(path, "is_junction", None)
-    return bool(is_junction and is_junction())
+    return is_link_or_junction(path)
 
 
 def _safe_copy_evidence_tree(source: Path, destination: Path) -> dict[str, int]:
