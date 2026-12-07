@@ -17,9 +17,14 @@ import hashlib
 import json
 from typing import Any
 
+# The whole Evidence Envelope, data included.
 MAX_RESPONSE_CHARS = 60_000
 # Kept free for the response_budget report itself.
 RESERVED_CHARS = 4_000
+# Kept free for the envelope around data: its provenance (a second copy of the
+# bounded provenance and report claims), status, errors and limitations.
+ENVELOPE_RESERVE_CHARS = 12_000
+DATA_BUDGET_CHARS = MAX_RESPONSE_CHARS - RESERVED_CHARS - ENVELOPE_RESERVE_CHARS
 MAX_FIELD_CHARS = 4_000
 MAX_KEY_CHARS = 200
 MAX_DEPTH = 8
@@ -153,7 +158,7 @@ def _copy_text(value: str, budget: _Budget) -> str:
     if encoded > limit:
         text = _fit_escaped(value, limit)
         encoded = _json_len(text)
-    if len(text) < len(value):
+    if text != value:
         budget.clipped_strings += 1
     budget.spend(encoded)
     return text
@@ -242,7 +247,7 @@ def _field_cap(group: str, budget: _Budget, secondary_left: int, secondary_total
 
 def bound_response(result: Any) -> Any:
     """Copy ``result`` within MAX_RESPONSE_CHARS and report what was cut."""
-    budget = _Budget(MAX_RESPONSE_CHARS - RESERVED_CHARS)
+    budget = _Budget(DATA_BUDGET_CHARS)
     if not isinstance(result, dict):
         return _copy(result, budget, "", 0)
     scalars, leading, primary, secondary = _order(result)
@@ -275,7 +280,7 @@ def bound_response(result: Any) -> Any:
 
 def _enforce_total(ordered: dict[str, Any], budget: _Budget, droppable: list[str]) -> None:
     """Drop whole fields, largest first, if the serialized response is still too big."""
-    limit = MAX_RESPONSE_CHARS - RESERVED_CHARS
+    limit = DATA_BUDGET_CHARS
     while _json_len(ordered) > limit and droppable:
         largest = max(droppable, key=lambda key: _json_len(ordered[key]))
         droppable.remove(largest)

@@ -40,7 +40,7 @@ def _provenance(data: dict[str, Any], measured: dict[str, Any]) -> dict[str, Any
     return {**claims, **measured}
 
 
-MAX_CLAIM_CHARS = 256
+MAX_CLAIM_CHARS = 128
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "informational": 4, "info": 4}
 
 
@@ -85,8 +85,13 @@ class _Checks:
             if isinstance(item, dict):
                 kept.append(item)
             else:
-                self.typed(item, dict, f"{path}[]")
+                self.reject(f"{path}[]", type(item).__name__)
         return kept
+
+    def reject(self, path: str, found: str) -> None:
+        warning = f"{path}: expected dict, got {found}; ignored"
+        if warning not in self.warnings and len(self.warnings) < 50:
+            self.warnings.append(warning)
 
     def attach(self, result: dict[str, Any]) -> dict[str, Any]:
         if "truncated" in result and self.limits:
@@ -113,10 +118,9 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
     checks = _Checks()
     gh = checks.typed(data.get("guided_hunt"), dict, "guided_hunt")
     rule_matches = []
-    for m in checks.typed(gh.get("rule_matches"), list, "guided_hunt.rule_matches"):
-        if not isinstance(m, dict):
-            checks.typed(m, dict, "guided_hunt.rule_matches[]")
-            continue
+    for m in checks.objects(
+        checks.typed(gh.get("rule_matches"), list, "guided_hunt.rule_matches"), "guided_hunt.rule_matches"
+    ):
         rule_evidence = checks.typed(m.get("evidence"), list, "guided_hunt.rule_matches[].evidence")
         rule_matches.append({
             "id": m.get("id"),

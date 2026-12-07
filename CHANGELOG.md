@@ -18,9 +18,9 @@ Changes to the standalone ledger package are listed in
   `provenance.report_claims` instead of next to the server's own provenance, and the envelope's
   provenance no longer carries those values. Integrations that read
   `provenance.export_schema` or `provenance.tool_version` from an ingested report must read
-  them from `provenance.report_claims`; each claim is now a short scalar, and a nested value is
+  them from `provenance.report_claims`; each claim is now a scalar of at most 128 characters, and a nested value is
   replaced by a note of its type.
-- Every ir-collect response, engine runs included, now fits one 60,000-character budget (see
+- Every ir-collect response, engine runs included, now fits a 60,000-character envelope (see
   Security). Strings over 4,000 characters are shortened; Guided Hunt rule matches are ordered
   by severity, most severe first, so a cut keeps them. A cut adds `data.response_budget` and a
   `RESPONSE_BUDGET_TRUNCATED` limitation, and the envelope becomes `DEGRADED`.
@@ -38,7 +38,8 @@ Changes to the standalone ledger package are listed in
   ir-collect output, `host` comes from an engine summary or an ingested report. Envelope error
   and limitation messages are capped at the schema's 4,000 characters, and provenance text is
   bounded and typed. Every ir-collect response, including fields the server adds after shaping,
-  is copied under one budget of 60,000 serialized JSON characters, escaping included: scalars
+  is copied under one budget so that the whole Evidence Envelope stays within 60,000 serialized
+  JSON characters, escaping and the envelope's own copy of provenance included: scalars
   and provenance first, then the primary results, with each other nested value limited to a
   6,000-character share and fields the server writes copied before the rest, so no single
   field can crowd out the others. Keys that would collide after shortening are renamed and

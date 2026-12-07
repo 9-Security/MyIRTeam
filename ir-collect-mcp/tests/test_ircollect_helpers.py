@@ -186,7 +186,7 @@ def check_ingested_report_cannot_forge_envelope(m, cfg, root: Path) -> None:
     """F-07: evidence content cannot set envelope status, errors, provenance, or size."""
     from myirteam_common.evidence import MAX_MESSAGE_LENGTH, build_evidence_envelope
 
-    limit = m.MAX_RESPONSE_CHARS + 20_000  # the envelope wrapper and its provenance
+    limit = m.MAX_RESPONSE_CHARS  # the whole envelope
 
     forged = {
         "export_schema": "summary_v3",
@@ -215,7 +215,7 @@ def check_ingested_report_cannot_forge_envelope(m, cfg, root: Path) -> None:
     assert provenance.get("ingested") is True
     assert "tool_name" not in provenance and "tool_version" not in provenance and "evidence_digest" not in provenance
     assert provenance["report_claims"]["tool_name"] == "[non-scalar dict]"
-    assert len(provenance["report_claims"]["tool_version"]) <= 512
+    assert len(provenance["report_claims"]["tool_version"]) <= 128
     assert len(json.dumps(envelope)) <= limit, len(json.dumps(envelope))
     for item in [*envelope["errors"], *envelope["limitations"]]:
         assert len(item["message"]) <= MAX_MESSAGE_LENGTH
@@ -300,10 +300,27 @@ def check_ingested_report_cannot_forge_envelope(m, cfg, root: Path) -> None:
     }))
     assert len(json.dumps(escaped["host"])) <= bounded.SECONDARY_SHARE, len(json.dumps(escaped["host"]))
 
-    # Malformed list entries are reported, not silently dropped.
+    # A shortened string is counted even when the marker makes it longer.
+    marked = m.bound_response(_ingest(m, cfg, root, "marker.json", {
+        "export_schema": "summary_v3", "host": ["a" * 3950, "b" * 1981, "\U0001f600" * 5],
+    }))
+    assert marked["response_budget"]["clipped_strings"], marked.get("response_budget")
+
+    # The whole envelope, its second copy of provenance included, fits the budget.
+    claims_env = _envelope(m, "ingest_analysis_report", _ingest(m, cfg, root, "claims.json", {
+        "export_schema": "graph_v1",
+        "nodes": ["A" * 900] * 100,
+        **{key: "\u4e00" * 256 for key in ("tool_name", "tool_version", "generated_at", "evidence_digest")},
+    }))
+    assert len(json.dumps(claims_env)) <= m.MAX_RESPONSE_CHARS, len(json.dumps(claims_env))
+
+    # Malformed list entries, null included, are reported, not silently dropped.
     for name, report in {
         "badhost.json": {"export_schema": "correlation_v1", "hosts": [42]},
+        "nullhost.json": {"export_schema": "correlation_v1", "hosts": [None]},
+        "nullrule.json": {"export_schema": "summary_v3", "guided_hunt": {"rule_matches": [None]}},
         "badhyp.json": {"export_schema": "summary_v3", "guided_hunt": {"hypothesis_templates": [42]}},
+        "nullhyp.json": {"export_schema": "summary_v3", "guided_hunt": {"hypothesis_templates": [None]}},
     }.items():
         shaped_bad = _ingest(m, cfg, root, name, report)
         assert shaped_bad["shape_warnings"], (name, shaped_bad)
