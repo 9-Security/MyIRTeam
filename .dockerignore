@@ -1,0 +1,13 @@
+# The Dockerfile copies named paths only; this keeps everything else out of the
+# build context, so evidence and local tools never reach a build host.
+*
+!agent-manifest.json
+!BOOTSTRAP.md
+!LICENSE
+!core-mcp/
+!myirteam_common/
+!packages/mcp-evidence-ledger/src/
+!schemas/
+!templates/
+!workflows/
+**/__pycache__

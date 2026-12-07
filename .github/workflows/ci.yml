@@ -52,6 +52,23 @@ jobs:
           test "$status" -eq 1
         shell: bash
 
+  # The container image that directory listings (Glama) build: it must start
+  # myirteam-core over stdio and list the core tools in both protocol modes.
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build the image
+        run: docker build -t myirteam-core .
+      - name: Install the MCP SDK for the smoke client
+        run: python -m pip install -r core-mcp/requirements.txt
+      - name: MCP handshake against the container
+        run: python -B tests/container_smoke.py docker run -i --rm myirteam-core
+
   # Full suite with the MCP SDK, linters, and generated-config drift check.
   full:
     strategy:

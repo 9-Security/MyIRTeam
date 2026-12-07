@@ -9,6 +9,18 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Added
+
+- `examples/evtx-demo/`: a recorded run on public EVTX files of real lateral movement, with
+  the report, a refused bypass attempt, the hook's answers, ledger verification with a tamper
+  check, and the Hayabusa `-A` difference. The logs are fetched by a pinned, hash-checked
+  script.
+- Directory listing files: a `Dockerfile` that runs only `myirteam-core` over stdio (no
+  evidence, no forensic tools), `glama.json`, and `server.json` for the official MCP
+  Registry. A CI job builds the image and completes an MCP handshake with it.
+
 ## 1.8.1 — 2026-12-07
 
 ### Security
