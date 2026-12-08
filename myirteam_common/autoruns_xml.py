@@ -95,7 +95,6 @@ _XML_DECLARATION_RE = re.compile(r"^\s*<\?xml[^>]*\?>")
 _INVALID_XML_CHAR_RE = re.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ufffe\\uffff]")
 _CHAR_REF = r"&#(?:[xX]([0-9a-fA-F]{1,8})|([0-9]{1,10}));"
 _CHAR_REF_RE = re.compile(_CHAR_REF)
-_CHAR_REF_PAIR_RE = re.compile(_CHAR_REF + _CHAR_REF)
 
 
 def _ref_value(hex_digits: str | None, decimal_digits: str | None) -> int:
@@ -111,24 +110,37 @@ def _is_xml_char(code: int) -> bool:
     )
 
 
-def _join_surrogate_pair(match: re.Match[str]) -> str:
-    """A UTF-16 surrogate pair written as two references becomes one reference."""
-    high = _ref_value(match.group(1), match.group(2))
-    low = _ref_value(match.group(3), match.group(4))
-    if 0xD800 <= high <= 0xDBFF and 0xDC00 <= low <= 0xDFFF:
-        return f"&#{0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)};"
-    return match.group(0)
+def _ref_text(code: int) -> str:
+    """A reference to ``code`` if XML allows that character, else U+FFFD."""
+    return f"&#{code};" if _is_xml_char(code) else "\ufffd"
 
 
-def _replace_invalid_ref(match: re.Match[str]) -> str:
-    return match.group(0) if _is_xml_char(_ref_value(match.group(1), match.group(2))) else "\ufffd"
+def _clean_refs(text: str) -> str:
+    """Join surrogate pairs written as two adjacent references; replace other invalid references."""
+    parts: list[str] = []
+    position = 0
+    matches = list(_CHAR_REF_RE.finditer(text))
+    index = 0
+    while index < len(matches):
+        match = matches[index]
+        code = _ref_value(match.group(1), match.group(2))
+        parts.append(text[position:match.start()])
+        position = match.end()
+        index += 1
+        if 0xD800 <= code <= 0xDBFF and index < len(matches) and matches[index].start() == match.end():
+            low = _ref_value(matches[index].group(1), matches[index].group(2))
+            if 0xDC00 <= low <= 0xDFFF:
+                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)
+                position = matches[index].end()
+                index += 1
+        parts.append(_ref_text(code))
+    parts.append(text[position:])
+    return "".join(parts)
 
 
 def _clean_xml(text: str) -> str:
     """Text with characters and character references XML 1.0 forbids replaced by U+FFFD."""
-    text = _CHAR_REF_PAIR_RE.sub(_join_surrogate_pair, text)
-    text = _CHAR_REF_RE.sub(_replace_invalid_ref, text)
-    return _INVALID_XML_CHAR_RE.sub("\ufffd", text)
+    return _INVALID_XML_CHAR_RE.sub("\ufffd", _clean_refs(text))
 
 
 def selector_letters(selector: str) -> str:

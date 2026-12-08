@@ -398,6 +398,11 @@ def test_xml_parser() -> None:
     parsed = xml.parse_autoruns_xml([("l", emoji)], by_name("Services"))
     assert parsed["failed_selectors"] == [] and len(parsed["rows"]) == 2, parsed["parse_errors"]
     assert parsed["rows"][0]["description"] == "\U0001f600\ufffd"
+    preceded = xml_output([item("Tab", "c:\\windows\\x.exe", "c:\\windows\\x.exe")]).replace(
+        ">desc<".encode("utf-16-le"), ">&#9;&#55357;&#56832;&#xD83D;x&#56832;<".encode("utf-16-le"), 1
+    )
+    (row,) = xml.parse_autoruns_xml([("l", preceded)], by_name("Services"))["rows"]
+    assert row["description"] == "\t\U0001f600\ufffdx\ufffd", ascii(row["description"])
     assert "encoded_or_remote_reference" in parsed["rows"][1]["flags"]
 
     # Optional elements autorunsc writes (WMI query, hashes) are columns, and the
