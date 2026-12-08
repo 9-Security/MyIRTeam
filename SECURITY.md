@@ -111,8 +111,8 @@ and the tool is started from the real path of the held executable, so a link on 
 cannot be retargeted. A file that appears in the tool folder while the tool runs is
 reported and the run's output is not used. **Residual:** for Hayabusa, capa and YARA only
 the executable (and Hayabusa's two rule files) is pinned, so a DLL planted next to them
-before the check would still be loaded; a planted file is detected only when it appears
-during the run. Writing to the tool folder already requires access to the analyst machine.
+before the check would still be loaded. The folder is listed before the check and again
+after the run, so a file added and removed again while the tool runs is not detected. Writing to the tool folder already requires access to the analyst machine.
 Run
 `python bootstrap_tools.py --verify` to compare the installed tree with the local pin or
 manifest `tested_tree_sha256` at any time.

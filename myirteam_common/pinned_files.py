@@ -107,10 +107,13 @@ def open_shared_read(path: Path) -> BinaryIO:
     return os.fdopen(fd, "rb")
 
 
-def final_path(handle: BinaryIO) -> Path:
-    """The real path of an open file: links and junctions on the way resolved."""
+def final_path(handle: BinaryIO, path: Path) -> Path:
+    """The real path of the open file ``handle`` (opened from ``path``), links on the way resolved.
+
+    On Windows this asks the handle itself; elsewhere it resolves ``path``.
+    """
     if sys.platform != "win32":
-        return Path(os.path.realpath(handle.name))
+        return Path(os.path.realpath(path))
     assert sys.platform == "win32"
     import ctypes
     import msvcrt
@@ -166,7 +169,7 @@ class HeldFiles:
     def hash(self, path: Path) -> str:
         handle = open_shared_read(path)
         self._handles.append(handle)
-        self.paths[path] = final_path(handle)
+        self.paths[path] = final_path(handle, path)
         return sha256_stream(handle)
 
     def hold_directory(self, path: Path) -> None:

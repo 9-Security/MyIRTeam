@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator
 import contextlib
 from dataclasses import dataclass, field
 import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -145,7 +146,8 @@ def analyzer_descriptor(
     try:
         # The version probe runs the tool, so its files stay held while it does.
         with hold_verified(pins) as held_integrity:
-            descriptor.update(probe_version(pins.path, version_args))
+            run_path = Path(held_integrity["run_path"]) if held_integrity else pins.path
+            descriptor.update(probe_version(run_path, version_args))
         integrity: dict[str, Any] = held_integrity or {}
     except ToolIntegrityError as exc:
         integrity = exc.integrity
@@ -332,12 +334,27 @@ def hold_verified(pins: ToolPins | _Unpinned) -> Iterator[dict[str, Any] | None]
     if not isinstance(pins, ToolPins):
         raise TypeError("pins must be ToolPins")
     with HeldFiles() as held:
+        recursive = bool(pins.tree_sha256)
+        # The listing is taken before the check: a file added after it either
+        # changes the tree digest (tree-pinned tools) or shows up after the run.
+        try:
+            before = held.listing(pins.path.resolve().parent, recursive)
+        except OSError as exc:
+            raise ToolIntegrityError(
+                {"status": "FAILED", "verified": False, "path": str(pins.path),
+                 "error": f"{pins.label}: could not list its folder: {exc}"}
+            ) from exc
         integrity = verify_pins(pins, held)
         if integrity["status"] != "SUCCESS":
             raise ToolIntegrityError(integrity)
         folder = Path(integrity["run_path"]).parent
-        recursive = bool(pins.tree_sha256)
-        before = held.listing(folder, recursive)
+        listed = pins.path.resolve().parent
+        if os.path.normcase(str(folder)) != os.path.normcase(str(listed)):
+            # A link on the way was retargeted between the listing and the check.
+            raise ToolIntegrityError(
+                {**integrity, "status": "FAILED", "verified": False,
+                 "error": f"{pins.label}: its folder changed while it was being checked ({listed} -> {folder})."}
+            )
         yield integrity
         added = sorted(held.listing(folder, recursive) - before)
         if added:

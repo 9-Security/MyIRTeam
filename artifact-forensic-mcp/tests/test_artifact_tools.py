@@ -757,6 +757,50 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
     with open(exe, "r+b"):
         pass  # released after the block
 
+    integrity_module = sys.modules["artifact_forensic.integrity"]
+    pinned_module = sys.modules["myirteam_common.pinned_files"]
+
+    # The version probe runs the held executable's real path.
+    probed: list[Path] = []
+    original_probe = integrity_module.probe_version
+    integrity_module.probe_version = lambda path, args: probed.append(path) or {"version": "1.0"}
+    try:
+        descriptor = m.analyzer_descriptor(good, ["--version"])
+    finally:
+        integrity_module.probe_version = original_probe
+    assert descriptor["available"] is True and probed == [Path(descriptor["integrity"]["run_path"])], probed
+
+    # A file slipped in between the listing and the check is not accepted as a
+    # baseline: a single-file pin reports it after the run.
+    single = m.ToolPins("Tool", exe, exe_sha)
+    original_verify = integrity_module.verify_pins
+
+    def verify_after_plant(pins, held=None):
+        (tool_dir / "slipped.dll").write_bytes(b"planted")
+        return original_verify(pins, held)
+
+    integrity_module.verify_pins = verify_after_plant
+    try:
+        with m.hold_verified(single):
+            pass
+    except m.ToolIntegrityError as exc:
+        assert exc.integrity["added_files"] == ["slipped.dll"], exc.integrity
+    else:
+        raise AssertionError("a file added during the check must be reported")
+    finally:
+        integrity_module.verify_pins = original_verify
+        (tool_dir / "slipped.dll").unlink()
+
+    # Off Windows, files are hashed through a plain descriptor and resolved by path.
+    original_platform = pinned_module.sys.platform
+    pinned_module.sys.platform = "linux"
+    try:
+        with m.HeldFiles() as plain:
+            assert plain.hash(exe) == exe_sha
+            assert plain.paths[exe] == Path(os.path.realpath(exe))
+    finally:
+        pinned_module.sys.platform = original_platform
+
     # Only the runner tests may skip the checks, and only with the explicit marker.
     try:
         with m.hold_verified(None):
