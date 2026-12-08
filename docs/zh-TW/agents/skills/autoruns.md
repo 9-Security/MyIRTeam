@@ -21,8 +21,8 @@ description: 以 Autoruns 摘要與同一 snapshot 的分頁建立持久化基�
 
 1. 先調用 `collect_autoruns(category="*", view="summary")`，記錄 `autoruns_snapshot_id`、`row_count`、`counts_by_category` 與 `output_text_sha256`。
 2. 以 `read_autoruns_snapshot` 對同一 snapshot 分頁：`flagged_rows_truncated=true` 時取完 flagged rows；初步判讀需要的 Category（Logon、Scheduled Tasks、Services、WMI 等）逐頁讀取未被 flag 的列。不得為分頁重新採集。`category` 必須是 `counts_by_category` 中的完整名稱（不分大小寫），例如 `Logon` 不會包含 `Winlogon`。
-3. 摘要可用且分頁完成時，設定 `BASELINE_COMPLETE`；並記錄各 Category 逐列覆核數與總列數。
-4. 摘要回報 `summary_available=false`（無法辨識表頭）時，改用 `view="full"`；若 full 輸出遭截斷或無法確認完整性，改用官方 Category selector 分段重取，不讀取內部 output file：
+3. 摘要可用且分頁完成時，設定 `BASELINE_COMPLETE`；並記錄各 Category 逐列覆核數與總列數。`failed_selectors` 不為空時，這些 selector 的 Category 不在計數與分頁中：以 `category` 設為這些 selector 字母再次調用 `collect_autoruns`，仍失敗者改用 `view="full"`。
+4. 摘要回報 `summary_available=false`（無法解析任何 Autoruns XML 輸出）時，改用 `view="full"`；若 full 輸出遭截斷或無法確認完整性，改用官方 Category selector 分段重取，不讀取內部 output file：
    - `b` Boot execute
    - `c` Codecs
    - `d` AppInit DLLs

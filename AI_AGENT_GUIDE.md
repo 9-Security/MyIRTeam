@@ -222,11 +222,13 @@ Use for: whether a live Windows host is infected or has suspicious persistence.
 2. `collect_autoruns(category="*", view="summary")` builds the persistence
    baseline summary (counts, factual attribute flags, at most 200 flagged rows,
    and `autoruns_snapshot_id`). If the summary reports `summary_available=false`
-   (no header), use `view="full"` instead; if full output is truncated, re-collect
+   (no XML output could be parsed), use `view="full"` instead; if full output is truncated, re-collect
    by official Category selector. If the summary reports `rows_truncated=true`,
    the snapshot holds only the first `row_limit` rows: re-collect the summary by
    official Category selector, and treat the baseline as incomplete until every
-   category is covered. The `category` of `read_autoruns_snapshot` is a full
+   category is covered. If `failed_selectors` is not empty, re-collect those
+   selector letters, and use `view="full"` for any that fail again. The
+   `category` of `read_autoruns_snapshot` is a full
    Category name (case-insensitive, as in `counts_by_category`), not a substring.
 3. Page through the same snapshot with `read_autoruns_snapshot` to fill in
    truncated flagged rows and the other rows of the Categories the assessment

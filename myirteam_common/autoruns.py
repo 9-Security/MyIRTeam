@@ -20,9 +20,9 @@ Rules this module keeps:
   followed by a complete, correctly sized line forges a well-formed row, and
   such lines still count against the row limit. The program at the start of a
   launch string stays in its column and is still checked, but arguments can be
-  moved out of view. Collecting with ``autorunsc -x`` (XML, values escaped)
-  removes this; until then, a truncated snapshot or an unexpected row with no
-  matching Entry Location should be re-collected per category selector.
+  moved out of view. The summary view therefore collects with ``autorunsc -x``
+  (XML, values escaped; see ``autoruns_xml``), and this parser now serves only
+  tab-delimited text supplied directly.
 - Flags are factual, explainable row attributes used to prioritise review.
   They are not risk scores or verdicts. An unflagged row is not "benign"; the
   summary reports per-category unflagged counts so coverage stays explicit.
@@ -140,6 +140,14 @@ FLAG_DESCRIPTIONS = {
         "Lines without a tab followed this row, so a value probably contains a line break. "
         "They are kept in values['_continuation_lines'] and the other flags were checked "
         "against them too."
+    ),
+    "unexpected_fields": (
+        "The Autoruns XML item held elements other than the known fields. They are kept in "
+        "values['_extra_fields'] and the other flags were checked against them too."
+    ),
+    "invalid_xml_characters": (
+        "A value held characters that XML 1.0 does not allow (for example control "
+        "characters); they were replaced with U+FFFD to parse the output."
     ),
 }
 COUNTED_ONLY_FLAGS = {"disabled": "The entry is disabled."}
@@ -344,6 +352,10 @@ def row_flags(row: dict[str, Any]) -> list[str]:
         flags.append("field_count_mismatch")
     if row.get("continuation_line_count"):
         flags.append("line_continuation")
+    if row.get("unexpected_fields"):
+        flags.append("unexpected_fields")
+    if row.get("invalid_xml_characters"):
+        flags.append("invalid_xml_characters")
     if str(row.get("enabled") or "").strip().lower() == "disabled":
         flags.append("disabled")
     return flags
@@ -379,7 +391,7 @@ def build_summary(
     parsed: dict[str, Any],
     *,
     snapshot_id: str,
-    raw: str,
+    raw: str | bytes,
     category_selector: str,
     collected_at_utc: str,
     max_flagged_rows: int = MAX_FLAGGED_ROWS,
@@ -403,7 +415,18 @@ def build_summary(
             unflagged_by_category[category] = unflagged_by_category.get(category, 0) + 1
     flagged.sort(key=lambda row: (-len(review_flags(row)), row["row_index"]))
     shown = flagged[:max_flagged_rows]
-    raw_bytes = raw.encode("utf-8", errors="replace")
+    if isinstance(raw, bytes):
+        raw_bytes = raw
+        hash_basis = (
+            "SHA-256 of the Autorunsc XML byte streams of all selectors, concatenated in "
+            "selector order; collected_selectors has the SHA-256 of each stream."
+        )
+    else:
+        raw_bytes = raw.encode("utf-8", errors="replace")
+        hash_basis = (
+            "SHA-256 of the decoded Autorunsc text encoded as UTF-8. Autorunsc writes "
+            "UTF-16LE, so this is not the hash of its original byte stream."
+        )
     return {
         "schema_version": "1.0",
         "export_schema": AUTORUNS_SUMMARY_SCHEMA,
@@ -413,10 +436,7 @@ def build_summary(
         "category_selector": category_selector,
         "output_text_sha256": hashlib.sha256(raw_bytes).hexdigest(),
         "output_text_bytes": len(raw_bytes),
-        "output_text_sha256_basis": (
-            "SHA-256 of the decoded Autorunsc text encoded as UTF-8. Autorunsc writes "
-            "UTF-16LE, so this is not the hash of its original byte stream."
-        ),
+        "output_text_sha256_basis": hash_basis,
         "columns": parsed["columns"],
         "row_count": len(rows),
         "rows_truncated": bool(parsed.get("truncated")),

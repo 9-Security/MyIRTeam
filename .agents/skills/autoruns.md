@@ -21,8 +21,8 @@ Build the one Autoruns baseline of this investigation and produce the list of it
 
 1. First call `collect_autoruns(category="*", view="summary")` and record `autoruns_snapshot_id`, `row_count`, `counts_by_category`, and `output_text_sha256`.
 2. Page the same snapshot with `read_autoruns_snapshot`: when `flagged_rows_truncated=true`, read all flagged rows; read the unflagged rows page by page for the Categories initial triage needs (Logon, Scheduled Tasks, Services, WMI, and so on). Never re-collect just to page. `category` must be a full name from `counts_by_category` (case-insensitive); for example, `Logon` does not include `Winlogon`.
-3. When the summary is available and paging is done, set `BASELINE_COMPLETE`, and record per Category the number of individually reviewed rows and the total.
-4. When the summary reports `summary_available=false` (the header could not be recognized), use `view="full"` instead; if the full output is truncated or its completeness cannot be confirmed, re-collect in parts with the official Category selectors instead of reading the internal output file:
+3. When the summary is available and paging is done, set `BASELINE_COMPLETE`, and record per Category the number of individually reviewed rows and the total. If `failed_selectors` is not empty, those selectors' categories are missing from the counts and pages: call `collect_autoruns` again with `category` set to those selector letters, and use `view="full"` for any that fail again.
+4. When the summary reports `summary_available=false` (no Autoruns XML output could be parsed), use `view="full"` instead; if the full output is truncated or its completeness cannot be confirmed, re-collect in parts with the official Category selectors instead of reading the internal output file:
    - `b` Boot execute
    - `c` Codecs
    - `d` AppInit DLLs

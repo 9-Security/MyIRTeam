@@ -9,6 +9,28 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Security
+
+- `collect_autoruns(view="summary")` now collects with `autorunsc -x` (XML) instead of the
+  tab-delimited `-ct` output. A value holding a line break and a complete, correctly sized
+  line could forge a well-formed row in the tab-delimited output and move a launch string's
+  arguments out of view; XML escapes every value, so this residual, documented in SECURITY.md,
+  is gone. Autorunsc runs once per category selector, because its XML has no Category field;
+  selector `s` is split into Services and Drivers by the service's registry `Type`, as the
+  tab-delimited output does. A DOCTYPE or entity declaration is refused, characters XML
+  forbids are replaced and flagged `invalid_xml_characters`, unknown elements are flagged
+  `unexpected_fields` and checked, and a selector that fails is listed in `failed_selectors`
+  while the other categories are still summarized. On a test host the XML summary matched the
+  tab-delimited one in every category count and flag count.
+
+### Changed
+
+- The Autoruns summary adds `collection_format`, `collected_selectors` (bytes and SHA-256 per
+  selector run) and `failed_selectors`. `output_text_sha256` is now the SHA-256 of the XML byte
+  streams in selector order; `output_text_sha256_basis` says so. `view="full"` is unchanged.
+
 ## 1.8.3 — 2026-12-08
 
 ### Changed

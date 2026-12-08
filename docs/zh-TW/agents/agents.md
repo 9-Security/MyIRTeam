@@ -44,7 +44,7 @@ SOC 因果分析與資安工程師（@shar）
 ### 職責
 
 - 執行環境與工具預檢。
-- 蒐集 Autoruns 原始 tab-delimited 證據。
+- 蒐集 Autoruns 證據（summary 檢視解析 autorunsc XML；`view="full"` 回傳原始 tab-delimited 文字）。
 - 依初步覆核清單補做簽章、程序、網路與必要 DLL 證據。
 - 記錄每次工具呼叫的時間點與範圍。
 - 工具失敗時保留錯誤內容，不得用 Shell 繞過。

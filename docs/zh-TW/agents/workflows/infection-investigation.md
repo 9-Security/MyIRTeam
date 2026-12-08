@@ -63,9 +63,9 @@ HTML_REPORT_COMPLETE
 
 證據蒐集員執行 `autoruns`。
 
-- 先以 `collect_autoruns(category="*", view="summary")` 取得摘要：列數、各 Category 計數、事實屬性 flags、最多 200 筆 flagged rows、輸出文字 SHA-256（`output_text_sha256`，解碼後 UTF-8 文字，非 autorunsc 原始 UTF-16 位元組）與 `autoruns_snapshot_id`。
+- 先以 `collect_autoruns(category="*", view="summary")` 取得摘要：列數、各 Category 計數、事實屬性 flags、最多 200 筆 flagged rows、輸出 SHA-256（`output_text_sha256`，autorunsc 各 selector XML 位元組依序串接；`collected_selectors` 有各 selector 的值）與 `autoruns_snapshot_id`。
 - 需要更多列時，以 `read_autoruns_snapshot(snapshot_id, ...)` 對**同一 snapshot** 分頁（可依 Category 或 `flagged_only` 篩選）；不得為分頁重新採集。
-- 摘要回報 `summary_available=false`（DEGRADED，無法辨識表頭）時，改用 `view="full"`；full 輸出截斷時，以官方 Category selector 分段重取。摘要 `rows_truncated=true` 時同樣按 Category selector 分段重取摘要，並在報告標示基準不完整。
+- 摘要回報 `summary_available=false`（DEGRADED，無法解析任何 Autoruns XML 輸出）時，改用 `view="full"`；full 輸出截斷時，以官方 Category selector 分段重取。摘要 `rows_truncated=true` 時同樣按 Category selector 分段重取摘要，並在報告標示基準不完整。`failed_selectors` 不為空時，這些 selector 的 Category 不在計數與分頁中：以 `category` 設為這些 selector 字母再次調用 `collect_autoruns`，仍失敗者改用 `view="full"`。
 - Flags 只用於排定覆核優先順序，不是判定；未被 flag 的列不代表已排除。
 - 不得讀取 MCP 以外的轉存檔補齊。
 - 產生 `review_items`、Baseline 完整性狀態，以及各 Category「逐列覆核數／總列數」。

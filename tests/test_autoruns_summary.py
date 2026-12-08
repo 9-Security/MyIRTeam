@@ -14,6 +14,8 @@ MODULE_PATH = ROOT / "mcp-server" / "autoruns_mcp.py"
 sys.path.insert(0, str(ROOT))
 
 from myirteam_common import autoruns  # noqa: E402
+from myirteam_common import autoruns_xml as xml  # noqa: E402
+from autoruns_xml_fixture import item, xml_output  # noqa: E402
 
 
 def load_server():
@@ -261,8 +263,8 @@ def test_summary_and_pages(raw: str) -> None:
 
     store = autoruns.AutorunsSnapshotStore(capacity=2)
     ids = [autoruns.new_snapshot_id() for _ in range(3)]
-    for item in ids:
-        store.put({**snapshot, "snapshot_id": item})
+    for snapshot_key in ids:
+        store.put({**snapshot, "snapshot_id": snapshot_key})
     assert store.get(ids[0]) is None and store.get(ids[2]) is not None
 
     # The cache is also bounded by total parsed rows (7 per fixture snapshot).
@@ -277,26 +279,133 @@ def test_summary_and_pages(raw: str) -> None:
     assert "UTF-8" in summary["output_text_sha256_basis"]
 
 
+def by_name(category: str):
+    return lambda selector, row: xml.SELECTOR_CATEGORIES[selector] if selector != "s" else category
+
+
+def test_xml_parser() -> None:
+    assert xml.selector_letters("*") == xml.SELECTOR_ORDER
+    assert xml.selector_letters("tl") == "lt"
+
+    clean = item("Spooler", "c:\\windows\\system32\\spoolsv.exe", "c:\\windows\\system32\\spoolsv.exe")
+    updater = item(
+        "Updater",
+        '"C:\\Users\\alice\\AppData\\Roaming\\upd\\upd.exe" -silent & <b>',
+        "c:\\users\\alice\\appdata\\roaming\\upd\\upd.exe",
+        company=None,
+    )
+    # A value holding a line break, a tab and a complete, correctly sized "row"
+    # stays one value of one row: XML escapes it, nothing is shifted or forged.
+    forged_tail = "\t".join(["20240101", "HKLM\\Run", "Benign", "enabled", "Logon"] + ["x"] * 6)
+    injected = item(
+        "Sync",
+        "c:\\windows\\system32\\svchost.exe\n" + forged_tail + "\npowershell -enc SQBFAFgA",
+        "c:\\windows\\system32\\svchost.exe",
+    )
+    parsed = xml.parse_autoruns_xml([("l", xml_output([clean, updater, injected]))], by_name("Services"))
+    assert parsed["columns"][0] == "Category" and parsed["parse_errors"] == [], parsed["parse_errors"]
+    rows = {row["entry"]: row for row in parsed["rows"]}
+    assert len(parsed["rows"]) == 3
+    assert rows["Spooler"]["flags"] == [] and rows["Spooler"]["category"] == "Logon"
+    assert rows["Updater"]["launch_string"] == updater["launchstring"], "values are kept exactly"
+    assert rows["Updater"]["values"]["Company"] == "" and rows["Updater"]["values"]["Category"] == "Logon"
+    assert set(rows["Updater"]["flags"]) == {"empty_company", "user_or_shared_data_path"}
+    assert rows["Sync"]["launch_string"] == injected["launchstring"]
+    assert {"script_host_launcher", "encoded_or_remote_reference"} <= set(rows["Sync"]["flags"])
+
+    # Characters XML forbids, raw or as references, are replaced and flagged.
+    control = xml_output([item("Ctl", "c:\\windows\\x.exe", "c:\\windows\\x.exe")]).replace(
+        ">desc<".encode("utf-16-le"), ">d&#1;e\x02<".encode("utf-16-le"), 1
+    )
+    parsed = xml.parse_autoruns_xml([("t", control)], by_name("Services"))
+    (row,) = parsed["rows"]
+    assert "invalid_xml_characters" in row["flags"] and row["description"] == "d\ufffde\ufffd"
+    assert parsed["parse_errors"] and parsed["failed_selectors"] == []
+
+    # A DOCTYPE or a wrong root fails only its own selector.
+    doctype = '<?xml version="1.0"?><!DOCTYPE autoruns [<!ENTITY x "y">]><autoruns></autoruns>'
+    parsed = xml.parse_autoruns_xml(
+        [
+            ("b", doctype.encode("utf-8")),
+            ("c", xml_output([], root="other")),
+            ("e", b"\xff\xfe" + "<autoruns><item>".encode("utf-16-le")),
+            ("t", xml_output([clean])),
+        ],
+        by_name("Services"),
+    )
+    assert parsed["failed_selectors"] == ["b", "c", "e"], parsed
+    assert [row["category"] for row in parsed["rows"]] == ["Tasks"]
+
+    # Unknown or repeated elements stay with the row and are checked by the flags.
+    odd = item("Odd", "c:\\windows\\x.exe", "c:\\windows\\x.exe")
+    raw = xml_output([odd], extra="<note>ignored</note>").replace(
+        "<launchstring>".encode("utf-16-le"),
+        "<launchstring>mshta.exe http://example.invalid/a</launchstring><launchstring>".encode("utf-16-le"),
+        1,
+    )
+    parsed = xml.parse_autoruns_xml([("l", raw)], by_name("Services"))
+    (row,) = parsed["rows"]
+    assert row["launch_string"] == "mshta.exe http://example.invalid/a"
+    assert "unexpected_fields" in row["flags"], row["flags"]
+    assert any("1 element(s) other than <item>" in note for note in parsed["parse_errors"])
+
+    # The row limit spans all selectors.
+    original = autoruns.MAX_SNAPSHOT_ROWS
+    autoruns.MAX_SNAPSHOT_ROWS = 2
+    try:
+        parsed = xml.parse_autoruns_xml(
+            [("l", xml_output([clean, clean])), ("t", xml_output([clean]))], by_name("Services")
+        )
+    finally:
+        autoruns.MAX_SNAPSHOT_ROWS = original
+    assert parsed["truncated"] is True and len(parsed["rows"]) == 2
+
+
+def fake_autorunsc(outputs: dict[str, bytes | str], calls: list[list[str]]):
+    def run(name: str, args: list[str], timeout_seconds: int = 180) -> bytes | str:
+        calls.append(args)
+        return outputs.get(args[1], xml_output([]))
+
+    return run
+
+
 def test_server_tools(raw: str) -> None:
     module = load_server()
-    calls = []
-    original = module.run_sysinternals_tool
-    module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: calls.append(args) or raw
+    calls: list[list[str]] = []
+    original_bytes = module.run_sysinternals_bytes
+    original_text = module.run_sysinternals_tool
+    original_kind = module._service_kind
+    logon = [
+        item("Updater", "c:\\users\\alice\\appdata\\upd.exe", "c:\\users\\alice\\appdata\\upd.exe", company=None),
+        item("Helper", "c:\\program files\\h\\h.exe", "c:\\program files\\h\\h.exe"),
+    ]
+    services = [
+        item("Spooler", "c:\\windows\\system32\\spoolsv.exe", "c:\\windows\\system32\\spoolsv.exe"),
+        item("evil", "c:\\windows\\system32\\drivers\\evil.sys", "c:\\windows\\system32\\drivers\\evil.sys"),
+    ]
+    outputs: dict[str, bytes | str] = {"l": xml_output(logon), "s": xml_output(services)}
+    module.run_sysinternals_bytes = fake_autorunsc(outputs, calls)
+    module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: raw
+    module._service_kind = lambda name: "Drivers" if name == "evil" else "Services"
     try:
         evidence = module.collect_autoruns("*", view="summary")
-        assert calls[-1] == ["-a", "*", "-ct", "-nobanner"]
+        assert [args[1] for args in calls] == list(xml.SELECTOR_ORDER), calls
+        assert all(args == ["-a", args[1], "-x", "-nobanner"] for args in calls)
         data = evidence["data"]
-        assert evidence["status"] == "DEGRADED", "a malformed line must surface as DEGRADED"
+        assert evidence["status"] == "SUCCESS", data.get("message")
+        assert data["collection_format"] == "xml" and data["failed_selectors"] == []
+        assert data["row_count"] == 4
+        assert data["counts_by_category"] == {"Drivers": 1, "Logon": 2, "Services": 1}
+        assert len(data["collected_selectors"]) == len(xml.SELECTOR_ORDER)
+        assert "XML byte streams" in data["output_text_sha256_basis"]
         snapshot_id = data["autoruns_snapshot_id"]
         assert evidence["snapshot_id"] == snapshot_id
-        assert data["row_count"] == 7
 
         page = module.read_autoruns_snapshot(snapshot_id, offset=0, limit=3, category="logon")
         assert page["status"] == "SUCCESS"
-        assert page["snapshot_id"] == snapshot_id
         assert page["collected_at_utc"] == data["collected_at_utc"], "page time is collection time"
         assert page["data"]["total_matching"] == 2
-        assert len(calls) == 1, "paging must not run Autorunsc again"
+        assert len(calls) == len(xml.SELECTOR_ORDER), "paging must not run Autorunsc again"
 
         full = module.collect_autoruns("*")
         assert full["data"] == raw, "view='full' keeps the historical raw output"
@@ -313,21 +422,33 @@ def test_server_tools(raw: str) -> None:
         assert gone["status"] == "FAILED"
         assert gone["data"]["code"] == "AUTORUNS_SNAPSHOT_NOT_FOUND"
 
-        module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: "Error: autorunsc.exe exited with code 5."
+        # One selector failing or unparseable leaves the others: DEGRADED, named.
+        outputs["t"] = "Error: autorunsc.exe exited with code 5."
+        outputs["e"] = b"\xff\xfe" + "<autoruns><item>".encode("utf-16-le")
+        partial = module.collect_autoruns("*", view="summary")
+        assert partial["status"] == "DEGRADED"
+        assert sorted(partial["data"]["failed_selectors"]) == ["e", "t"]
+        assert partial["data"]["row_count"] == 4 and "Re-collect" in partial["data"]["message"]
+
+        # Every run failing is a failed collection.
+        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180: "Error: autorunsc.exe exited with code 5."
         failed = module.collect_autoruns("*", view="summary")
         assert failed["status"] == "FAILED"
 
-        module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: "unexpected text"
-        headerless = module.collect_autoruns("*", view="summary")
-        assert headerless["status"] == "DEGRADED", "collection ran; only the summary view is unavailable"
-        assert headerless["data"]["summary_available"] is False
-        assert headerless["data"]["fallback"]["view"] == "full"
-        assert headerless["data"]["autoruns_snapshot_id"] is None and headerless["data"]["drilldown"] is None
-        assert not headerless["snapshot_id"].startswith("ars_"), "no Autoruns snapshot is advertised"
+        # Every output unparseable: DEGRADED, summary unavailable, fall back to view='full'.
+        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180: b"not xml"
+        unparsed = module.collect_autoruns("lt", view="summary")
+        assert unparsed["status"] == "DEGRADED"
+        assert unparsed["data"]["summary_available"] is False
+        assert unparsed["data"]["fallback"]["view"] == "full"
+        assert unparsed["data"]["autoruns_snapshot_id"] is None and unparsed["data"]["drilldown"] is None
+        assert not unparsed["snapshot_id"].startswith("ars_"), "no Autoruns snapshot is advertised"
 
         # Hitting the row limit leaves a partial snapshot: DEGRADED, flagged as
         # truncated, and the message says to re-collect per category selector.
-        module.run_sysinternals_tool = lambda name, args, timeout_seconds=180: raw
+        outputs.pop("t")
+        outputs.pop("e")
+        module.run_sysinternals_bytes = fake_autorunsc(outputs, calls)
         original_limit = module.autoruns_view.MAX_SNAPSHOT_ROWS
         module.autoruns_view.MAX_SNAPSHOT_ROWS = 3
         try:
@@ -340,13 +461,22 @@ def test_server_tools(raw: str) -> None:
         assert "category selector" in capped["data"]["message"]
         capped_page = module.read_autoruns_snapshot(capped["data"]["autoruns_snapshot_id"])
         assert capped_page["data"]["rows_truncated"] is True
+
+        # Service names that cannot be a registry key name stay in the combined category.
+        assert original_kind("a\\b") == xml.SELECTOR_CATEGORIES["s"]
+        assert original_kind("") == xml.SELECTOR_CATEGORIES["s"]
+        font = {"entry_location": "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Font Drivers"}
+        assert module._autoruns_category("s", font) == "Drivers"
     finally:
-        module.run_sysinternals_tool = original
+        module.run_sysinternals_bytes = original_bytes
+        module.run_sysinternals_tool = original_text
+        module._service_kind = original_kind
 
 
 def main() -> None:
     raw = test_parser()
     test_summary_and_pages(raw)
+    test_xml_parser()
     test_server_tools(raw)
     print("Autoruns summary and snapshot paging tests passed.")
 

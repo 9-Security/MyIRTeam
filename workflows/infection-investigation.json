@@ -36,7 +36,7 @@
       "id": "autoruns-baseline",
       "kind": "mcp_call",
       "owner": "mcp_server",
-      "description": "Collect the Autoruns baseline as a bounded summary (row and per-category counts, factual attribute flags, up to 200 flagged rows, output_text_sha256, autoruns_snapshot_id). If the result is DEGRADED with summary_available=false (no recognizable header), call collect_autoruns again with view='full' in this state and, if that output is truncated, split it by official category selectors. If rows_truncated is true, the snapshot holds only the first row_limit rows: re-collect the summary per official category selector and report the baseline as incomplete until every category is covered.",
+      "description": "Collect the Autoruns baseline as a bounded summary (row and per-category counts, factual attribute flags, up to 200 flagged rows, output_text_sha256, autoruns_snapshot_id). If the result is DEGRADED with summary_available=false (no Autoruns XML output could be parsed), call collect_autoruns again with view='full' in this state and, if that output is truncated, split it by official category selectors. If rows_truncated is true, the snapshot holds only the first row_limit rows: re-collect the summary per official category selector and report the baseline as incomplete until every category is covered. If failed_selectors is not empty, those selectors' categories are missing: call collect_autoruns again with category set to those selector letters, and use view='full' for any that fail again.",
       "tool": "local-forensic/collect_autoruns",
       "arguments": {
         "category": "*",
