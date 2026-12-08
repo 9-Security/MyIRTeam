@@ -181,7 +181,7 @@ resolver 在 `resolution.resolved_input_kind` 回報輸入類型，並以 `input
 | Ledger 參照 | Evidence Envelope `provenance.ledger_ref` | `session_id`＋`seq` 指向對應紀錄；紀錄的 `result_sha256` 是回應 `structuredContent`（含 `ledger_ref`）canonical JSON（排序鍵、緊湊格式、UTF-8）的 SHA-256。`prev_record_hash` 是此回應之前的 chain head，回應離開主機後即成為外部錨點 |
 | Ledger 檔案保護 | Claude Code `.claude/settings.json` `permissions.deny` | 不論是否在調查模式，Edit／Write 都不得修改 `cases/ledger/`、`.claude/hooks/`、`.claude/settings.json`、`.claude/settings.local.json` 與 `.claude/state/`。維護這些檔案須在 Claude Code 以外進行 |
 | Gated collection 第三道閘門 | `ir-collect/collect_triage_package` | 部署閘門與 `acknowledge_live_response` 之後，再以 MCP elicitation 要求人員確認並填寫 operator；client 不支援 elicitation 時拒絕執行（fail closed）。只有部署明確設定 `IRCOLLECT_REQUIRE_ELICITATION=0` 才略過 |
-| Client 端調查模式 | Claude Code `.claude/settings.json` hooks | resolver 導向 workflow 後進入調查模式，阻擋 Shell、寫檔（使用者 opt-in 後僅允許新建 `reports/*.html`）、subagent、以路徑或 pattern 直接讀取證據（不分大小寫）與 live collection；非 MyIRTeam 的 MCP 工具與 resources 需核准；使用者以 `#end-investigation` 結束。其他 runtime 應以各自的 permission／sandbox 機制實作同等控制 |
+| Client 端調查模式 | Claude Code `.claude/settings.json` hooks | resolver 導向 workflow 後進入調查模式，阻擋 Shell、寫檔（新建 `reports/*.html` 須使用者在 Claude Code 的提示中核准）、subagent、以路徑或 pattern 直接讀取證據（不分大小寫）與 live collection；非 MyIRTeam 的 MCP 工具與 resources 需核准；使用者傳送只有 `#end-investigation`（前面可加簡短標籤，例如「結束調查」）的訊息結束。其他 runtime 應以各自的 permission／sandbox 機制實作同等控制 |
 
 Ledger 驗證屬調查外的維護或覆核工作：
 

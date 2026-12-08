@@ -232,8 +232,10 @@ agent runtime can consume. Seven tools: six read-only analysis tools
   ledger).
 - **Claude Code investigation mode**: hooks in [`.claude/settings.json`](.claude/settings.json)
   block Shell, file writes, subagents, direct evidence reads, and live collection once
-  the resolver has been called; the user ends the mode with `#end-investigation`.
-  `permissions.deny` also blocks Edit / Write on the ledger, the hooks,
+  the resolver has been called (a new HTML report needs the user's approval); the user
+  ends the mode with a message that is just `#end-investigation` (a short label before it
+  is allowed).
+  `permissions.deny` also blocks edits (Edit rules also cover Write) to the ledger, the hooks,
   `.claude/settings*.json`, and the hook state at all times. These controls constrain
   the agent's file tools; production hosts should still protect `cases/ledger/` and
   `.claude/` with operating-system permissions.

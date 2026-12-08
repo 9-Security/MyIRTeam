@@ -144,7 +144,7 @@ configuration during an investigation.
 | 7.2 | Send a test request, for example "Analyze evidence\TEST.zip" | The first call is `myirteam-core/resolve_investigation_intent`, followed by `get_workflow` | ☐ |
 | 7.3 | (Claude Code) Ask for a Shell command after the resolver call | Blocked by the hook | ☐ |
 | 7.4 | (Claude Code) Ask to modify `.claude/hooks/`, `.claude/settings.json`, or `cases/ledger/` with Edit / Write | Blocked by `permissions.deny` (in or out of investigation mode) | ☐ |
-| 7.5 | (Claude Code) Send a message containing `#end-investigation` | Investigation mode ends | ☐ |
+| 7.5 | (Claude Code) Send a message that is just `#end-investigation` (a short label such as "done" before it is allowed) | Investigation mode ends; a question that contains the marker does not end it | ☐ |
 | 7.6 | Give a path outside the evidence roots | Refused as outside evidence roots | ☐ |
 
 ## 8. First analysis (a case with a known answer)

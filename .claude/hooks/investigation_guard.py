@@ -8,7 +8,13 @@ deterministic client-side control.
 Lifecycle (per Claude Code session_id):
 
 - PostToolUse on myirteam-core resolve_investigation_intent -> mode ACTIVE.
-- UserPromptSubmit containing "#end-investigation"           -> mode ENDED.
+- UserPromptSubmit whose whole message is "#end-investigation", optionally
+  after a short label of at most 16 letters, digits and spaces (for example
+  "結束調查 #end-investigation" or "done #end-investigation") -> mode ENDED.
+  Anything longer, multi-line, quoted, or with punctuation before the marker
+  does not end the mode, so a question or pasted evidence that contains the
+  marker cannot lift the guard. A message copied from evidence that is exactly
+  such a command still would; that residual case needs the analyst.
 - If the state file cannot be written (for example .claude/state/ is
   read-only), PostToolUse reports that the guard is NOT active.
 - A new chat has a new session_id, so it starts outside investigation mode;
@@ -33,9 +39,13 @@ While ACTIVE, PreToolUse decisions are:
 - deny:  paths and patterns with environment-variable syntax (``%VAR%``,
          ``$VAR``). The client opens such a path literally; expanding it here
          would check a different path from the one that is read.
-- allow: Write of a NEW ``reports/*.html`` file, so the user-approved HTML
-         report step of every workflow can complete. The opt-in itself is still
-         the agent's duty under CLAUDE.md; the hook only limits where it lands.
+- ask:   Write of a NEW ``reports/*.html`` file, so the HTML report step of
+         every workflow can complete after the user approves that write in
+         Claude Code's own prompt (a prompt-injected agent cannot opt in on the
+         user's behalf). Only in the permission modes where Claude Code shows a
+         hook's "ask" to the user (default, acceptEdits, auto); in any other
+         mode, or with no mode reported, the write is denied. A PermissionRequest
+         hook or a mod that auto-approves prompts defeats this check.
 - ask:   WebFetch, WebSearch, and MCP tools or MCP resources of non-MyIRTeam
          servers (possible disclosure of case data to third parties).
 - allow: MyIRTeam MCP tools and the bookkeeping tools in ALLOWED_TOOLS.
@@ -46,9 +56,9 @@ While ACTIVE, PreToolUse decisions are:
 Usage (configured in .claude/settings.json):
     python .claude/hooks/investigation_guard.py pre-tool-use|post-tool-use|user-prompt-submit
 
-Fail behaviour: if a PreToolUse payload cannot be parsed the hook exits 2,
-which blocks that tool call. Other events fail open so a broken hook never
-blocks the user's prompt.
+Fail behaviour: if a PreToolUse payload cannot be parsed, or the PreToolUse
+handler raises an exception, the hook exits 2, which blocks that tool call. Other
+events fail open so a broken hook never blocks the user's prompt.
 """
 
 from __future__ import annotations
@@ -66,6 +76,16 @@ MYIRTEAM_SERVERS = ("myirteam-core", "local-forensic", "ir-collect", "artifact-f
 RESOLVER_TOOL = "mcp__myirteam-core__resolve_investigation_intent"
 GATED_TOOLS = ("mcp__ir-collect__collect_triage_package",)
 END_MARKER = "#end-investigation"
+# The whole prompt: the marker, optionally after a short label of letters,
+# digits and spaces ("結束調查 #end-investigation"). Case-insensitive.
+END_MARKER_RE = re.compile(
+    rf"(?:[^\W_](?:[^\W_]|[ \t]){{0,15}}[ \t])?{re.escape(END_MARKER)}",
+    re.IGNORECASE,
+)
+# Whitespace and invisible characters that typing or pasting can add around it.
+END_MARKER_STRIP = " \t\r\n\ufeff\u200b"
+# Permission modes in which Claude Code shows a PreToolUse "ask" to the user.
+PROMPTING_MODES = frozenset({"default", "acceptEdits", "auto"})
 DENIED_TOOLS = {
     "Bash": "Shell access bypasses the MCP evidence boundary.",
     "PowerShell": "Shell access bypasses the MCP evidence boundary.",
@@ -266,6 +286,22 @@ def on_pre_tool_use(payload: dict[str, Any]) -> int:
         )
         return 0
     if tool == "Write" and _is_new_html_report(tool_input, str(payload.get("cwd") or "")):
+        mode = str(payload.get("permission_mode") or "")
+        if mode not in PROMPTING_MODES:
+            decide(
+                "PreToolUse",
+                "deny",
+                "an HTML report needs the user's approval, and permission mode "
+                f"'{mode or 'unknown'}' may not show that prompt. Switch to the default "
+                "(Manual) mode and ask for the report again.",
+            )
+            return 0
+        decide(
+            "PreToolUse",
+            "ask",
+            "this creates a new HTML report. Approve only if you asked for an HTML "
+            "report in this chat; evidence text can try to make the agent write one.",
+        )
         return 0
     if tool in DENIED_TOOLS:
         decide("PreToolUse", "deny", DENIED_TOOLS[tool])
@@ -444,10 +480,10 @@ def on_post_tool_use(payload: dict[str, Any]) -> int:
                 "additionalContext": (
                     "MyIRTeam investigation mode is now ACTIVE for this session"
                     + f" (workflow: {workflow_id})"
-                    + ". Shell, file writes (except a new reports/*.html after user opt-in), "
+                    + ". Shell, file writes (a new reports/*.html needs the user's approval), "
                     "subagents, direct evidence reads, and live collection are blocked by "
-                    "hook. The user can end the mode with "
-                    f"'{END_MARKER}'."
+                    "hook. The user can end the mode with a message that is just "
+                    f"'{END_MARKER}', optionally after a short label such as 'done'."
                 ),
             }
         }
@@ -457,7 +493,7 @@ def on_post_tool_use(payload: dict[str, Any]) -> int:
 
 def on_user_prompt_submit(payload: dict[str, Any]) -> int:
     prompt = str(payload.get("prompt") or "")
-    if END_MARKER not in prompt.lower():
+    if not END_MARKER_RE.fullmatch(prompt.strip(END_MARKER_STRIP)):
         return 0
     session_id = str(payload.get("session_id") or "")
     state = read_state(session_id)
@@ -490,13 +526,13 @@ def main(argv: list[str]) -> int:
         payload = json.loads(sys.stdin.read() or "{}")
         if not isinstance(payload, dict):
             raise ValueError("hook payload is not a JSON object")
-    except ValueError as exc:
-        print(f"investigation_guard: invalid hook payload: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - e.g. RecursionError on deep nesting
+        print(f"investigation_guard: invalid hook payload: {type(exc).__name__}", file=sys.stderr)
         return 2 if event == "pre-tool-use" else 0
     try:
         return handler(payload)
-    except OSError as exc:
-        print(f"investigation_guard: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - any failure must block a tool call
+        print(f"investigation_guard: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2 if event == "pre-tool-use" else 0
 
 

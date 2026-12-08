@@ -2,16 +2,16 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "deny": [
+      "Edit(/cases/ledger/**)",
       "Edit(./cases/ledger/**)",
-      "Write(./cases/ledger/**)",
+      "Edit(/.claude/hooks/**)",
       "Edit(./.claude/hooks/**)",
-      "Write(./.claude/hooks/**)",
+      "Edit(/.claude/settings.json)",
       "Edit(./.claude/settings.json)",
-      "Write(./.claude/settings.json)",
+      "Edit(/.claude/settings.local.json)",
       "Edit(./.claude/settings.local.json)",
-      "Write(./.claude/settings.local.json)",
-      "Edit(./.claude/state/**)",
-      "Write(./.claude/state/**)"
+      "Edit(/.claude/state/**)",
+      "Edit(./.claude/state/**)"
     ],
     "ask": [
       "mcp__ir-collect__collect_triage_package"

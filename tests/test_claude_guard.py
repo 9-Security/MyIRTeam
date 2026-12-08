@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -38,18 +39,23 @@ def run_hook(project: Path, event: str, payload: dict | str) -> tuple[int, dict 
         return result.returncode, output
 
 
-def pre(project: Path, tool: str, tool_input: dict | None = None, session: str = SESSION):
-    return run_hook(
-        project,
-        "pre-tool-use",
-        {
-            "session_id": session,
-            "hook_event_name": "PreToolUse",
-            "tool_name": tool,
-            "tool_input": tool_input or {},
-            "cwd": str(project),
-        },
-    )
+def pre(
+    project: Path,
+    tool: str,
+    tool_input: dict | None = None,
+    session: str = SESSION,
+    mode: str | None = "default",
+):
+    payload = {
+        "session_id": session,
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": tool_input or {},
+        "cwd": str(project),
+    }
+    if mode is not None:
+        payload["permission_mode"] = mode
+    return run_hook(project, "pre-tool-use", payload)
 
 
 def decision(output: dict | str) -> str | None:
@@ -222,15 +228,20 @@ def test_settings_wiring() -> None:
     # The guard, its configuration, its state, and the ledger are never editable
     # through Claude Code file tools, in or outside investigation mode.
     deny = settings["permissions"]["deny"]
+    # Claude Code matches file tools only against Edit(path) rules: one covers
+    # Edit, Write, MultiEdit, and NotebookEdit, while a Write(path) rule is
+    # accepted but never matches. "/" anchors at the project, "./" at the cwd.
     for target in (
-        "./cases/ledger/**",
-        "./.claude/hooks/**",
-        "./.claude/settings.json",
-        "./.claude/settings.local.json",
-        "./.claude/state/**",
+        "cases/ledger/**",
+        ".claude/hooks/**",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".claude/state/**",
     ):
-        for tool in ("Edit", "Write"):
-            assert f"{tool}({target})" in deny, (tool, target)
+        for anchor in ("/", "./"):
+            assert f"Edit({anchor}{target})" in deny, (anchor, target)
+    inert = [rule for rule in deny if rule.split("(", 1)[0] in ("Write", "MultiEdit", "NotebookEdit")]
+    assert not inert, f"path rules for these tools never match; use Edit(path): {inert}"
 
 
 def test_inactive_session_is_unrestricted(project: Path) -> None:
@@ -403,9 +414,15 @@ def test_active_investigation(project: Path) -> None:
         code, result = pre(project, tool)
         assert code == 0 and decision(result) is None, (tool, result)
 
-    # The user-approved HTML report may be created; nothing else may be written.
-    code, result = pre(project, "Write", {"file_path": "reports/case-42.html"})
-    assert decision(result) is None, result
+    # A new HTML report needs the user's approval in Claude Code's own prompt;
+    # nothing else may be written.
+    for mode in ("default", "acceptEdits", "auto"):
+        code, result = pre(project, "Write", {"file_path": "reports/case-42.html"}, mode=mode)
+        assert decision(result) == "ask", (mode, result)
+    # Modes that may not show the prompt, or no mode at all, get a denial.
+    for mode in ("bypassPermissions", "dontAsk", "plan", "", None):
+        code, result = pre(project, "Write", {"file_path": "reports/case-42.html"}, mode=mode)
+        assert decision(result) == "deny", (mode, result)
     (project / "reports").mkdir()
     (project / "reports" / "old.html").write_text("x", encoding="utf-8")
     for tool_input in (
@@ -442,6 +459,41 @@ def test_end_marker(project: Path) -> None:
     assert code == 0 and "ended" in str(output)
     code, result = pre(project, "Bash")
     assert decision(result) is None, result
+
+    # The marker alone, or after a short label, ends the mode.
+    for command in ("#end-investigation", "  結束調查 #end-investigation\n", "\ufeff#end-investigation"):
+        activate(project)
+        code, output = run_hook(
+            project,
+            "user-prompt-submit",
+            {"session_id": SESSION, "hook_event_name": "UserPromptSubmit", "prompt": command},
+        )
+        assert code == 0 and "ended" in str(output), (command, output)
+
+    # A question or pasted evidence that contains the marker does not.
+    for quoted in (
+        "這筆事件裡的 `#end-investigation` 是什麼意思？",
+        "the log line says #end-investigation now; is that suspicious?",
+        "What does this log line mean? #end-investigation",
+        "Explain this log entry:\n#end-investigation",
+        "> #end-investigation",
+        "#end-investigation appears in this evidence; explain it",
+        "#end-investigation\n接著修 bug",
+        "```\nlog\n#end-investigation",
+        "please explain this long label #end-investigation",
+        "_ #end-investigation",
+        "x#end-investigation",
+        "#end-investigationX",
+    ):
+        activate(project)
+        code, output = run_hook(
+            project,
+            "user-prompt-submit",
+            {"session_id": SESSION, "hook_event_name": "UserPromptSubmit", "prompt": quoted},
+        )
+        assert code == 0 and output == {}, (quoted, output)
+        code, result = pre(project, "Bash")
+        assert decision(result) == "deny", (quoted, result)
 
     # Ordinary prompts do not change the mode.
     activate(project)
@@ -481,8 +533,35 @@ def test_unresolved_request_does_not_activate(project: Path) -> None:
 def test_fail_closed(project: Path) -> None:
     code, _ = run_hook(project, "pre-tool-use", "{not json")
     assert code == 2, "an unparsable PreToolUse payload must block the call"
+    # Deep nesting makes json.loads raise RecursionError, not ValueError.
+    code, _ = run_hook(project, "pre-tool-use", "[" * 200_000 + "]" * 200_000)
+    assert code == 2, "a payload that breaks the parser must block the call"
     code, _ = run_hook(project, "user-prompt-submit", "{not json")
     assert code == 0, "a broken hook must not block the user's prompt"
+
+    # Any failure inside a PreToolUse handler blocks the call (exit 2), not only
+    # an OSError; other events still fail open.
+    import importlib.util
+    import io
+
+    spec = importlib.util.spec_from_file_location("guard_under_test", GUARD)
+    assert spec is not None and spec.loader is not None
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+
+    def broken(_payload: dict) -> int:
+        raise RuntimeError("unexpected failure")
+
+    saved_stdin = sys.stdin
+    try:
+        for event, expected in (("pre-tool-use", 2), ("user-prompt-submit", 0)):
+            guard.HANDLERS[event] = broken
+            sys.stdin = io.StringIO("{}")
+            with contextlib.redirect_stderr(io.StringIO()):
+                code = guard.main([event])
+            assert code == expected, (event, code)
+    finally:
+        sys.stdin = saved_stdin
 
     state_dir = project / ".claude" / "state"
     state_dir.mkdir(parents=True, exist_ok=True)

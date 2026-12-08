@@ -43,6 +43,18 @@ Changes to the standalone ledger package are listed in
   it. ir-collect's engine check uses the same handles and now also refuses a linked engine.
   The version probes in `get_artifact_forensic_info` run under the same hold.
 
+- Claude Code investigation guard (F-12): `#end-investigation` ends the mode only when the
+  whole message is the marker, optionally after a short label such as `結束調查`, so a question
+  or pasted evidence that contains it no longer lifts the guard (a pasted message that is
+  itself such a short command still does). Creating a new
+  `reports/*.html` now asks the user to approve the write instead of being allowed outright,
+  and is denied in permission modes that may not show that prompt (`bypassPermissions`,
+  `dontAsk`, `plan`). `permissions.deny` now uses only `Edit(path)` rules, which Claude Code
+  applies to Edit, Write, MultiEdit and NotebookEdit (a `Write(path)` rule is accepted but
+  never matches), with both a project-anchored `/` and the existing cwd-relative `./` form.
+  An exception while parsing or handling a PreToolUse payload now blocks the call (exit 2),
+  not only an OSError.
+
 ### Changed
 
 - A signed EZ Tools build other than the tested one now needs its folder digest: if
