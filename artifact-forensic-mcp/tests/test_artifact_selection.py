@@ -281,7 +281,7 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
 
 
 def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    def fake_hayabusa(config, args, *, run_dir=None):
+    def fake_hayabusa(config, args, *, run_dir=None, pins=None):
         output = Path(args[args.index("-o") + 1])
         output.parent.mkdir(parents=True, exist_ok=True)
         lines = [{"EventID": 4625, "Level": "low", "n": n} for n in range(3)]
@@ -386,7 +386,7 @@ def check_hayabusa_output_bound(m: types.ModuleType, cfg: Any, root: Path) -> No
     m.MAX_HAYABUSA_OUTPUT_BYTES = 64 * 1024
     run_dir = root / "flood_run"
     try:
-        m.run_hayabusa(python_cfg, [str(script), "-o", str(run_dir / "timeline.jsonl")], timeout=60, run_dir=run_dir)
+        m.run_hayabusa(python_cfg, [str(script), "-o", str(run_dir / "timeline.jsonl")], timeout=60, run_dir=run_dir, pins=m.UNPINNED_FOR_TESTS)
     except m.HayabusaOutputLimitError:
         pass
     else:
@@ -397,7 +397,7 @@ def check_hayabusa_output_bound(m: types.ModuleType, cfg: Any, root: Path) -> No
     sleeper = root / "sleep_hayabusa.py"
     sleeper.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
     try:
-        m.run_hayabusa(python_cfg, [str(sleeper)], timeout=1, run_dir=root / "sleep_run")
+        m.run_hayabusa(python_cfg, [str(sleeper)], timeout=1, run_dir=root / "sleep_run", pins=m.UNPINNED_FOR_TESTS)
     except subprocess.TimeoutExpired:
         pass
     else:
@@ -407,14 +407,14 @@ def check_hayabusa_output_bound(m: types.ModuleType, cfg: Any, root: Path) -> No
 def check_output_limit(m: types.ModuleType, root: Path) -> None:
     """An explicit output_limit stops a tool once files under run_dir pass it."""
     script = "import sys, time\nwhile True:\n    sys.stdout.write('x' * 65536); sys.stdout.flush(); time.sleep(0.01)"
-    small = m.run_static_tool(Path(sys.executable), ["-c", script], root / "limited", 30, output_limit=4096)
+    small = m.run_static_tool(Path(sys.executable), ["-c", script], root / "limited", 30, output_limit=4096, pins=m.UNPINNED_FOR_TESTS)
     assert small["output_limited"] is True and small["timed_out"] is False, small["exit_code"]
     # A large output_limit for files does not let stdout grow past MAX_STATIC_OUTPUT_BYTES.
     original = m.MAX_STATIC_OUTPUT_BYTES
     m.MAX_STATIC_OUTPUT_BYTES = 4096
     try:
         noisy = m.run_static_tool(
-            Path(sys.executable), ["-c", script], root / "noisy_stream", 30, output_limit=1024 * 1024 * 1024
+            Path(sys.executable), ["-c", script], root / "noisy_stream", 30, output_limit=1024 * 1024 * 1024, pins=m.UNPINNED_FOR_TESTS
         )
     finally:
         m.MAX_STATIC_OUTPUT_BYTES = original
@@ -428,7 +428,7 @@ def check_output_limit(m: types.ModuleType, root: Path) -> None:
     m.MAX_STATIC_OUTPUT_BYTES = 4096
     try:
         roomy = m.run_static_tool(
-            Path(sys.executable), ["-c", writer, str(root / "roomy")], root / "roomy", 30, output_limit=65536
+            Path(sys.executable), ["-c", writer, str(root / "roomy")], root / "roomy", 30, output_limit=65536, pins=m.UNPINNED_FOR_TESTS
         )
     finally:
         m.MAX_STATIC_OUTPUT_BYTES = original
@@ -543,7 +543,7 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     assert "values_shortened" not in plain and plain["status"] == "SUCCESS"
     assert m.fit_records({"error": "boom"}) == {"error": "boom"}
 
-    def fake_hayabusa(config, args, *, run_dir=None):
+    def fake_hayabusa(config, args, *, run_dir=None, pins=None):
         output = Path(args[args.index("-o") + 1])
         output.parent.mkdir(parents=True, exist_ok=True)
         lines = [
@@ -578,7 +578,7 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     finally:
         m.run_hayabusa = original
 
-    def many_rules(config, args, *, run_dir=None):
+    def many_rules(config, args, *, run_dir=None, pins=None):
         # 80 busy low-level rules and one rare critical rule: the critical one must be listed.
         output = Path(args[args.index("-o") + 1])
         output.parent.mkdir(parents=True, exist_ok=True)

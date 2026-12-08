@@ -26,6 +26,7 @@ from myirteam_common.mcp_server import create_myirteam_server
 
 from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
 from myirteam_common.annotations import OFFLINE_READ_ONLY_ANNOTATIONS
+from myirteam_common.pinned_files import HeldFiles  # noqa: F401
 from myirteam_common.ledger import EvidenceLedger, audited
 
 SERVER_DIR = Path(__file__).resolve().parent
@@ -148,10 +149,22 @@ from artifact_forensic.hash_manifest import (  # noqa: F401
     verify_sha256_manifest_impl,
 )
 from artifact_forensic.integrity import (  # noqa: F401
+    ToolIntegrityError,
+    ToolPins,
+    HAYABUSA_COMPANIONS,
+    UNPINNED_FOR_TESTS,
+    _Unpinned,
     analyzer_descriptor,
+    capa_pins,
     digest_rule_set,
+    eztool_pins,
     executable_integrity,
+    hayabusa_pins,
+    hold_verified,
     integrity_status,
+    unheld_tree_digest,
+    verify_pins,
+    yara_pins,
     parse_hayabusa_version,
     parse_numeric_version,
     probe_version,
@@ -189,6 +202,12 @@ mcp = create_myirteam_server(
 )
 
 BUNDLED_HAYABUSA_SHA256 = "8542ae4b444e83fae10db3f0a492f6ca0be67871bf522f6904444c5e6c42db20"
+# Rule files of the tested Hayabusa build, from the release archive pinned in the
+# external tool manifest.
+BUNDLED_HAYABUSA_COMPANION_SHA256 = {
+    "encoded_rules.yml": "35d618e9cd2a28e748bf411cc3eb912d63de324c2267e3b224c016e1492eee56",
+    "rules_config_files.txt": "7063ebbf0834bc3ad02e6047e916c6bdefb3ae2ac05080520a561be3ab984b93",
+}
 BUNDLED_CAPA_SHA256 = "33e6f1beafd79b9906521fcf1dcce91d347700d1ca77e9ceb97f613568418dda"
 BUNDLED_CAPA_VERSION = "7.1.0"
 BUNDLED_YARA_SHA256 = "1c45eb279d820aba81fd41c22384428ebe44037cf5793be4b52a9d3b3df62b33"
@@ -200,6 +219,15 @@ BUNDLED_PECMD_SHA256 = "6a5eea1fed359143c198c5571c3ce52731f2b1ad4644c423868660e6
 BUNDLED_AMCACHEPARSER_SHA256 = "6faf58bac8818fc3f0be6b3043207b1ab311bc358d77f04d06e14d3c2532a053"
 BUNDLED_RECMD_SHA256 = "488dad61c256eaab650bc5b51d82ff841a856289f4135636f532bfa95839c990"
 BUNDLED_MFTECMD_SHA256 = "28f6a91643ba70a71162875c81886fa637a5e8b8dae4ad949e9d788d69488c91"
+# Every file in the tested build's directory (signature_trust.tested_tree_sha256
+# in the external tool manifest).
+BUNDLED_EZTOOLS_TREE_SHA256 = {
+    "EvtxECmd": "3122a80180df2b32a71132dd9f93005b3cc080a9956caf7c87a2e91612bd6e57",
+    "PECmd": "4484d4c810396a0e6ebd04e200dc4bbca6481f1d13cfad1a7eb4379a7103d5ea",
+    "AmcacheParser": "e48e735cc53015c62e5141020aab7c8208e1ae89455914e2819a9e76e9334295",
+    "RECmd": "86367f68380d2a9d26bc40fbc7ce5fd7f5fe010b1515852f8277eb6e44a94267",
+    "MFTECmd": "e2ea55a84a45bf574e58a9635c600f2f871d7d7eaddaaf84e9bfcdb5ed7d16b7",
+}
 # Tested build per EZ tool. Upstream versions each tool separately, so they can differ.
 BUNDLED_EZTOOLS_VERSIONS = {
     "EvtxECmd": "2026.11.0",
@@ -295,6 +323,16 @@ def load_config() -> Config:
     expected = os.environ.get("HAYABUSA_EXPECTED_SHA256", "").strip().lower() or None
     if expected is None and exe_path == DEFAULT_HAYABUSA_EXE.resolve():
         expected = BUNDLED_HAYABUSA_SHA256
+    companions = {
+        name: value
+        for name, env_name in (
+            ("encoded_rules.yml", "HAYABUSA_EXPECTED_RULES_SHA256"),
+            ("rules_config_files.txt", "HAYABUSA_EXPECTED_RULES_CONFIG_SHA256"),
+        )
+        if (value := os.environ.get(env_name, "").strip().lower())
+    }
+    if not companions and expected == BUNDLED_HAYABUSA_SHA256:
+        companions = dict(BUNDLED_HAYABUSA_COMPANION_SHA256)
 
     capa_path = _resolve(os.environ.get("CAPA_EXE", str(DEFAULT_CAPA_EXE)))
     capa_expected = os.environ.get("CAPA_EXPECTED_SHA256", "").strip().lower() or None
@@ -311,30 +349,36 @@ def load_config() -> Config:
     if yarax_expected is None and yarax_path == DEFAULT_YARAX_EXE.resolve():
         yarax_expected = BUNDLED_YARAX_SHA256
 
-    eztool_values: dict[str, tuple[Path, str | None]] = {}
-    for name, env_prefix, default_path, bundled_hash in (
-        ("evtxecmd", "EVTXECMD", DEFAULT_EVTXECMD_EXE, BUNDLED_EVTXECMD_SHA256),
-        ("pecmd", "PECMD", DEFAULT_PECMD_EXE, BUNDLED_PECMD_SHA256),
+    eztool_values: dict[str, tuple[Path, str | None, str | None]] = {}
+    for name, label, env_prefix, default_path, bundled_hash in (
+        ("evtxecmd", "EvtxECmd", "EVTXECMD", DEFAULT_EVTXECMD_EXE, BUNDLED_EVTXECMD_SHA256),
+        ("pecmd", "PECmd", "PECMD", DEFAULT_PECMD_EXE, BUNDLED_PECMD_SHA256),
         (
             "amcacheparser",
+            "AmcacheParser",
             "AMCACHEPARSER",
             DEFAULT_AMCACHEPARSER_EXE,
             BUNDLED_AMCACHEPARSER_SHA256,
         ),
-        ("recmd", "RECMD", DEFAULT_RECMD_EXE, BUNDLED_RECMD_SHA256),
-        ("mftecmd", "MFTECMD", DEFAULT_MFTECMD_EXE, BUNDLED_MFTECMD_SHA256),
+        ("recmd", "RECmd", "RECMD", DEFAULT_RECMD_EXE, BUNDLED_RECMD_SHA256),
+        ("mftecmd", "MFTECmd", "MFTECMD", DEFAULT_MFTECMD_EXE, BUNDLED_MFTECMD_SHA256),
     ):
         tool_path = _resolve(os.environ.get(f"{env_prefix}_EXE", str(default_path)))
         tool_hash = os.environ.get(f"{env_prefix}_EXPECTED_SHA256", "").strip().lower() or None
         if tool_hash is None and tool_path == default_path.resolve():
             tool_hash = bundled_hash
-        eztool_values[name] = (tool_path, tool_hash)
+        tree_hash = os.environ.get(f"{env_prefix}_EXPECTED_TREE_SHA256", "").strip().lower() or None
+        if tree_hash is None and tool_hash == bundled_hash:
+            # The tested build's directory; any other build needs its own tree pin.
+            tree_hash = BUNDLED_EZTOOLS_TREE_SHA256[label]
+        eztool_values[name] = (tool_path, tool_hash, tree_hash)
 
     return Config(
         exe_path=exe_path,
         evidence_roots=tuple(roots),
         work_dir=_resolve(work_raw) if work_raw else Config().work_dir,
         expected_sha256=expected,
+        hayabusa_companion_sha256=companions,
         timeout=timeout,
         capa_exe_path=capa_path,
         capa_expected_sha256=capa_expected,
@@ -352,6 +396,11 @@ def load_config() -> Config:
         recmd_expected_sha256=eztool_values["recmd"][1],
         mftecmd_exe_path=eztool_values["mftecmd"][0],
         mftecmd_expected_sha256=eztool_values["mftecmd"][1],
+        evtxecmd_expected_tree_sha256=eztool_values["evtxecmd"][2],
+        pecmd_expected_tree_sha256=eztool_values["pecmd"][2],
+        amcacheparser_expected_tree_sha256=eztool_values["amcacheparser"][2],
+        recmd_expected_tree_sha256=eztool_values["recmd"][2],
+        mftecmd_expected_tree_sha256=eztool_values["mftecmd"][2],
         rule_roots=tuple(rule_roots),
         static_timeout=static_timeout,
         max_file_bytes=max_file_bytes,
@@ -373,6 +422,7 @@ def run_hayabusa(
     *,
     timeout: int | None = None,
     run_dir: Path | None = None,
+    pins: ToolPins | _Unpinned,
 ) -> tuple[int, str, str]:
     """Run Hayabusa; with ``run_dir``, output under it is bounded.
 
@@ -383,7 +433,7 @@ def run_hayabusa(
     limit = timeout or cfg.timeout
     if run_dir is not None:
         execution = run_static_tool(
-            cfg.exe_path, args, run_dir, limit, output_limit=MAX_HAYABUSA_OUTPUT_BYTES
+            cfg.exe_path, args, run_dir, limit, output_limit=MAX_HAYABUSA_OUTPUT_BYTES, pins=pins
         )
         if execution["timed_out"]:
             raise subprocess.TimeoutExpired([str(cfg.exe_path), *args], limit)
@@ -393,16 +443,18 @@ def run_hayabusa(
                 f"{MAX_STATIC_OUTPUT_BYTES} bytes of console output) and the run was stopped."
             )
         return execution["exit_code"], execution["stdout"], execution["stderr"]
-    completed = subprocess.run(
-        [str(cfg.exe_path), *args],
-        cwd=str(cfg.exe_path.parent),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        stdin=subprocess.DEVNULL,
-        timeout=limit,
-        check=False,
-        creationflags=CREATE_NO_WINDOW,
-    )
+    with hold_verified(pins) as integrity:
+        executable = Path(integrity["run_path"]) if integrity else cfg.exe_path
+        completed = subprocess.run(
+            [str(executable), *args],
+            cwd=str(executable.parent),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            timeout=limit,
+            check=False,
+            creationflags=CREATE_NO_WINDOW,
+        )
     return completed.returncode, decode_output(completed.stdout), decode_output(completed.stderr)
 
 
@@ -446,8 +498,14 @@ def run_static_tool(
     run_dir: Path,
     timeout: int,
     output_limit: int | None = None,
+    *,
+    pins: ToolPins | _Unpinned,
 ) -> dict[str, Any]:
     """Run a static analyzer with bounded stdout/stderr files.
+
+    ``pins`` are verified just before the run and their files held open (on
+    Windows, against writers and deleters) until the tool exits; a mismatch
+    raises ToolIntegrityError and nothing runs. UNPINNED_FOR_TESTS only in runner tests.
 
     Polling the files lets the server stop a tool before untrusted rules or an
     unusual sample can produce unbounded output in memory or on disk.
@@ -461,10 +519,16 @@ def run_static_tool(
     stderr_path = run_dir / "stderr.bin"
     timed_out = False
     output_limited = False
-    with open(stdout_path, "wb") as stdout_handle, open(stderr_path, "wb") as stderr_handle:
+    with (
+        hold_verified(pins) as integrity,
+        open(stdout_path, "wb") as stdout_handle,
+        open(stderr_path, "wb") as stderr_handle,
+    ):
+        # The verified file, by its real path: a link on the way cannot be retargeted.
+        executable = Path(integrity["run_path"]) if integrity else path
         process = subprocess.Popen(
-            [str(path), *args],
-            cwd=str(path.parent),
+            [str(executable), *args],
+            cwd=str(executable.parent),
             stdout=stdout_handle,
             stderr=stderr_handle,
             stdin=subprocess.DEVNULL,
@@ -534,11 +598,13 @@ def eztool_descriptor(cfg: Config, artifact_type: str) -> dict[str, Any]:
     if normalized not in specs:
         raise ValueError(f"artifact_type must be one of: {', '.join(EZTOOL_ARTIFACT_TYPES)}")
     label, path, expected = specs[normalized]
+    tree = getattr(cfg, f"{label.lower()}_expected_tree_sha256")
     return {
         "artifact_type": normalized,
         "label": label,
         "path": path,
         "expected_sha256": expected,
+        "pins": eztool_pins(label, path, expected, tree),
     }
 
 
@@ -570,12 +636,7 @@ def parse_windows_artifact_with_eztools_impl(
     if normalized == "amcache" and source.name.lower() != "amcache.hve":
         return {"error": f"artifact_type=amcache requires a file named Amcache.hve: {source}"}
 
-    integrity = executable_integrity(
-        descriptor["path"],
-        descriptor["expected_sha256"],
-        descriptor["label"],
-        require_pin=True,
-    )
+    integrity = verify_pins(descriptor["pins"])
     if integrity["status"] == "FAILED":
         return {"error": integrity["error"], "integrity": integrity}
 
@@ -618,6 +679,7 @@ def parse_windows_artifact_with_eztools_impl(
             run_dir,
             cfg.static_timeout,
             output_limit=MAX_EZTOOL_OUTPUT_BYTES,
+            pins=descriptor["pins"],
         )
         parsed = read_csv_outputs(
             run_dir,
@@ -752,8 +814,9 @@ def ez_analyzer_descriptor(
     bundled_sha256: str,
     label: str,
     version_args: list[str],
+    tree_sha256: str | None = None,
 ) -> dict[str, Any]:
-    descriptor = analyzer_descriptor(path, expected_sha256, label, version_args)
+    descriptor = analyzer_descriptor(eztool_pins(label, path, expected_sha256, tree_sha256), version_args)
     descriptor["tested_build"] = (expected_sha256 or "").lower() == bundled_sha256.lower()
     descriptor["tested_version"] = BUNDLED_EZTOOLS_VERSIONS[label]
     return descriptor
@@ -772,7 +835,9 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
     hayabusa_probe_exit = None
     if hayabusa_integrity["status"] == "SUCCESS":
         try:
-            exit_code, stdout, stderr = run_hayabusa(cfg, ["help"], timeout=min(cfg.timeout, 30))
+            exit_code, stdout, stderr = run_hayabusa(
+                cfg, ["help"], timeout=min(cfg.timeout, 30), pins=hayabusa_pins(cfg)
+            )
             hayabusa_version = parse_hayabusa_version("\n".join((stdout, stderr)))
             hayabusa_probe_exit = exit_code
         except (OSError, subprocess.SubprocessError):
@@ -790,32 +855,16 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
                 "rules_config_files_txt": (package_dir / "rules_config_files.txt").is_file(),
             },
         },
-        "capa": analyzer_descriptor(
-            cfg.capa_exe_path,
-            cfg.capa_expected_sha256,
-            "capa",
-            ["--version"],
-        ),
-        "yara": analyzer_descriptor(
-            cfg.yara_exe_path,
-            cfg.yara_expected_sha256,
-            "YARA",
-            ["--version"],
-            optional=True,
-        ),
-        "yara_x": analyzer_descriptor(
-            cfg.yarax_exe_path,
-            cfg.yarax_expected_sha256,
-            "YARA-X",
-            ["--version"],
-            optional=True,
-        ),
+        "capa": analyzer_descriptor(capa_pins(cfg), ["--version"]),
+        "yara": analyzer_descriptor(yara_pins(cfg, "yara"), ["--version"], optional=True),
+        "yara_x": analyzer_descriptor(yara_pins(cfg, "yara_x"), ["--version"], optional=True),
         "evtxecmd": ez_analyzer_descriptor(
             cfg.evtxecmd_exe_path,
             cfg.evtxecmd_expected_sha256,
             BUNDLED_EVTXECMD_SHA256,
             "EvtxECmd",
             ["--version"],
+            cfg.evtxecmd_expected_tree_sha256,
         ),
         "pecmd": ez_analyzer_descriptor(
             cfg.pecmd_exe_path,
@@ -823,6 +872,7 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
             BUNDLED_PECMD_SHA256,
             "PECmd",
             ["--version"],
+            cfg.pecmd_expected_tree_sha256,
         ),
         "amcacheparser": ez_analyzer_descriptor(
             cfg.amcacheparser_exe_path,
@@ -830,6 +880,7 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
             BUNDLED_AMCACHEPARSER_SHA256,
             "AmcacheParser",
             ["--version"],
+            cfg.amcacheparser_expected_tree_sha256,
         ),
         "recmd": ez_analyzer_descriptor(
             cfg.recmd_exe_path,
@@ -837,6 +888,7 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
             BUNDLED_RECMD_SHA256,
             "RECmd",
             ["--version"],
+            cfg.recmd_expected_tree_sha256,
         ),
         "mftecmd": ez_analyzer_descriptor(
             cfg.mftecmd_exe_path,
@@ -844,6 +896,7 @@ def get_artifact_forensic_info_impl(cfg: Config) -> dict[str, Any]:
             BUNDLED_MFTECMD_SHA256,
             "MFTECmd",
             ["--version"],
+            cfg.mftecmd_expected_tree_sha256,
         ),
     }
     unavailable_required = [
@@ -949,7 +1002,7 @@ def analyze_evtx_with_hayabusa_impl(
             "standard",
             "-A",
         ]
-        exit_code, stdout, stderr = run_hayabusa(cfg, args, run_dir=run_dir)
+        exit_code, stdout, stderr = run_hayabusa(cfg, args, run_dir=run_dir, pins=hayabusa_pins(cfg))
         if not output_path.is_file():
             detail = (stderr or stdout).strip()[:4000]
             return {
@@ -1049,12 +1102,7 @@ def analyze_file_with_capa_impl(
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
 
-    integrity = executable_integrity(
-        cfg.capa_exe_path,
-        cfg.capa_expected_sha256,
-        "capa",
-        require_pin=True,
-    )
+    integrity = verify_pins(capa_pins(cfg))
     if integrity["status"] == "FAILED":
         return {"error": integrity["error"], "integrity": integrity}
 
@@ -1066,6 +1114,7 @@ def analyze_file_with_capa_impl(
             ["-j", "--color", "never", str(source)],
             run_dir,
             cfg.static_timeout,
+            pins=capa_pins(cfg),
         )
         if execution["timed_out"]:
             return {"error": f"capa exceeded the configured timeout of {cfg.static_timeout} seconds."}
@@ -1195,7 +1244,9 @@ def scan_file_with_yara_impl(
                 *[str(path) for path in rule_files],
                 str(source),
             ]
-        execution = run_static_tool(executable, args, run_dir, cfg.static_timeout + 10)
+        execution = run_static_tool(
+            executable, args, run_dir, cfg.static_timeout + 10, pins=yara_pins(cfg, backend_name)
+        )
         if execution["timed_out"]:
             return {
                 "error": f"{backend_name} exceeded the configured timeout of {cfg.static_timeout} seconds."

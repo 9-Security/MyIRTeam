@@ -96,7 +96,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 |---|---|---|---|
 | 4.1 | 預覽設定 | `python portable_setup.py --stdout` | ☐ |
 | 4.2 | 產生設定並指定證據根目錄 | `python portable_setup.py --evidence-root evidence --yara-rule-root yara-rules`；證據放在其他位置時以 `--evidence-root` 明確加入 | ☐ |
-| 4.3 | 確認設定含 `IRCOLLECT_EVIDENCE_ROOTS`、`ARTIFACT_EVIDENCE_ROOTS`、`YARA_RULE_ROOTS` 與所有 `*_EXPECTED_SHA256` | 未設定 evidence roots 時分析工具拒絕所有路徑，這是安全預設 | ☐ |
+| 4.3 | 確認設定含 `IRCOLLECT_EVIDENCE_ROOTS`、`ARTIFACT_EVIDENCE_ROOTS`、`YARA_RULE_ROOTS` 與所有 `*_EXPECTED_SHA256`（EZ Tools 若用非測試版的已簽章版本，另需 `*_EXPECTED_TREE_SHA256`） | 未設定 evidence roots 時分析工具拒絕所有路徑，這是安全預設 | ☐ |
 | 4.4 | 匯入對應 client 的設定並**重新載入 MCP** | `mcp-config.claude.generated.json`、`mcp-config.cursor.generated.json`、`mcp-config.codex.generated.toml` 等 | ☐ |
 | 4.5 | **不設定** `IRCOLLECT_ALLOW_COLLECTION` | 實驗室不需要即時採集，保持預設關閉 | ☐ |
 | 4.6 | **不設定** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | 新部署只使用 `evidence_v1` | ☐ |

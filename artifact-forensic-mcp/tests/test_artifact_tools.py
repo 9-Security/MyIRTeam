@@ -18,6 +18,7 @@ Source-only: the MCP SDK is replaced by a stub, and the ledger is off.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -116,6 +117,16 @@ def make_fixture(m: types.ModuleType, root: Path) -> tuple[Any, dict[str, Path]]
         max_file_bytes=1024 * 1024,
         max_archive_bytes=1024 * 1024,
         max_archive_member_bytes=1024 * 1024,
+        hayabusa_companion_sha256={
+            "encoded_rules.yml": pinned(tools / "encoded_rules.yml", b"rules"),
+            "rules_config_files.txt": pinned(tools / "rules_config_files.txt", b"rules-config"),
+        },
+    )
+    # The EZ tools share this directory, so each tree pin covers all of it.
+    tree = m.unheld_tree_digest(tools)
+    cfg = dataclasses.replace(
+        cfg,
+        **{f"{name}_expected_tree_sha256": tree for name in ("evtxecmd", "pecmd", "amcacheparser", "recmd", "mftecmd")},
     )
     return cfg, files
 
@@ -142,10 +153,11 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
         ["-c", "import sys; sys.stdout.write('out'); sys.stderr.write('err'); sys.exit(3)"],
         root / "static_ok",
         30,
+        pins=m.UNPINNED_FOR_TESTS,
     )
     assert result == static_result(exit_code=3, stdout="out", stderr="err"), result
 
-    slow = m.run_static_tool(python, ["-c", "import time; time.sleep(30)"], root / "static_slow", 1)
+    slow = m.run_static_tool(python, ["-c", "import time; time.sleep(30)"], root / "static_slow", 1, pins=m.UNPINNED_FOR_TESTS)
     assert slow["timed_out"] is True and slow["output_limited"] is False, slow
 
     original_limit = m.MAX_STATIC_OUTPUT_BYTES
@@ -156,6 +168,7 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
             ["-c", "import sys, time\nwhile True:\n    sys.stdout.write('x' * 65536); sys.stdout.flush(); time.sleep(0.01)"],
             root / "static_noisy",
             30,
+            pins=m.UNPINNED_FOR_TESTS,
         )
     finally:
         m.MAX_STATIC_OUTPUT_BYTES = original_limit
@@ -163,7 +176,7 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
     assert len(noisy["stdout"]) <= 4096
 
     try:
-        m.run_static_tool(python, ["-c", "pass"], root / "static_ok", 5)
+        m.run_static_tool(python, ["-c", "pass"], root / "static_ok", 5, pins=m.UNPINNED_FOR_TESTS)
     except FileExistsError:
         pass
     else:
@@ -171,12 +184,12 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
 
     cfg = m.Config(exe_path=python, timeout=30)
     exit_code, stdout, stderr = m.run_hayabusa(
-        cfg, ["-c", "import os, sys; print(os.getcwd()); sys.stderr.write('warn'); sys.exit(2)"]
+        cfg, ["-c", "import os, sys; print(os.getcwd()); sys.stderr.write('warn'); sys.exit(2)"], pins=m.UNPINNED_FOR_TESTS
     )
     assert exit_code == 2 and stderr == "warn"
     assert Path(stdout.strip()).resolve() == python.parent.resolve(), "Hayabusa runs from its own folder"
     try:
-        m.run_hayabusa(cfg, ["-c", "import time; time.sleep(30)"], timeout=1)
+        m.run_hayabusa(cfg, ["-c", "import time; time.sleep(30)"], timeout=1, pins=m.UNPINNED_FOR_TESTS)
     except subprocess.TimeoutExpired:
         pass
     else:
@@ -189,7 +202,7 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
 def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     state: dict[str, Any] = {"mode": "ok", "args": [], "run_dirs": []}
 
-    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None):
+    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None, pins=None):
         state["args"].append(list(args))
         state["run_dirs"].append(run_dir)
         mode = state["mode"]
@@ -485,7 +498,7 @@ def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None
 
 
 def check_info(m: types.ModuleType, cfg: Any) -> None:
-    def failing_probe(_cfg, args, *, timeout=None, run_dir=None):
+    def failing_probe(_cfg, args, *, timeout=None, run_dir=None, pins=None):
         raise OSError("probe blocked")
 
     original = m.run_hayabusa
@@ -516,7 +529,7 @@ def assert_envelope(envelope: Any, tool: str, target_type: str) -> dict:
 
 
 def check_tool_layer(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None):
+    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None, pins=None):
         if args == ["help"]:
             return 0, "Hayabusa v3.10.0", ""
         Path(args[args.index("-o") + 1]).parent.mkdir(parents=True, exist_ok=True)
@@ -609,6 +622,8 @@ def check_load_config(m: types.ModuleType, root: Path) -> None:
         "ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES",
         *[f"{prefix}_EXE" for prefix in prefixes],
         *[f"{prefix}_EXPECTED_SHA256" for prefix in prefixes],
+        *[f"{prefix}_EXPECTED_TREE_SHA256" for prefix in prefixes],
+        "HAYABUSA_EXPECTED_RULES_SHA256", "HAYABUSA_EXPECTED_RULES_CONFIG_SHA256",
     ]
     saved = {key: os.environ.get(key) for key in keys}
     try:
@@ -621,6 +636,10 @@ def check_load_config(m: types.ModuleType, root: Path) -> None:
         assert default.recmd_expected_sha256 == m.BUNDLED_RECMD_SHA256
         assert default.evidence_roots == () and default.rule_roots == ()
         assert default.timeout == m.DEFAULT_TIMEOUT and default.static_timeout == m.DEFAULT_STATIC_TIMEOUT
+        # The tested builds bring their own directory and rule-file pins.
+        assert default.hayabusa_companion_sha256 == m.BUNDLED_HAYABUSA_COMPANION_SHA256
+        assert default.evtxecmd_expected_tree_sha256 == m.BUNDLED_EZTOOLS_TREE_SHA256["EvtxECmd"]
+        assert default.mftecmd_expected_tree_sha256 == m.BUNDLED_EZTOOLS_TREE_SHA256["MFTECmd"]
 
         os.environ.update(
             {
@@ -635,6 +654,8 @@ def check_load_config(m: types.ModuleType, root: Path) -> None:
                 "CAPA_EXE": str(root / "custom-capa.exe"),
                 "PECMD_EXE": str(root / "custom-pecmd.exe"),
                 "PECMD_EXPECTED_SHA256": " ABC ",
+                "RECMD_EXPECTED_TREE_SHA256": " DEF ",
+                "HAYABUSA_EXPECTED_RULES_SHA256": "AA",
             }
         )
         custom = m.load_config()
@@ -647,12 +668,257 @@ def check_load_config(m: types.ModuleType, root: Path) -> None:
         assert custom.capa_expected_sha256 is None, "a custom analyzer path has no implicit pin"
         assert custom.pecmd_expected_sha256 == "abc"
         assert custom.expected_sha256 == m.BUNDLED_HAYABUSA_SHA256
+        # Another build gets no implicit tree pin, so it is refused until one is set.
+        assert custom.pecmd_expected_tree_sha256 is None
+        assert custom.recmd_expected_tree_sha256 == "def"
+        # A partial rule-file pin is not completed from the bundled values.
+        assert custom.hayabusa_companion_sha256 == {"encoded_rules.yml": "aa"}
+        # Checked against a stand-in executable: CI has no Hayabusa installed.
+        stand_in = root / "hayabusa_stand_in" / "hayabusa.exe"
+        stand_in.parent.mkdir()
+        pins = m.hayabusa_pins(
+            dataclasses.replace(custom, exe_path=stand_in, expected_sha256=pinned(stand_in, b"hayabusa"))
+        )
+        refused = m.verify_pins(pins)
+        assert refused["status"] == "FAILED" and "rules_config_files.txt" in refused["error"], refused
     finally:
         for key, value in saved.items():
             if value is None:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+def check_tool_pins(m: types.ModuleType, root: Path) -> None:
+    """F-14: companion files are pinned and the checked files are held while a tool runs."""
+    tool_dir = root / "pinned_tool"
+    (tool_dir / "lib").mkdir(parents=True)
+    exe = tool_dir / "Tool.exe"
+    exe_sha = pinned(exe, b"tool")
+    pinned(tool_dir / "Tool.dll", b"managed")
+    pinned(tool_dir / "lib" / "native.dll", b"native")
+    tree = m.unheld_tree_digest(tool_dir)
+
+    # Same digest as the bootstrap records at install time.
+    sys.path.insert(0, str(m.PROJECT_ROOT))
+    import bootstrap_lib
+
+    assert tree == bootstrap_lib.tree_digest(tool_dir)
+    with m.HeldFiles() as held:
+        assert held.tree_digest(tool_dir) == tree
+
+    ok = m.verify_pins(m.eztool_pins("Tool", exe, exe_sha, tree))
+    assert ok["status"] == "SUCCESS" and ok["tree_sha256"] == tree, ok
+    no_tree = m.verify_pins(m.eztool_pins("Tool", exe, exe_sha, None))
+    assert no_tree["status"] == "FAILED" and "directory" in no_tree["error"], no_tree
+
+    # A swapped companion DLL or a planted extra file fails the tree pin.
+    (tool_dir / "Tool.dll").write_bytes(b"planted")
+    swapped = m.verify_pins(m.eztool_pins("Tool", exe, exe_sha, tree))
+    assert swapped["status"] == "FAILED" and swapped["expected_tree_sha256"] == tree, swapped
+    (tool_dir / "Tool.dll").write_bytes(b"managed")
+    (tool_dir / "lib" / "extra.dll").write_bytes(b"extra")
+    assert m.verify_pins(m.eztool_pins("Tool", exe, exe_sha, tree))["status"] == "FAILED"
+    (tool_dir / "lib" / "extra.dll").unlink()
+
+    # Named companions (Hayabusa's rule files).
+    companions = {"rules.yml": pinned(tool_dir / "rules.yml", b"rules")}
+    tree = m.unheld_tree_digest(tool_dir)
+    pins = m.ToolPins("Tool", exe, exe_sha, companions=companions, companions_required=("rules.yml",))
+    assert m.verify_pins(pins)["status"] == "SUCCESS"
+    (tool_dir / "rules.yml").write_bytes(b"tampered")
+    assert "rules.yml" in m.verify_pins(pins)["error"]
+    (tool_dir / "rules.yml").write_bytes(b"rules")
+    unpinned = m.ToolPins("Tool", exe, exe_sha, companions_required=("rules.yml",))
+    assert "no SHA-256 pin" in m.verify_pins(unpinned)["error"]
+
+    # A mismatch stops the run before the tool starts.
+    bad = m.ToolPins("Tool", exe, "0" * 64)
+    try:
+        m.run_static_tool(Path(sys.executable), ["-c", "pass"], root / "pinned_run", 5, pins=bad)
+    except m.ToolIntegrityError as exc:
+        assert exc.integrity["status"] == "FAILED"
+    else:
+        raise AssertionError("run_static_tool must refuse a tool whose pin does not match")
+
+    # While held, the checked files cannot be replaced (Windows share mode).
+    good = m.eztool_pins("Tool", exe, exe_sha, tree)
+    with m.hold_verified(good) as integrity:
+        assert integrity is not None and integrity["verified"] is True
+        if sys.platform == "win32":
+            for target in (exe, tool_dir / "lib" / "native.dll"):
+                try:
+                    with open(target, "r+b"):
+                        pass
+                except PermissionError:
+                    pass
+                else:
+                    raise AssertionError(f"{target.name} was writable while held")
+                try:
+                    target.rename(target.with_suffix(".moved"))
+                except PermissionError:
+                    pass
+                else:
+                    raise AssertionError(f"{target.name} could be renamed while held")
+    with open(exe, "r+b"):
+        pass  # released after the block
+
+    integrity_module = sys.modules["artifact_forensic.integrity"]
+    pinned_module = sys.modules["myirteam_common.pinned_files"]
+
+    # The version probe runs the held executable's real path.
+    probed: list[Path] = []
+    original_probe = integrity_module.probe_version
+    integrity_module.probe_version = lambda path, args: probed.append(path) or {"version": "1.0"}
+    try:
+        descriptor = m.analyzer_descriptor(good, ["--version"])
+    finally:
+        integrity_module.probe_version = original_probe
+    assert descriptor["available"] is True and probed == [Path(descriptor["integrity"]["run_path"])], probed
+
+    # A file slipped in between the listing and the check is not accepted as a
+    # baseline: a single-file pin reports it after the run.
+    single = m.ToolPins("Tool", exe, exe_sha)
+    original_verify = integrity_module.verify_pins
+
+    def verify_after_plant(pins, held=None):
+        (tool_dir / "slipped.dll").write_bytes(b"planted")
+        return original_verify(pins, held)
+
+    integrity_module.verify_pins = verify_after_plant
+    try:
+        with m.hold_verified(single):
+            pass
+    except m.ToolIntegrityError as exc:
+        assert exc.integrity["added_files"] == ["slipped.dll"], exc.integrity
+    else:
+        raise AssertionError("a file added during the check must be reported")
+    finally:
+        integrity_module.verify_pins = original_verify
+        (tool_dir / "slipped.dll").unlink()
+
+    # A junction retargeted between the listing and the check is refused before
+    # the run: the folder listed first is the one compared, not a fresh resolve.
+    if sys.platform == "win32":
+        import _winapi
+
+        other_dir = root / "other_tool"
+        other_dir.mkdir()
+        (other_dir / "Tool.exe").write_bytes(b"tool")
+        swing = root / "swing"
+        _winapi.CreateJunction(str(tool_dir), str(swing))
+
+        def retarget_then_verify(pins, held=None):
+            os.rmdir(swing)
+            _winapi.CreateJunction(str(other_dir), str(swing))
+            return original_verify(pins, held)
+
+        integrity_module.verify_pins = retarget_then_verify
+        entered = False
+        try:
+            with m.hold_verified(m.ToolPins("Tool", swing / "Tool.exe", exe_sha)):
+                entered = True
+        except m.ToolIntegrityError as exc:
+            assert "changed while it was being checked" in exc.integrity["error"], exc.integrity
+        finally:
+            integrity_module.verify_pins = original_verify
+            os.rmdir(swing)
+        assert not entered, "a folder that changed during the check must be refused before the run"
+
+    # Off Windows, files are hashed through a plain descriptor and resolved by path.
+    original_platform = pinned_module.sys.platform
+    pinned_module.sys.platform = "linux"
+    try:
+        with m.HeldFiles() as plain:
+            assert plain.hash(exe) == exe_sha
+            assert plain.paths[exe] == Path(os.path.realpath(exe))
+    finally:
+        pinned_module.sys.platform = original_platform
+
+    # Only the runner tests may skip the checks, and only with the explicit marker.
+    try:
+        with m.hold_verified(None):
+            pass
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("pins=None must not turn the checks off")
+
+    # A file planted in the folder while the tool runs is caught when it exits.
+    try:
+        with m.hold_verified(good):
+            (tool_dir / "lib" / "version.dll").write_bytes(b"planted")
+    except m.ToolIntegrityError as exc:
+        assert exc.integrity["added_files"] == ["lib/version.dll"], exc.integrity
+    else:
+        raise AssertionError("a file added during the run must be reported")
+    (tool_dir / "lib" / "version.dll").unlink()
+
+    if sys.platform == "win32":
+        import _winapi
+
+        # The held folder cannot be renamed away and replaced.
+        with m.hold_verified(good):
+            try:
+                tool_dir.rename(tool_dir.with_name("moved_tool"))
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("the held tool folder could be renamed")
+
+        # Reached through a junction, the tool is verified and run by its real path,
+        # so retargeting the junction afterwards changes nothing.
+        link = root / "tool_link"
+        _winapi.CreateJunction(str(tool_dir), str(link))
+        via_link = m.eztool_pins("Tool", link / "Tool.exe", exe_sha, tree)
+        with m.hold_verified(via_link) as integrity:
+            assert integrity is not None
+            assert Path(integrity["run_path"]).resolve() == exe.resolve(), integrity["run_path"]
+            assert "tool_link" not in integrity["run_path"]
+        os.rmdir(link)
+
+        # A junction inside the folder is refused, not followed.
+        copy = root / "lib_copy"
+        copy.mkdir()
+        _winapi.CreateJunction(str(copy), str(tool_dir / "runtimes"))
+        refused = m.verify_pins(m.eztool_pins("Tool", exe, exe_sha, tree))
+        assert refused["status"] == "FAILED", refused
+        try:
+            with m.hold_verified(m.eztool_pins("Tool", exe, exe_sha, tree)):
+                raise AssertionError("a junction in the tool folder must be refused")
+        except m.ToolIntegrityError as exc:
+            assert "reparse point" in exc.integrity["error"] or "link" in exc.integrity["error"], exc.integrity
+        os.rmdir(tool_dir / "runtimes")
+
+        # A symbolic link to the original DLL is refused (needs symlink rights to set up).
+        try:
+            os.symlink(tool_dir / "Tool.dll", tool_dir / "Linked.dll")
+        except OSError:
+            pass
+        else:
+            try:
+                with m.hold_verified(good):
+                    raise AssertionError("a symbolic link in the tool folder must be refused")
+            except m.ToolIntegrityError:
+                pass
+            os.unlink(tool_dir / "Linked.dll")
+
+
+def check_bundled_pins(m: types.ModuleType) -> None:
+    """The bundled tree pins are the manifest's tested trees, and the rule-file pins are complete."""
+    manifest = json.loads(
+        (m.PROJECT_ROOT / "External Tools" / "external_tools_manifest.json").read_text(encoding="utf-8")
+    )
+    trees = {
+        tool["id"]: tool["signature_trust"]["tested_tree_sha256"]
+        for tool in manifest["tools"]
+        if tool.get("signature_trust", {}).get("tested_tree_sha256")
+    }
+    for label, digest in m.BUNDLED_EZTOOLS_TREE_SHA256.items():
+        assert trees[label.lower()] == digest, label
+    assert set(m.BUNDLED_HAYABUSA_COMPANION_SHA256) == set(m.HAYABUSA_COMPANIONS)
+    hayabusa = next(tool for tool in manifest["tools"] if tool["id"] == "hayabusa")
+    assert set(m.HAYABUSA_COMPANIONS) <= set(hayabusa["download"]["members"].values())
 
 
 def check_manifest_and_inventory(m: types.ModuleType, root: Path) -> None:
@@ -840,6 +1106,8 @@ def main() -> None:
         check_info(m, cfg)
         check_tool_layer(m, cfg, files)
         check_load_config(m, root)
+        check_tool_pins(m, root)
+        check_bundled_pins(m)
         check_manifest_and_inventory(m, root)
     print("artifact-forensic tool tests passed.")
 

@@ -97,8 +97,22 @@ thumbprint with `--trust-thumbprint`; the installer stores those in
 informational only).
 
 A **tested build** is the whole tool folder whose digest matches the manifest
-`tested_tree_sha256` value maintainers recorded after review. The artifact-forensic MCP
-server still checks only the configured executable SHA-256 pin (`tested_build` in server
-info means that exe pin matches the tested build's main executable). Run
-`python bootstrap_tools.py --verify` to hash the entire installed tree and compare it to
-the local pin or manifest `tested_tree_sha256`.
+`tested_tree_sha256` value maintainers recorded after review. Before each run the
+artifact-forensic MCP server checks the executable's SHA-256 pin and, for the .NET EZ Tools,
+the digest of every file in the tool's folder (`<TOOL>_EXPECTED_TREE_SHA256`; the tested
+build's value is built in, and `portable_setup.py` passes a signed local build's recorded
+`tree_sha256`). For Hayabusa it also checks `encoded_rules.yml` and
+`rules_config_files.txt` (`HAYABUSA_EXPECTED_RULES_SHA256`,
+`HAYABUSA_EXPECTED_RULES_CONFIG_SHA256`; built in for the tested build). A tool without
+the pins it needs is not run. The checked files and the tool's folder are opened through
+handles that stay open until the tool exits; on Windows those handles deny writers and
+deleters, a symbolic link, junction or other reparse point in the tool folder is refused,
+and the tool is started from the real path of the held executable, so a link on the way
+cannot be retargeted. A file that appears in the tool folder while the tool runs is
+reported and the run's output is not used. **Residual:** for Hayabusa, capa and YARA only
+the executable (and Hayabusa's two rule files) is pinned, so a DLL planted next to them
+before the check would still be loaded. The folder is listed before the check and again
+after the run, so a file added and removed again while the tool runs is not detected. Writing to the tool folder already requires access to the analyst machine.
+Run
+`python bootstrap_tools.py --verify` to compare the installed tree with the local pin or
+manifest `tested_tree_sha256` at any time.

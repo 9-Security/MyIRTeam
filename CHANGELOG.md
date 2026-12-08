@@ -32,8 +32,24 @@ Changes to the standalone ledger package are listed in
   or surrogate character reference no longer fails its whole selector: a surrogate pair is
   joined and anything else is replaced and flagged.
 
+- artifact-forensic now pins what actually runs, not only the executable (F-14). The .NET
+  EZ Tools are checked against the digest of every file in their folder, so a swapped
+  companion DLL or runtime config is refused, and Hayabusa against its two rule files. The
+  tested builds' values are built in; `portable_setup.py` passes a signed local build's
+  recorded `tree_sha256` as `<TOOL>_EXPECTED_TREE_SHA256`. The checked files and the tool
+  folder stay open until the tool exits, so on Windows no other process can replace them in
+  between; links and junctions in the tool folder are refused, the tool is started from the
+  held executable's real path, and a file that appears in the folder during the run fails
+  it. ir-collect's engine check uses the same handles and now also refuses a linked engine.
+  The version probes in `get_artifact_forensic_info` run under the same hold.
+
 ### Changed
 
+- A signed EZ Tools build other than the tested one now needs its folder digest: if
+  `local_pins.json` predates `tree_sha256`, re-run `bootstrap_tools.py` and
+  `portable_setup.py`, or that tool is refused with a message saying so. A Hayabusa build
+  other than the tested one needs `HAYABUSA_EXPECTED_RULES_SHA256` and
+  `HAYABUSA_EXPECTED_RULES_CONFIG_SHA256`.
 - The Autoruns summary adds `collection_format`, `collected_selectors` (bytes and SHA-256 per
   selector run), `failed_selectors` and `incomplete_selectors`. `output_text_sha256` is now the
   SHA-256 of the XML byte streams in selector order; `output_text_sha256_basis` says so.
