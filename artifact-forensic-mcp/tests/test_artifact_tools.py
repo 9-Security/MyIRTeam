@@ -791,6 +791,23 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
         integrity_module.verify_pins = original_verify
         (tool_dir / "slipped.dll").unlink()
 
+    # A link retargeted between the listing and the check is refused before the run.
+    other_dir = root / "other_tool"
+    other_dir.mkdir()
+    (other_dir / "Tool.exe").write_bytes(b"tool")
+
+    def verify_elsewhere(pins, held=None):
+        return original_verify(m.ToolPins("Tool", other_dir / "Tool.exe", exe_sha), held)
+
+    integrity_module.verify_pins = verify_elsewhere
+    try:
+        with m.hold_verified(single):
+            raise AssertionError("a folder that changed during the check must be refused")
+    except m.ToolIntegrityError as exc:
+        assert "changed while it was being checked" in exc.integrity["error"], exc.integrity
+    finally:
+        integrity_module.verify_pins = original_verify
+
     # Off Windows, files are hashed through a plain descriptor and resolved by path.
     original_platform = pinned_module.sys.platform
     pinned_module.sys.platform = "linux"

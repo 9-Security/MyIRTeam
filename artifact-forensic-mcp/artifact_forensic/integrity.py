@@ -338,7 +338,8 @@ def hold_verified(pins: ToolPins | _Unpinned) -> Iterator[dict[str, Any] | None]
         # The listing is taken before the check: a file added after it either
         # changes the tree digest (tree-pinned tools) or shows up after the run.
         try:
-            before = held.listing(pins.path.resolve().parent, recursive)
+            listed = pins.path.resolve().parent
+            before = held.listing(listed, recursive)
         except OSError as exc:
             raise ToolIntegrityError(
                 {"status": "FAILED", "verified": False, "path": str(pins.path),
@@ -348,7 +349,6 @@ def hold_verified(pins: ToolPins | _Unpinned) -> Iterator[dict[str, Any] | None]
         if integrity["status"] != "SUCCESS":
             raise ToolIntegrityError(integrity)
         folder = Path(integrity["run_path"]).parent
-        listed = pins.path.resolve().parent
         if os.path.normcase(str(folder)) != os.path.normcase(str(listed)):
             # A link on the way was retargeted between the listing and the check.
             raise ToolIntegrityError(
