@@ -100,6 +100,7 @@ def load_tool_pins(root: Path, *, prefer_local_pins: bool = True) -> dict[str, d
         env_name = str(pin.get("env", ""))
         digest = str(tool.get("sha256", "")).lower()
         manifest_digest = digest
+        tree_digest = ""
         if tool.get("signature_trust") and prefer_local_pins and local_pins is not None:
             stable = str(tool.get("stable_relative_path", ""))
             tool_path = root / stable
@@ -114,6 +115,11 @@ def load_tool_pins(root: Path, *, prefer_local_pins: bool = True) -> dict[str, d
                     and recorded == installed
                 ):
                     digest = recorded
+                    recorded_tree = str(entry.get("tree_sha256", "")).lower()
+                    if digest != manifest_digest and _is_sha256(recorded_tree):
+                        # A signed build other than the tested one: the server also
+                        # needs the digest of every file in its directory.
+                        tree_digest = recorded_tree
                     tested = bool(entry.get("tested")) or digest == manifest_digest
                     label = "tested build" if tested else "signed local pin"
                     print(
@@ -127,7 +133,13 @@ def load_tool_pins(root: Path, *, prefer_local_pins: bool = True) -> dict[str, d
         if env_name in pins[server_id]:
             raise ValueError(f"Duplicate pin {env_name} for server {server_id}")
         pins[server_id][env_name] = digest
+        if tree_digest:
+            pins[server_id][env_name.removesuffix("_EXPECTED_SHA256") + "_EXPECTED_TREE_SHA256"] = tree_digest
     return pins
+
+
+def _is_sha256(value: str) -> bool:
+    return len(value) == SHA256_HEX_LENGTH and all(c in "0123456789abcdef" for c in value)
 
 
 # Interpreter flags for the launcher: -E ignores PYTHONPATH and other PYTHON*

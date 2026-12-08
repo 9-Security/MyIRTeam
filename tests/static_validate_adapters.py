@@ -124,12 +124,12 @@ def main() -> int:
         expected_pins = {
             key: value
             for key, value in generic_server.get("env", {}).items()
-            if key.endswith("_EXPECTED_SHA256")
+            if key.endswith("_SHA256")
         }
         actual_pins = {
             key: value
             for key, value in agy_server.get("env", {}).items()
-            if key.endswith("_EXPECTED_SHA256")
+            if key.endswith("_SHA256")
         }
         if actual_pins != expected_pins:
             fail(f"AGY SHA-256 pins differ from the generic config for {server_id}.")

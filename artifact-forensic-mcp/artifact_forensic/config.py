@@ -36,6 +36,8 @@ class Config:
         default_factory=lambda: Path(os.environ.get("TEMP", "/tmp")) / "artifact-forensic-mcp"
     )
     expected_sha256: str | None = None
+    # Hayabusa's rule files, by file name next to the executable.
+    hayabusa_companion_sha256: dict[str, str] = field(default_factory=dict)
     timeout: int = DEFAULT_TIMEOUT
     capa_exe_path: Path = Path("capa.exe")
     capa_expected_sha256: str | None = None
@@ -53,6 +55,12 @@ class Config:
     recmd_expected_sha256: str | None = None
     mftecmd_exe_path: Path = DEFAULT_MFTECMD_EXE
     mftecmd_expected_sha256: str | None = None
+    # SHA-256 of every file in each EZ tool's directory (bootstrap_lib.tree_digest).
+    evtxecmd_expected_tree_sha256: str | None = None
+    pecmd_expected_tree_sha256: str | None = None
+    amcacheparser_expected_tree_sha256: str | None = None
+    recmd_expected_tree_sha256: str | None = None
+    mftecmd_expected_tree_sha256: str | None = None
     rule_roots: tuple[Path, ...] = ()
     static_timeout: int = DEFAULT_STATIC_TIMEOUT
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES

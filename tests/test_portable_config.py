@@ -298,6 +298,19 @@ def main() -> None:
             pins = setup.load_tool_pins(fake_root, prefer_local_pins=True)
         assert pins["artifact-forensic"]["EVTXECMD_EXPECTED_SHA256"] == local_hash
         assert "local_pins.json" in pin_stderr_load.getvalue()
+        # An older local pin without a tree digest adds no tree pin (the server
+        # then refuses that build until bootstrap records one).
+        assert "EVTXECMD_EXPECTED_TREE_SHA256" not in pins["artifact-forensic"]
+        with_tree = json.loads(
+            (fake_root / "External Tools" / "local_pins.json").read_text(encoding="utf-8")
+        )
+        with_tree["tools"]["evtxecmd"]["tree_sha256"] = "AB" * 32
+        (fake_root / "External Tools" / "local_pins.json").write_text(
+            json.dumps(with_tree), encoding="utf-8"
+        )
+        with contextlib.redirect_stderr(io.StringIO()):
+            pins = setup.load_tool_pins(fake_root, prefer_local_pins=True)
+        assert pins["artifact-forensic"]["EVTXECMD_EXPECTED_TREE_SHA256"] == "ab" * 32
         stale = json.loads(
             (fake_root / "External Tools" / "local_pins.json").read_text(encoding="utf-8")
         )

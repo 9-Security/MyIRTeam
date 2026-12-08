@@ -201,13 +201,15 @@ def main() -> None:
         yarax_exe = root / "yr.exe"
         yarax_exe.write_bytes(b"fake-yarax")
         yarax_digest = hashlib.sha256(b"fake-yarax").hexdigest()
-        pecmd_exe = root / "PECmd.exe"
+        ez_dir = root / "ez"
+        ez_dir.mkdir()
+        pecmd_exe = ez_dir / "PECmd.exe"
         pecmd_exe.write_bytes(b"fake-pecmd")
         pecmd_digest = hashlib.sha256(b"fake-pecmd").hexdigest()
-        mftecmd_exe = root / "MFTECmd.exe"
+        mftecmd_exe = ez_dir / "MFTECmd.exe"
         mftecmd_exe.write_bytes(b"fake-mftecmd")
         mftecmd_digest = hashlib.sha256(b"fake-mftecmd").hexdigest()
-        recmd_exe = root / "RECmd.exe"
+        recmd_exe = ez_dir / "RECmd.exe"
         recmd_exe.write_bytes(b"fake-recmd")
         recmd_digest = hashlib.sha256(b"fake-recmd").hexdigest()
         recmd_profiles = root / "recmd-profiles"
@@ -224,11 +226,18 @@ def main() -> None:
         rules_root.mkdir()
         rule_file = rules_root / "test.yar"
         rule_file.write_text("rule test { condition: true }", encoding="utf-8")
+        (root / "encoded_rules.yml").write_bytes(b"rules")
+        (root / "rules_config_files.txt").write_bytes(b"rules-config")
+        companions = {
+            "encoded_rules.yml": hashlib.sha256(b"rules").hexdigest(),
+            "rules_config_files.txt": hashlib.sha256(b"rules-config").hexdigest(),
+        }
         cfg = m.Config(
             exe_path=exe,
             evidence_roots=(evidence,),
             work_dir=root / "work",
             expected_sha256=digest,
+            hayabusa_companion_sha256=companions,
             timeout=30,
             capa_exe_path=capa_exe,
             capa_expected_sha256=capa_digest,
@@ -242,6 +251,9 @@ def main() -> None:
             mftecmd_expected_sha256=mftecmd_digest,
             recmd_exe_path=recmd_exe,
             recmd_expected_sha256=recmd_digest,
+            pecmd_expected_tree_sha256=m.unheld_tree_digest(ez_dir),
+            mftecmd_expected_tree_sha256=m.unheld_tree_digest(ez_dir),
+            recmd_expected_tree_sha256=m.unheld_tree_digest(ez_dir),
             rule_roots=(rules_root,),
             static_timeout=30,
             max_file_bytes=1024,
@@ -497,7 +509,7 @@ def main() -> None:
 
         seen_args: list[list[str]] = []
 
-        def fake_run(_cfg, args, *, timeout=None, run_dir=None):
+        def fake_run(_cfg, args, *, timeout=None, run_dir=None, pins=None):
             seen_args.append(list(args))
             if args == ["help"]:
                 return 0, "Hayabusa v3.10.0 - Test", ""

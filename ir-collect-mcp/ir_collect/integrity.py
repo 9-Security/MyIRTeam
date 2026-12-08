@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 import contextlib
-import hashlib
-import os
 from pathlib import Path
-import sys
 from typing import Any, BinaryIO
 
 from ir_collect.common import pe_file_version, sha256_file, utc_now
+from myirteam_common.pinned_files import open_shared_read, sha256_stream
 from ir_collect.config import Config
 from ir_collect.limits import MAX_ZIP_COMPRESSION_RATIO, MAX_ZIP_MEMBERS, SERVER_SCHEMA_VERSION, SUPPORTED_SCHEMAS
 
@@ -43,53 +41,12 @@ class EngineIntegrityError(RuntimeError):
 
 
 def _sha256_stream(handle: BinaryIO) -> str:
-    digest = hashlib.sha256()
-    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-        digest.update(chunk)
-    return digest.hexdigest()
+    return sha256_stream(handle)
 
 
 def _open_engine_for_verification(path: Path) -> BinaryIO:
-    """Open the executable for hashing; on Windows, deny writers and deleters.
-
-    On Windows the handle is opened with FILE_SHARE_READ only. While it stays open
-    no other process can open the file for writing, rename it, delete it, or
-    replace it, but the loader can still open it to execute (execute access is
-    checked as read access for sharing). On other platforms this is a plain read
-    and gives no such guarantee.
-    """
-    if sys.platform == "win32":
-        import ctypes
-        from ctypes import wintypes
-        import msvcrt
-
-        generic_read = 0x80000000
-        file_share_read = 0x00000001
-        open_existing = 3
-        file_attribute_normal = 0x00000080
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        create_file = kernel32.CreateFileW
-        create_file.argtypes = [
-            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
-        ]
-        create_file.restype = wintypes.HANDLE
-        close_handle = kernel32.CloseHandle
-        close_handle.argtypes = [wintypes.HANDLE]
-        close_handle.restype = wintypes.BOOL
-        raw = create_file(
-            str(path), generic_read, file_share_read, None, open_existing, file_attribute_normal, None
-        )
-        invalid = wintypes.HANDLE(-1).value
-        if raw is None or raw == invalid:
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            fd = msvcrt.open_osfhandle(raw, os.O_RDONLY | getattr(os, "O_BINARY", 0))
-        except OSError:
-            close_handle(raw)
-            raise
-        return os.fdopen(fd, "rb")
-    return open(path, "rb")
+    """Open the executable for hashing; on Windows, deny writers and deleters."""
+    return open_shared_read(path)
 
 
 def _verify(cfg: Config, hash_file: Callable[[Path], str]) -> dict[str, Any]:
