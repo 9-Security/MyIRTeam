@@ -673,7 +673,13 @@ def check_load_config(m: types.ModuleType, root: Path) -> None:
         assert custom.recmd_expected_tree_sha256 == "def"
         # A partial rule-file pin is not completed from the bundled values.
         assert custom.hayabusa_companion_sha256 == {"encoded_rules.yml": "aa"}
-        refused = m.verify_pins(m.hayabusa_pins(custom))
+        # Checked against a stand-in executable: CI has no Hayabusa installed.
+        stand_in = root / "hayabusa_stand_in" / "hayabusa.exe"
+        stand_in.parent.mkdir()
+        pins = m.hayabusa_pins(
+            dataclasses.replace(custom, exe_path=stand_in, expected_sha256=pinned(stand_in, b"hayabusa"))
+        )
+        refused = m.verify_pins(pins)
         assert refused["status"] == "FAILED" and "rules_config_files.txt" in refused["error"], refused
     finally:
         for key, value in saved.items():
