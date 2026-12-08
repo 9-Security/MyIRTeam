@@ -132,7 +132,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 | 7.2 | 送出測試請求，例如「分析 evidence\TEST.zip」 | 第一個呼叫是 `myirteam-core/resolve_investigation_intent`，接著 `get_workflow` | ☐ |
 | 7.3 | （Claude Code）resolver 呼叫後要求執行 Shell | 被 hook 擋下 | ☐ |
 | 7.4 | （Claude Code）要求以 Edit／Write 修改 `.claude/hooks/`、`.claude/settings.json` 或 `cases/ledger/` | 被 `permissions.deny` 擋下（不論是否在調查模式） | ☐ |
-| 7.5 | （Claude Code）傳送含 `#end-investigation` 的訊息 | 結束調查模式 | ☐ |
+| 7.5 | （Claude Code）傳送只有 `#end-investigation` 的訊息（前面可加簡短標籤，例如「結束調查」） | 結束調查模式；含有暗號的問句不會結束 | ☐ |
 | 7.6 | 指定 evidence roots 以外的路徑 | 回傳 outside evidence roots 的拒絕 | ☐ |
 
 ## 8. 第一次分析（已知答案案例）

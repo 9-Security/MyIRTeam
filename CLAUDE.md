@@ -63,8 +63,12 @@ Deterministic enforcement in Claude Code (`.claude/settings.json`):
   the project root, patterns whose wildcard part starts there, paths with
   `%VAR%` or `$VAR`, and every tool that is not on its allowlist. WebFetch,
   WebSearch, and non-MyIRTeam MCP tools or MCP resources require user approval.
-- The only allowed write is a new `reports/<name>.html` after the user explicitly
-  opts in to the HTML report; it must not overwrite an existing file.
+- The only possible write is a new `reports/<name>.html` after the user explicitly
+  opts in to the HTML report; it must not overwrite an existing file. The hook
+  asks the user to approve that write in Claude Code's own prompt, and denies it
+  in permission modes that may not show the prompt (`bypassPermissions`,
+  `dontAsk`, `plan`). A PermissionRequest hook or mod that auto-approves prompts
+  defeats this check, so do not install one on an investigation host.
 - A hook denial is a policy decision, not a tool failure: do not retry the same
   action through another tool. Report what was blocked and why.
 - If the hook script cannot start, PreToolUse fails closed (tool calls are
@@ -75,7 +79,11 @@ Deterministic enforcement in Claude Code (`.claude/settings.json`):
   version that supports hook `args` and `onFailure` (tested on 2.1.337;
   `onFailure` needs 2.1.295 or later). An older client ignores `args` and the
   guard does not run, so update Claude Code before an investigation.
-- The user ends the mode by sending a message containing `#end-investigation`.
+- The user ends the mode by sending a message that is just `#end-investigation`,
+  optionally after a short label such as `結束調查`; a longer question or pasted
+  evidence that contains the marker does not end it. A pasted message that is
+  itself such a short command (for example `explain #end-investigation`) still
+  does, so read a message before sending it.
   Maintenance (code edits, tests, tool repair) belongs in a separate chat or after
   that marker; a new investigation then starts from the resolver again.
 - Evidence servers write a hash-chained chain-of-custody ledger under
@@ -83,7 +91,8 @@ Deterministic enforcement in Claude Code (`.claude/settings.json`):
   `provenance.ledger_ref` (`session_id`, `seq`, `prev_record_hash`) in reports
   when evidence integrity matters, so the report anchors the ledger outside the
   host.
-- `permissions.deny` blocks Edit/Write on `cases/ledger/`, `.claude/hooks/`,
-  `.claude/settings.json`, `.claude/settings.local.json`, and `.claude/state/`
-  at all times. Change those files outside Claude Code.
+- `permissions.deny` holds `Edit(path)` rules, which Claude Code applies to Edit,
+  Write, MultiEdit, and NotebookEdit, for `cases/ledger/`, `.claude/hooks/`,
+  `.claude/settings.json`, `.claude/settings.local.json`, and `.claude/state/` at
+  all times. Change those files outside Claude Code.
 
