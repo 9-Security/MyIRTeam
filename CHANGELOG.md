@@ -9,6 +9,18 @@ major change.
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Security
+
+- `bootstrap_tools.py` refuses the same Windows device names as the evidence servers when it
+  extracts a tool archive (F-10): a name such as `NUL .txt` or `CON .evtx` (Windows ignores
+  the spaces before the extension), `COM¹`–`LPT³` with superscript digits, `CLOCK$`, and names
+  with control characters or `<>"|?*`. Signature-trusted EZ Tools archives are extracted
+  without overwriting, and members whose paths differ only in form (`a//b.dll`, `./b.dll`) count
+  as duplicates, so two members can no longer land on one file. A localized OS error message
+  no longer crashes the installer's report on a narrow console code page.
+
 ## 1.8.4 — 2026-12-08
 
 ### Security

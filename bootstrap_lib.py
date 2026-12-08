@@ -63,15 +63,21 @@ def reject_url_endpoint(parsed: Any, *, label: str) -> None:
         raise ValueError(f"{label} must not include userinfo")
 
 
+# Windows matches a device name ignoring the extension and the spaces before it
+# ("nul .txt" opens the NUL device), and COM/LPT also take superscript digits.
 _WINDOWS_RESERVED_NAMES = frozenset(
-    {"con", "prn", "aux", "nul", "conin$", "conout$", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"}
+    {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"}
+    | {f"{prefix}{suffix}" for prefix in ("com", "lpt") for suffix in (*"0123456789", "\u00b9", "\u00b2", "\u00b3")}
 )
 _WINDOWS_DEVICE_SUFFIX = re.compile(r"^(com|lpt)[0-9]$", re.IGNORECASE)
+_WINDOWS_INVALID_CHARS = frozenset('<>"|?*')
 _SHORT_NAME_ALIAS = re.compile(r"~\d")
 
 
 def plain_dest_name(name: str) -> None:
     if not name or name in {".", ".."} or any(c in name for c in ("/", "\\", ":")):
+        raise ValueError(f"invalid member destination name: {name!r}")
+    if any(c in _WINDOWS_INVALID_CHARS or ord(c) < 32 for c in name):
         raise ValueError(f"invalid member destination name: {name!r}")
     if name != name.rstrip(". "):
         raise ValueError(f"invalid member destination name: {name!r}")
@@ -81,7 +87,7 @@ def plain_dest_name(name: str) -> None:
         raise ValueError(f"invalid member destination name: {name!r}")
     if PureWindowsPath(name).drive:
         raise ValueError(f"invalid member destination name: {name!r}")
-    base = name.split(".", 1)[0].casefold()
+    base = name.split(".", 1)[0].rstrip(" ").casefold()
     if base in _WINDOWS_RESERVED_NAMES or _WINDOWS_DEVICE_SUFFIX.fullmatch(base):
         raise ValueError(f"invalid member destination name: {name!r}")
     if _SHORT_NAME_ALIAS.search(name):
