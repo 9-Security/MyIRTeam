@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import ctypes
 from datetime import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from typing import Any
 
 SERVER_INSTRUCTIONS = (
@@ -45,11 +47,14 @@ from local_forensic.limits import (  # noqa: F401
     MAX_BATCH_FILES,
     MAX_EVENT_COUNT,
     MAX_EVENT_IDS,
+    MAX_AUTORUNS_TOTAL_XML_BYTES,
+    MAX_AUTORUNS_XML_BYTES,
     MAX_HANDLE_TARGET_LENGTH,
     MAX_IDENTIFIER_COUNT,
     MAX_TASK_COUNT,
 )
 from local_forensic.common import (  # noqa: F401
+    bounded_capture,
     current_host_identifier,
     decode_output,
     sha256_file,
@@ -80,6 +85,7 @@ from local_forensic.validation import (  # noqa: F401
     validate_limit,
 )
 from myirteam_common import autoruns as autoruns_view
+from myirteam_common import autoruns_xml
 
 LEDGER = EvidenceLedger("local-forensic")
 AUTORUNS_SNAPSHOTS = autoruns_view.AutorunsSnapshotStore()
@@ -111,6 +117,36 @@ def safe_tool_path(tool_name: str) -> Path:
     if tool_name not in TOOL_NAMES:
         raise ValueError(f"Unsupported bundled tool: {tool_name}")
     return (TOOLS_DIR / tool_name).resolve()
+
+
+def run_sysinternals_bytes(
+    tool_name: str,
+    args: list[str],
+    timeout_seconds: int = 180,
+    max_bytes: int = MAX_AUTORUNS_XML_BYTES,
+) -> bytes | str:
+    """Run a bundled Sysinternals tool and return at most ``max_bytes`` of stdout, or an error string."""
+    try:
+        tool_path = safe_tool_path(tool_name)
+    except ValueError as exc:
+        return f"Error: {exc}"
+    if not tool_path.is_file():
+        return f"Error: required tool not found: {tool_path}"
+    try:
+        result = bounded_capture([str(tool_path), "-accepteula", *args], timeout_seconds, max_bytes)
+    except OSError as exc:
+        return f"Error executing {tool_name} (Path: {tool_path}): {exc}"
+    if result["output_limited"]:
+        return f"Error: {tool_name} output exceeded {max_bytes} bytes; the run was stopped."
+    if result["timed_out"]:
+        return f"Error: {tool_name} timed out after {timeout_seconds} seconds."
+    if result["returncode"] != 0:
+        details = (decode_output(result["stdout"][:4096]) or decode_output(result["stderr"][:4096])).strip()
+        return (
+            f"Error: {tool_name} exited with code {result['returncode']}.\n"
+            f"{details or 'No tool output was returned.'}"
+        )
+    return bytes(result["stdout"])
 
 
 def run_sysinternals_tool(
@@ -364,24 +400,38 @@ def collect_autoruns(
         )
 
     collected_at = utc_now()
-    result = run_sysinternals_tool(
-        "autorunsc.exe",
-        ["-a", selector, "-ct", "-nobanner"],
-        timeout_seconds=300,
-    )
-    if normalized_view == "full" or result.strip().lower().startswith("error"):
+    if normalized_view == "full":
+        result = run_sysinternals_tool(
+            "autorunsc.exe",
+            ["-a", selector, "-ct", "-nobanner"],
+            timeout_seconds=300,
+        )
         return local_response(response_format, "collect_autoruns", result)
 
+    outputs, run_errors = _collect_autoruns_xml(selector)
+    if not outputs:
+        return local_response(response_format, "collect_autoruns", "Error: " + "; ".join(run_errors))
+
     snapshot_id = autoruns_view.new_snapshot_id()
-    parsed = autoruns_view.parse_autoruns_tsv(result)
+    parsed = autoruns_xml.parse_autoruns_xml(outputs, _autoruns_category)
     summary = autoruns_view.build_summary(
         parsed,
         snapshot_id=snapshot_id,
-        raw=result,
+        raw=_joined_digest(outputs),
         category_selector=selector,
         collected_at_utc=collected_at,
     )
-    if not parsed["columns"]:
+    summary["collection_format"] = "xml"
+    summary["collected_selectors"] = [
+        {"selector": letter, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+        for letter, raw in outputs
+    ]
+    failed_selectors = [*parsed["failed_selectors"], *(error.split(":", 1)[0] for error in run_errors)]
+    summary["failed_selectors"] = failed_selectors
+    summary["incomplete_selectors"] = parsed["incomplete_selectors"]
+    summary["parse_errors"] = [*run_errors, *summary["parse_errors"]][:50]
+    summary["parse_error_count"] += len(run_errors)
+    if not parsed["rows"] and parsed["failed_selectors"] and len(parsed["failed_selectors"]) == len(outputs):
         # DEGRADED, not FAILED: the collection ran, only the summary view is
         # unavailable, and the workflow falls back to view='full'.
         snapshot_id = None
@@ -391,7 +441,7 @@ def collect_autoruns(
         summary["fallback"] = {"tool": "local-forensic/collect_autoruns", "view": "full"}
         summary["status"] = "DEGRADED"
         summary["message"] = (
-            "Autoruns output had no recognizable header; the summary is unavailable and no "
+            "No Autoruns XML output could be parsed; the summary is unavailable and no "
             "snapshot was stored. Re-run collect_autoruns with view='full'."
         )
     else:
@@ -404,27 +454,108 @@ def collect_autoruns(
                 "parsed": parsed,
             }
         )
-        if parsed.get("truncated"):
-            # The snapshot holds only the first row_limit rows: counts and pages
-            # are partial, so this summary is not a complete baseline.
+        messages = _autoruns_problems(parsed, failed_selectors, summary["parse_error_count"])
+        if messages:
             summary["status"] = "DEGRADED"
-            summary["message"] = (
-                f"Autoruns output exceeded the {autoruns_view.MAX_SNAPSHOT_ROWS}-row snapshot "
-                "limit; later rows were not parsed, so counts and pages are incomplete. "
-                "Re-collect per official category selector for a complete baseline."
-            )
-        elif parsed["parse_errors"]:
-            summary["status"] = "DEGRADED"
-            summary["message"] = (
-                f"{len(parsed['parse_errors'])} Autoruns line(s) did not match the header; "
-                "see parse_errors."
-            )
+            summary["message"] = " ".join(messages)
     return local_response(
         response_format,
         "collect_autoruns",
         summary,
         snapshot_id=snapshot_id,
     )
+
+
+AUTORUNS_TIMEOUT_SECONDS = 300
+# A selector is not started with less time than this left in the budget.
+MIN_SELECTOR_SECONDS = 10
+
+
+def _autoruns_problems(parsed: dict[str, Any], failed: list[str], note_count: int) -> list[str]:
+    """Every reason the snapshot is not a complete baseline, most serious first."""
+    messages = []
+    if failed:
+        messages.append(
+            f"Autoruns selector(s) {', '.join(failed)} returned no usable output, so their "
+            "categories are missing from counts and pages; see parse_errors. Re-collect those "
+            "selectors, and report their baseline as incomplete if they fail again."
+        )
+    if parsed.get("truncated"):
+        # The snapshot holds only the first row_limit rows: counts and pages
+        # are partial, so this summary is not a complete baseline.
+        messages.append(
+            f"Autoruns output exceeded the {autoruns_view.MAX_SNAPSHOT_ROWS}-row snapshot limit; "
+            f"selector(s) {', '.join(parsed['incomplete_selectors'])} were not fully parsed, so "
+            "counts and pages are incomplete. Re-collect per official category selector for a "
+            "complete baseline."
+        )
+    if not messages and note_count:
+        messages.append(f"{note_count} Autoruns parsing note(s); see parse_errors.")
+    return messages
+SERVICE_TYPE_DRIVER_BITS = 0x0B  # kernel driver, file system driver, recognizer
+
+
+def _joined_digest(outputs: list[tuple[str, bytes]]) -> tuple[str, int]:
+    """SHA-256 and size of the outputs concatenated in order, without copying them."""
+    digest = hashlib.sha256()
+    for _, raw in outputs:
+        digest.update(raw)
+    return digest.hexdigest(), sum(len(raw) for _, raw in outputs)
+
+
+def _collect_autoruns_xml(selector: str) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """Run ``autorunsc -x`` once per selector letter within one time budget."""
+    deadline = time.monotonic() + AUTORUNS_TIMEOUT_SECONDS
+    outputs: list[tuple[str, bytes]] = []
+    errors: list[str] = []
+    total = 0
+    for letter in autoruns_xml.selector_letters(selector):
+        remaining = int(deadline - time.monotonic())
+        room = MAX_AUTORUNS_TOTAL_XML_BYTES - total
+        if remaining < MIN_SELECTOR_SECONDS:
+            errors.append(f"{letter}: not run; the {AUTORUNS_TIMEOUT_SECONDS}-second collection budget was spent")
+            continue
+        if room <= 0:
+            errors.append(f"{letter}: not run; the {MAX_AUTORUNS_TOTAL_XML_BYTES}-byte output budget was spent")
+            continue
+        output = run_sysinternals_bytes(
+            "autorunsc.exe",
+            ["-a", letter, "-x", "-nobanner"],
+            timeout_seconds=remaining,
+            max_bytes=min(MAX_AUTORUNS_XML_BYTES, room),
+        )
+        if isinstance(output, str):
+            errors.append(f"{letter}: {output[:300]}")
+        else:
+            outputs.append((letter, output))
+            total += len(output)
+    return outputs, errors
+
+
+def _service_kind(name: str) -> str:
+    """Services or Drivers from the service's registry Type; unknown stays combined."""
+    if not name or len(name) > 256 or "\\" in name or "/" in name:
+        return autoruns_xml.SELECTOR_CATEGORIES["s"]
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"SYSTEM\\CurrentControlSet\\Services\\{name}") as key:
+            value, _ = winreg.QueryValueEx(key, "Type")
+    except (ImportError, OSError):
+        return autoruns_xml.SELECTOR_CATEGORIES["s"]
+    if not isinstance(value, int):
+        return autoruns_xml.SELECTOR_CATEGORIES["s"]
+    return "Drivers" if value & SERVICE_TYPE_DRIVER_BITS else "Services"
+
+
+def _autoruns_category(selector: str, row: dict[str, Any]) -> str:
+    """The Category Autorunsc's tab-delimited output would show for this XML row."""
+    if selector != "s":
+        return autoruns_xml.SELECTOR_CATEGORIES[selector]
+    location = str(row.get("entry_location") or "").strip().lower()
+    if location.endswith("\\font drivers"):
+        return "Drivers"
+    return _service_kind(str(row.get("entry") or ""))
 
 
 @mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)

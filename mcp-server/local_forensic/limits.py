@@ -10,6 +10,9 @@ MAX_EVENT_IDS = 64
 MAX_EVENT_COUNT = 1000
 MAX_TASK_COUNT = 500
 MAX_HANDLE_TARGET_LENGTH = 520
+# autorunsc -x output kept in memory: per selector run, and for all runs together.
+MAX_AUTORUNS_XML_BYTES = 64 * 1024 * 1024
+MAX_AUTORUNS_TOTAL_XML_BYTES = 256 * 1024 * 1024
 
 
 ALLOWED_EVENT_CHANNELS = {

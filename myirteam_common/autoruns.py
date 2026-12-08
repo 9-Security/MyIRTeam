@@ -20,9 +20,9 @@ Rules this module keeps:
   followed by a complete, correctly sized line forges a well-formed row, and
   such lines still count against the row limit. The program at the start of a
   launch string stays in its column and is still checked, but arguments can be
-  moved out of view. Collecting with ``autorunsc -x`` (XML, values escaped)
-  removes this; until then, a truncated snapshot or an unexpected row with no
-  matching Entry Location should be re-collected per category selector.
+  moved out of view. The summary view therefore collects with ``autorunsc -x``
+  (XML, values escaped; see ``autoruns_xml``), and this parser now serves only
+  tab-delimited text supplied directly.
 - Flags are factual, explainable row attributes used to prioritise review.
   They are not risk scores or verdicts. An unflagged row is not "benign"; the
   summary reports per-category unflagged counts so coverage stays explicit.
@@ -56,6 +56,8 @@ MAX_CONTINUATION_CHARS_KEPT = 1000
 # Fields past the header's count shown per row, and the characters kept of each.
 MAX_EXTRA_FIELDS_SHOWN = 20
 MAX_EXTRA_FIELD_CHARS = 1000
+# Each string value returned in a summary or a page is at most this long.
+MAX_RETURNED_VALUE_CHARS = 4096
 # Text of a shifted row that the path and launch checks scan; past it, the row is
 # still flagged by field_count_mismatch or line_continuation.
 MAX_SCAN_CHARS = 65536
@@ -140,6 +142,22 @@ FLAG_DESCRIPTIONS = {
         "Lines without a tab followed this row, so a value probably contains a line break. "
         "They are kept in values['_continuation_lines'] and the other flags were checked "
         "against them too."
+    ),
+    "unexpected_fields": (
+        "The Autoruns XML item held elements other than the known fields. They are kept in "
+        "values['_extra_fields'] and the other flags were checked against them too."
+    ),
+    "invalid_xml_characters": (
+        "A value held characters that XML 1.0 does not allow (for example control "
+        "characters); they were replaced with U+FFFD to parse the output."
+    ),
+    "scan_incomplete": (
+        "The row's unexpected or shifted text was longer than the flag checks read "
+        f"({MAX_SCAN_CHARS} characters), so the end of it was not checked."
+    ),
+    "value_clipped": (
+        "A value was longer than the snapshot keeps and was shortened; the flags were checked "
+        "against the whole value first."
     ),
 }
 COUNTED_ONLY_FLAGS = {"disabled": "The entry is disabled."}
@@ -344,6 +362,12 @@ def row_flags(row: dict[str, Any]) -> list[str]:
         flags.append("field_count_mismatch")
     if row.get("continuation_line_count"):
         flags.append("line_continuation")
+    if row.get("unexpected_fields"):
+        flags.append("unexpected_fields")
+    if row.get("invalid_xml_characters"):
+        flags.append("invalid_xml_characters")
+    if row.get("scan_incomplete"):
+        flags.append("scan_incomplete")
     if str(row.get("enabled") or "").strip().lower() == "disabled":
         flags.append("disabled")
     return flags
@@ -353,11 +377,20 @@ def review_flags(row: dict[str, Any]) -> list[str]:
     return [flag for flag in row.get("flags", []) if flag in FLAG_DESCRIPTIONS]
 
 
+def _returned(value: Any) -> Any:
+    """A value as returned in a summary or page: strings bounded to MAX_RETURNED_VALUE_CHARS."""
+    if isinstance(value, str) and len(value) > MAX_RETURNED_VALUE_CHARS:
+        return value[:MAX_RETURNED_VALUE_CHARS] + f"...[TRUNCATED {len(value)} chars]"
+    if isinstance(value, list):
+        return [_returned(item) for item in value]
+    return value
+
+
 def project_row(row: dict[str, Any]) -> dict[str, Any]:
     projected = {"row_index": row["row_index"]}
     for key in PROJECTED_KEYS:
         if row.get(key) is not None:
-            projected[key] = row[key]
+            projected[key] = _returned(row[key])
     projected["flags"] = list(row.get("flags", []))
     if row.get("continuation_line_count"):
         projected["continuation_line_count"] = row["continuation_line_count"]
@@ -379,7 +412,7 @@ def build_summary(
     parsed: dict[str, Any],
     *,
     snapshot_id: str,
-    raw: str,
+    raw: str | tuple[str, int],
     category_selector: str,
     collected_at_utc: str,
     max_flagged_rows: int = MAX_FLAGGED_ROWS,
@@ -403,7 +436,19 @@ def build_summary(
             unflagged_by_category[category] = unflagged_by_category.get(category, 0) + 1
     flagged.sort(key=lambda row: (-len(review_flags(row)), row["row_index"]))
     shown = flagged[:max_flagged_rows]
-    raw_bytes = raw.encode("utf-8", errors="replace")
+    if isinstance(raw, tuple):
+        output_sha256, output_bytes = raw
+        hash_basis = (
+            "SHA-256 of the Autorunsc XML byte streams of all selectors, concatenated in "
+            "selector order; collected_selectors has the SHA-256 of each stream."
+        )
+    else:
+        raw_bytes = raw.encode("utf-8", errors="replace")
+        output_sha256, output_bytes = hashlib.sha256(raw_bytes).hexdigest(), len(raw_bytes)
+        hash_basis = (
+            "SHA-256 of the decoded Autorunsc text encoded as UTF-8. Autorunsc writes "
+            "UTF-16LE, so this is not the hash of its original byte stream."
+        )
     return {
         "schema_version": "1.0",
         "export_schema": AUTORUNS_SUMMARY_SCHEMA,
@@ -411,12 +456,9 @@ def build_summary(
         "autoruns_snapshot_id": snapshot_id,
         "summary_available": True,
         "category_selector": category_selector,
-        "output_text_sha256": hashlib.sha256(raw_bytes).hexdigest(),
-        "output_text_bytes": len(raw_bytes),
-        "output_text_sha256_basis": (
-            "SHA-256 of the decoded Autorunsc text encoded as UTF-8. Autorunsc writes "
-            "UTF-16LE, so this is not the hash of its original byte stream."
-        ),
+        "output_text_sha256": output_sha256,
+        "output_text_bytes": output_bytes,
+        "output_text_sha256_basis": hash_basis,
         "columns": parsed["columns"],
         "row_count": len(rows),
         "rows_truncated": bool(parsed.get("truncated")),
@@ -481,7 +523,11 @@ def build_page(
         "next_offset": next_offset if next_offset < len(matching) else None,
         "columns": snapshot["parsed"]["columns"],
         "rows": [
-            {"row_index": row["row_index"], "flags": list(row["flags"]), "values": row["values"]}
+            {
+                "row_index": row["row_index"],
+                "flags": list(row["flags"]),
+                "values": {column: _returned(value) for column, value in row["values"].items()},
+            }
             for row in page
         ],
     }

@@ -44,7 +44,7 @@ You call MCP directly, keep the original meaning of the evidence, and avoid over
 ### Responsibilities
 
 - Run the environment and tool preflight.
-- Collect the raw tab-delimited Autoruns evidence.
+- Collect the Autoruns evidence (the summary view parses autorunsc XML; `view="full"` returns the raw tab-delimited text).
 - Follow the initial triage list to add signature, process, network, and necessary DLL evidence.
 - Record the time and scope of every tool call.
 - When a tool fails, keep the error content; do not work around it with a shell.

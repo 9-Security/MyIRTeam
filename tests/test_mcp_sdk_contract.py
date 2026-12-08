@@ -199,9 +199,13 @@ async def check_local_forensic(local, ledger_root: Path, mode: str) -> None:
 
     from myirteam_common.ledger import canonical_json_bytes, verify_ledger_file
 
+    from autoruns_xml_fixture import sample_runner
+
     raw = FIXTURE.read_text(encoding="utf-8")
     runs: list[list[str]] = []
+    local.run_sysinternals_bytes = sample_runner(runs)
     local.run_sysinternals_tool = lambda name, args, timeout_seconds=180: runs.append(args) or raw
+    local._service_kind = lambda name: "Services"
 
     async with Client(local.mcp.server, mode=mode) as client:
         _assert_server_info(client, "ForensicToolbox")
@@ -218,7 +222,8 @@ async def check_local_forensic(local, ledger_root: Path, mode: str) -> None:
         )
         snapshot_id = summary["data"]["autoruns_snapshot_id"]
         assert summary["snapshot_id"] == snapshot_id
-        assert summary["data"]["row_count"] == 7
+        assert summary["data"]["row_count"] == 6
+        assert summary["data"]["collection_format"] == "xml"
 
         page = _structured(
             await client.call_tool(
@@ -228,7 +233,7 @@ async def check_local_forensic(local, ledger_root: Path, mode: str) -> None:
         )
         assert page["snapshot_id"] == snapshot_id
         assert page["data"]["returned"] == 2 and page["data"]["next_offset"] == 2
-        assert len(runs) == 1
+        assert len(runs) == 17, "one autorunsc -x run per selector letter, none for paging"
 
         os.environ.pop("MYIRTEAM_LEGACY_RESPONSE_FORMAT", None)
         refused = _structured(
@@ -236,7 +241,7 @@ async def check_local_forensic(local, ledger_root: Path, mode: str) -> None:
         )
         assert refused["status"] == "FAILED"
         assert refused["data"]["code"] == "LEGACY_RESPONSE_FORMAT_DISABLED"
-        assert len(runs) == 1, "a refused legacy request must not run autorunsc"
+        assert len(runs) == 17, "a refused legacy request must not run autorunsc"
 
         os.environ["MYIRTEAM_LEGACY_RESPONSE_FORMAT"] = "on"
         try:

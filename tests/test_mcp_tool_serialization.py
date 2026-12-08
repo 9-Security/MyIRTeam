@@ -58,7 +58,7 @@ async def _run(mode: str) -> int:
     async def one_call(client):
         return await client.call_tool(
             "collect_autoruns",
-            {"category": "*", "view": "summary", "response_format": "evidence_v1"},
+            {"category": "*", "view": "full", "response_format": "evidence_v1"},
         )
 
     async with Client(module.mcp.server, mode=mode) as client:
