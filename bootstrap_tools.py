@@ -537,6 +537,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # A localized OS error message must not crash the report on a narrow console
+    # code page (for example cp1252 printing a Chinese WinError).
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="backslashreplace")
     args = parse_args(argv)
     root = Path(__file__).resolve().parent
     install_list = args.install if args.install is not None else args.upgrade

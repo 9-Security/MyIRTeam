@@ -15,7 +15,7 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
@@ -395,7 +395,9 @@ def extract_signature_archive(
             if rel is None:
                 continue
             lib.validate_relative_member_path(rel)
-            folded = rel.casefold()
+            # Compare normalized paths: "a//b.dll" and "./b.dll" name the same file
+            # as "a/b.dll" and "b.dll".
+            folded = PurePosixPath(rel).as_posix().casefold()
             if folded in seen_folded:
                 raise ValueError(f"duplicate archive member path: {rel}")
             seen_folded.add(folded)
@@ -408,7 +410,10 @@ def extract_signature_archive(
                 raise ValueError("extracted archive exceeds total size cap")
             dest = staging_dir / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(payload)
+            # "xb": the staging folder is new, so an existing file means two members
+            # map to one path (or a device name slipped through); never write over it.
+            with open(dest, "xb") as handle:
+                handle.write(payload)
             if rel.casefold() == exe_name.casefold():
                 exe_present = True
     if not exe_present:

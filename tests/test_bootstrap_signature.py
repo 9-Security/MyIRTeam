@@ -605,7 +605,22 @@ def test_rejects_manifest_and_local_extensions() -> None:
 
 def test_plain_dest_name_reserved_and_tilde_alias() -> None:
     lib, _sig, _tools = load_modules()
-    for bad in ("CON", "com1", "LPT9", "file~1.txt"):
+    for bad in (
+        "CON",
+        "com1",
+        "LPT9",
+        "file~1.txt",
+        "NUL .txt",  # Windows ignores spaces before the extension
+        "CON .evtx",
+        "AUX  .pf",
+        "COM\u00b9.txt",  # superscript digits name devices too
+        "lpt\u00b3",
+        "CLOCK$",
+        "a\x01b.dll",
+        "tab\tname.dll",
+        "bad|name.dll",
+        "what?.dll",
+    ):
         try:
             lib.plain_dest_name(bad)
         except ValueError:
@@ -764,6 +779,31 @@ def test_windows_real_signature_checker() -> None:
         assert set(single) == {cmd.resolve()}
 
 
+def test_extraction_refuses_members_that_map_to_one_file() -> None:
+    _lib, sig, _tools = load_modules()
+    manifest, _archive, _h = build_manifest()
+    spec = sig.parse_signature_spec(manifest["tools"][0])
+    for first, second in (("sample.exe", "./sample.exe"), ("a/b.dll", "a//b.dll")):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as zf:
+            if first != "sample.exe":
+                zf.writestr("sample.exe", b"signed-exe")
+            zf.writestr(first, b"first")
+            zf.writestr(second, b"second")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            archive = Path(temp_dir) / "x.zip"
+            archive.write_bytes(buffer.getvalue())
+            staging = Path(temp_dir) / "staging"
+            try:
+                sig.extract_signature_archive(archive, spec, staging, exe_name="sample.exe")
+            except ValueError as exc:
+                assert "duplicate" in str(exc), (first, second, exc)
+            else:
+                raise AssertionError(f"expected rejection for {first!r} + {second!r}")
+            written = staging / first
+            assert written.read_bytes() == b"first", (first, written.read_bytes())
+
+
 def test_failed_extraction_leaves_no_staging_dir() -> None:
     _lib, sig, _tools = load_modules()
     manifest, _archive, _h = build_manifest()
@@ -869,6 +909,7 @@ def main() -> None:
     test_plain_dest_name_reserved_and_tilde_alias()
     test_rejects_manifest_and_local_extensions()
     test_failed_extraction_leaves_no_staging_dir()
+    test_extraction_refuses_members_that_map_to_one_file()
     test_staging_content_guards()
     test_powershell_invocation_uses_env_and_absolute_exe()
     test_parse_modes_and_rejections()
