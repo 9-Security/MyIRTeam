@@ -227,7 +227,10 @@ Use for: whether a live Windows host is infected or has suspicious persistence.
    the snapshot holds only the first `row_limit` rows: re-collect the summary by
    official Category selector, and treat the baseline as incomplete until every
    category is covered. If `failed_selectors` is not empty, re-collect those
-   selector letters, and use `view="full"` for any that fail again. The
+   selector letters, and use `view="full"` for any that fail again, but report
+   those categories' baseline as incomplete: tab-delimited text can hold forged
+   rows (see SECURITY.md). `incomplete_selectors` names the selectors a
+   row-limit truncation left unparsed. The
    `category` of `read_autoruns_snapshot` is a full
    Category name (case-insensitive, as in `counts_by_category`), not a substring.
 3. Page through the same snapshot with `read_autoruns_snapshot` to fill in

@@ -24,12 +24,24 @@ Changes to the standalone ledger package are listed in
   `unexpected_fields` and checked, and a selector that fails is listed in `failed_selectors`
   while the other categories are still summarized. On a test host the XML summary matched the
   tab-delimited one in every category count and flag count.
+- Autorunsc output is capped at 64 MiB per selector and 256 MiB in all (the run is stopped
+  past it), and the XML is read incrementally, so a host with attacker-sized Autoruns entries
+  cannot exhaust the server's memory. Flags are checked against whole values, including the
+  whole text of every unexpected element; values are then stored up to 32,768 characters
+  (flagged `value_clipped`) and returned up to 4,096. A character written as an out-of-range
+  or surrogate character reference no longer fails its whole selector: a surrogate pair is
+  joined and anything else is replaced and flagged.
 
 ### Changed
 
 - The Autoruns summary adds `collection_format`, `collected_selectors` (bytes and SHA-256 per
-  selector run) and `failed_selectors`. `output_text_sha256` is now the SHA-256 of the XML byte
-  streams in selector order; `output_text_sha256_basis` says so. `view="full"` is unchanged.
+  selector run), `failed_selectors` and `incomplete_selectors`. `output_text_sha256` is now the
+  SHA-256 of the XML byte streams in selector order; `output_text_sha256_basis` says so.
+  Selectors run Logon, Services, Tasks, WMI and Winlogon first, so a spent time or row budget
+  leaves out the less used categories. Autorunsc's optional elements (signer, hashes,
+  VirusTotal, WMI query and script language) become columns; the WMI query and script
+  language are checked by the flags. New flags `scan_incomplete` and `value_clipped`.
+  `view="full"` is unchanged.
 
 ## 1.8.3 — 2026-12-08
 

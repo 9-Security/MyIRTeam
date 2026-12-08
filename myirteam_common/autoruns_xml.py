@@ -20,7 +20,7 @@ output escapes every value, so the summary view collects with ``-x`` instead.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 import re
 from typing import Any
 import xml.etree.ElementTree as ET
@@ -40,12 +40,30 @@ XML_FIELDS = {
     "launchstring": ("Launch String", "launch_string"),
     "time": ("Time", "time"),
 }
-XML_COLUMNS = ["Category", *(column for column, _ in XML_FIELDS.values())]
+# Elements autorunsc writes only with some options or entry types (signatures,
+# hashes, VirusTotal, WMI). They are kept as columns, not flagged as unexpected.
+OPTIONAL_FIELDS = {
+    "signer": ("Signer", "signer"),
+    "md5hash": ("MD5", "md5"),
+    "sha1hash": ("SHA-1", "sha1"),
+    "pesha1hash": ("PESHA-1", "pesha1"),
+    "sha256hash": ("SHA-256", "sha256"),
+    "pesha256hash": ("PESHA-256", "pesha256"),
+    "impHash": ("IMP", "imphash"),
+    "vt-detection": ("VT Detection", "vt_detection"),
+    "vt-permalink": ("VT Permalink", "vt_permalink"),
+    "wmi-query": ("WMI Query", "wmi_query"),
+    "script-language": ("Script Language", "script_language"),
+}
+# Optional elements whose text can carry a launch command: the flags check it.
+SCANNED_OPTIONAL_TAGS = ("wmi-query", "script-language")
+ALL_FIELDS = {**XML_FIELDS, **OPTIONAL_FIELDS}
+XML_COLUMNS = ["Category", *(column for column, _ in ALL_FIELDS.values())]
 # Selector letter -> the Category name Autorunsc uses in its tab-delimited output.
 SELECTOR_CATEGORIES = {
     "b": "Boot Execute",
     "c": "Codecs",
-    "d": "AppInit",
+    "d": "AppInit DLLs",
     "e": "Explorer",
     "g": "Sidebar Gadgets",
     "h": "Hijacks",
@@ -61,16 +79,56 @@ SELECTOR_CATEGORIES = {
     "t": "Tasks",
     "w": "Winlogon",
 }
-SELECTOR_ORDER = "".join(SELECTOR_CATEGORIES)
+# Logon, services, tasks, WMI and Winlogon first: a time or row budget spent by
+# an earlier selector must not leave out the most used persistence classes.
+SELECTOR_ORDER = "lstmwbcdeghiknopr"
 MAX_UNEXPECTED_FIELDS_KEPT = 20
 MAX_ERROR_CHARS = 300
+# A stored value is shortened past this length, after the flags were checked
+# against the whole value. Windows command lines are at most 32,767 characters.
+MAX_VALUE_CHARS = 32768
+FEED_CHARS = 1 << 20
 
 _XML_DECLARATION_RE = re.compile(r"^\s*<\?xml[^>]*\?>")
-_INVALID_XML_CHAR_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
-# Character references to code points XML 1.0 forbids (0-8, 11, 12, 14-31).
-_INVALID_XML_REF_RE = re.compile(
-    r"&#(?:[xX]0*(?:[0-8bBcCeEfF]|1[0-9a-fA-F])|0*(?:[0-8]|1[124-9]|2[0-9]|3[01]));"
-)
+# Characters XML 1.0 forbids, raw or as character references (0-8, 11, 12,
+# 14-31, surrogates, U+FFFE and U+FFFF).
+_INVALID_XML_CHAR_RE = re.compile("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\ufffe\\uffff]")
+_CHAR_REF = r"&#(?:[xX]([0-9a-fA-F]{1,8})|([0-9]{1,10}));"
+_CHAR_REF_RE = re.compile(_CHAR_REF)
+_CHAR_REF_PAIR_RE = re.compile(_CHAR_REF + _CHAR_REF)
+
+
+def _ref_value(hex_digits: str | None, decimal_digits: str | None) -> int:
+    return int(hex_digits, 16) if hex_digits else int(decimal_digits or "0")
+
+
+def _is_xml_char(code: int) -> bool:
+    return (
+        code in (0x9, 0xA, 0xD)
+        or 0x20 <= code <= 0xD7FF
+        or 0xE000 <= code <= 0xFFFD
+        or 0x10000 <= code <= 0x10FFFF
+    )
+
+
+def _join_surrogate_pair(match: re.Match[str]) -> str:
+    """A UTF-16 surrogate pair written as two references becomes one reference."""
+    high = _ref_value(match.group(1), match.group(2))
+    low = _ref_value(match.group(3), match.group(4))
+    if 0xD800 <= high <= 0xDBFF and 0xDC00 <= low <= 0xDFFF:
+        return f"&#{0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)};"
+    return match.group(0)
+
+
+def _replace_invalid_ref(match: re.Match[str]) -> str:
+    return match.group(0) if _is_xml_char(_ref_value(match.group(1), match.group(2))) else "\ufffd"
+
+
+def _clean_xml(text: str) -> str:
+    """Text with characters and character references XML 1.0 forbids replaced by U+FFFD."""
+    text = _CHAR_REF_PAIR_RE.sub(_join_surrogate_pair, text)
+    text = _CHAR_REF_RE.sub(_replace_invalid_ref, text)
+    return _INVALID_XML_CHAR_RE.sub("\ufffd", text)
 
 
 def selector_letters(selector: str) -> str:
@@ -88,19 +146,52 @@ def _decode(raw: bytes) -> tuple[str, bool]:
         return raw.decode(encoding, errors="replace"), True
 
 
-def parse_root(raw: bytes) -> tuple[ET.Element, bool]:
-    """The <autoruns> element, and whether invalid characters were replaced."""
+def _xml_text(raw: bytes) -> tuple[str, bool]:
     text, replaced = _decode(raw)
     if "<!DOCTYPE" in text or "<!ENTITY" in text:
         raise ValueError("Autoruns XML must not declare a DOCTYPE or entities.")
-    text = _XML_DECLARATION_RE.sub("", text, count=1)
-    try:
-        return ET.fromstring(text), replaced
-    except ET.ParseError:
-        cleaned = _INVALID_XML_REF_RE.sub("�", _INVALID_XML_CHAR_RE.sub("�", text))
-        if cleaned == text:
-            raise
-        return ET.fromstring(cleaned), True
+    return _XML_DECLARATION_RE.sub("", text, count=1), replaced
+
+
+def _iter_top(text: str) -> Iterator[ET.Element]:
+    """Yield each child of the root element as it closes, then free it.
+
+    The whole tree is never built, so memory stays bounded by one item.
+    """
+    parser: ET.XMLPullParser[ET.Element] = ET.XMLPullParser(events=("start", "end"))
+    depth = 0
+    root: ET.Element | None = None
+    for start in range(0, len(text), FEED_CHARS):
+        parser.feed(text[start:start + FEED_CHARS])
+        for entry in parser.read_events():
+            event, element = entry[0], entry[-1]
+            if not isinstance(element, ET.Element):
+                continue
+            if event == "start":
+                depth += 1
+                if depth == 1:
+                    root = element
+                    if element.tag != "autoruns":
+                        raise ValueError("the root element is not <autoruns>")
+                continue
+            depth -= 1
+            if depth == 1 and root is not None:
+                yield element
+                root.remove(element)
+    parser.close()
+
+
+def _scan_text(parts: list[str]) -> tuple[str, bool]:
+    """Join texts for the flag checks within MAX_SCAN_CHARS; False if some were left out."""
+    kept: list[str] = []
+    size = 0
+    for part in parts:
+        if size + len(part) > autoruns.MAX_SCAN_CHARS:
+            kept.append(part[: max(autoruns.MAX_SCAN_CHARS - size, 0)])
+            return "\n".join(kept), False
+        kept.append(part)
+        size += len(part) + 1
+    return "\n".join(kept), True
 
 
 def _item_row(
@@ -112,17 +203,17 @@ def _item_row(
     category_for: Callable[[str, dict[str, Any]], str],
 ) -> dict[str, Any]:
     values: dict[str, Any] = {}
-    unexpected: list[str] = []
-    unexpected_count = 0
+    unexpected: list[tuple[str, str]] = []
+    unexpected_scan: list[str] = []
     for child in item:
         text = "".join(child.itertext())
-        field = XML_FIELDS.get(child.tag)
+        field = ALL_FIELDS.get(str(child.tag))
         if field is None or field[0] in values or len(child):
-            unexpected_count += 1
-            if len(unexpected) < MAX_UNEXPECTED_FIELDS_KEPT:
-                unexpected.append(f"{child.tag}={text}"[: autoruns.MAX_EXTRA_FIELD_CHARS])
+            unexpected.append((str(child.tag), text))
             continue
         values[field[0]] = text
+        if child.tag in SCANNED_OPTIONAL_TAGS and text:
+            unexpected_scan.append(text)
     for column, _ in XML_FIELDS.values():
         values.setdefault(column, "")
     row: dict[str, Any] = {
@@ -132,17 +223,68 @@ def _item_row(
         "values": values,
         "signer": None,
         **{key: values[column] for column, key in XML_FIELDS.values()},
+        **{key: values[column] for column, key in OPTIONAL_FIELDS.values() if column in values},
     }
     row["category"] = category_for(selector, row)
     values["Category"] = row["category"]
-    if unexpected_count:
-        values["_extra_fields"] = unexpected
-        row["unexpected_fields"] = unexpected_count
-        row["_scan_text"] = "\n".join(unexpected)[: autoruns.MAX_SCAN_CHARS]
+    scan_parts = [*unexpected_scan, *(text for _, text in unexpected)]
+    if scan_parts:
+        # The flags check the whole text of every unexpected element and of the
+        # optional WMI fields; only the copy kept for display is shortened.
+        scan, complete = _scan_text(scan_parts)
+        row["_scan_text"] = scan
+        if not complete:
+            row["scan_incomplete"] = True
+    if unexpected:
+        row["unexpected_fields"] = len(unexpected)
+        values["_extra_fields"] = [
+            f"{tag}={text}"[: autoruns.MAX_EXTRA_FIELD_CHARS] for tag, text in unexpected[:MAX_UNEXPECTED_FIELDS_KEPT]
+        ]
     if replaced and any("�" in str(value) for value in values.values()):
         row["invalid_xml_characters"] = True
     row["flags"] = autoruns.row_flags(row)
+    _clip_values(row)
     return row
+
+
+def _clip_values(row: dict[str, Any]) -> None:
+    """Shorten stored values past MAX_VALUE_CHARS, after the flags were computed."""
+    clipped = 0
+    for column, key in ALL_FIELDS.values():
+        value = row["values"].get(column)
+        if value is None:
+            continue
+        if len(value) > MAX_VALUE_CHARS:
+            short = value[:MAX_VALUE_CHARS] + f"...[TRUNCATED {len(value)} chars]"
+            row["values"][column] = short
+            row[key] = short
+            clipped += 1
+    row.pop("_scan_text", None)
+    if clipped:
+        row["clipped_values"] = clipped
+        row["flags"].append("value_clipped")
+
+
+def _parse_selector(
+    selector: str,
+    text: str,
+    replaced: bool,
+    rows: list[dict[str, Any]],
+    category_for: Callable[[str, dict[str, Any]], str],
+) -> tuple[list[dict[str, Any]], int, bool]:
+    """Rows of one selector's output, the count of other elements, and whether the row limit was hit."""
+    new_rows: list[dict[str, Any]] = []
+    other = 0
+    for item_index, element in enumerate(_iter_top(text)):
+        if element.tag != "item":
+            other += 1
+            continue
+        if len(rows) + len(new_rows) >= autoruns.MAX_SNAPSHOT_ROWS:
+            return new_rows, other, True
+        new_rows.append(
+            _item_row(element, selector, item_index, len(rows) + len(new_rows), replaced, category_for)
+        )
+    return new_rows, other, False
 
 
 def parse_autoruns_xml(
@@ -153,38 +295,38 @@ def parse_autoruns_xml(
     rows: list[dict[str, Any]] = []
     parse_errors: list[str] = []
     failed: list[str] = []
+    incomplete: list[str] = []
     truncated = False
-    for selector, raw in outputs:
+    pending = list(outputs)
+    for position, (selector, raw) in enumerate(pending):
         try:
-            root, replaced = parse_root(raw)
+            text, replaced = _xml_text(raw)
+            try:
+                new_rows, other, truncated = _parse_selector(selector, text, replaced, rows, category_for)
+            except ET.ParseError:
+                cleaned = _clean_xml(text)
+                if cleaned == text:
+                    raise
+                replaced = True
+                new_rows, other, truncated = _parse_selector(selector, cleaned, True, rows, category_for)
         except (ET.ParseError, ValueError) as exc:
             failed.append(selector)
             parse_errors.append(f"selector {selector}: XML could not be parsed ({str(exc)[:MAX_ERROR_CHARS]})")
             continue
-        if root.tag != "autoruns":
-            failed.append(selector)
-            parse_errors.append(f"selector {selector}: the root element is not <autoruns>")
-            continue
+        rows.extend(new_rows)
         if replaced:
             parse_errors.append(
                 f"selector {selector}: characters not valid in XML were replaced with U+FFFD; "
                 "rows that held them are flagged invalid_xml_characters."
             )
-        other_elements = 0
-        for item_index, item in enumerate(root):
-            if item.tag != "item":
-                other_elements += 1
-                continue
-            if len(rows) >= autoruns.MAX_SNAPSHOT_ROWS:
-                truncated = True
-                parse_errors.append(
-                    f"Row limit {autoruns.MAX_SNAPSHOT_ROWS} reached; later rows were not parsed."
-                )
-                break
-            rows.append(_item_row(item, selector, item_index, len(rows), replaced, category_for))
-        if other_elements:
-            parse_errors.append(f"selector {selector}: {other_elements} element(s) other than <item> were ignored")
+        if other:
+            parse_errors.append(f"selector {selector}: {other} element(s) other than <item> were ignored")
         if truncated:
+            incomplete = [selector, *(letter for letter, _ in pending[position + 1:])]
+            parse_errors.append(
+                f"Row limit {autoruns.MAX_SNAPSHOT_ROWS} reached in selector {selector}; its later rows "
+                f"and selector(s) {', '.join(incomplete[1:]) or 'none'} were not parsed."
+            )
             break
     return {
         "columns": list(XML_COLUMNS),
@@ -194,4 +336,5 @@ def parse_autoruns_xml(
         "parse_errors": parse_errors,
         "truncated": truncated,
         "failed_selectors": failed,
+        "incomplete_selectors": incomplete,
     }

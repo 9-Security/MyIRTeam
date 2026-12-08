@@ -62,7 +62,7 @@ SAMPLE = {
 def sample_runner(calls: list[list[str]] | None = None):
     """A run_sysinternals_bytes stand-in returning SAMPLE per selector letter."""
 
-    def run(name: str, args: list[str], timeout_seconds: int = 180) -> bytes:
+    def run(name: str, args: list[str], timeout_seconds: int = 180, max_bytes: int = 0) -> bytes:
         if calls is not None:
             calls.append(args)
         return xml_output(SAMPLE.get(args[1], []))

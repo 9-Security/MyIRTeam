@@ -349,6 +349,81 @@ def test_xml_parser() -> None:
     assert "unexpected_fields" in row["flags"], row["flags"]
     assert any("1 element(s) other than <item>" in note for note in parsed["parse_errors"])
 
+    # The flags read the whole text of unexpected elements, not the display copy.
+    padded = xml_output([odd]).replace(
+        "<launchstring>".encode("utf-16-le"),
+        ("<launchstring>c:\\windows\\ok.exe</launchstring><launchstring>" + " " * 1000
+         + "mshta.exe https://example.invalid/a</launchstring><launchstring>").encode("utf-16-le"),
+        1,
+    )
+    (row,) = xml.parse_autoruns_xml([("l", padded)], by_name("Services"))["rows"]
+    assert {"script_host_launcher", "encoded_or_remote_reference"} <= set(row["flags"]), row["flags"]
+    many = "".join("<extra>safe</extra>" for _ in range(20)) + "<extra>mshta.exe http://x.invalid</extra>"
+    crowded = xml_output([odd]).replace("<time>".encode("utf-16-le"), (many + "<time>").encode("utf-16-le"), 1)
+    (row,) = xml.parse_autoruns_xml([("l", crowded)], by_name("Services"))["rows"]
+    assert "script_host_launcher" in row["flags"] and row["unexpected_fields"] == 21
+    assert len(row["values"]["_extra_fields"]) == xml.MAX_UNEXPECTED_FIELDS_KEPT
+    huge_extra = xml_output([odd]).replace(
+        "<time>".encode("utf-16-le"),
+        ("<extra>" + "x" * (autoruns.MAX_SCAN_CHARS + 10) + "</extra><time>").encode("utf-16-le"),
+        1,
+    )
+    (row,) = xml.parse_autoruns_xml([("l", huge_extra)], by_name("Services"))["rows"]
+    assert "scan_incomplete" in row["flags"], row["flags"]
+
+    # A very long value is checked whole, then kept shortened and returned shorter still.
+    long_launch = "c:\\windows\\x.exe " + "A" * 40000 + " powershell -enc SQBFAFgA"
+    (row,) = xml.parse_autoruns_xml(
+        [("l", xml_output([item("Long", long_launch, "c:\\windows\\x.exe", description="D" * 4_000_000)]))],
+        by_name("Services"),
+    )["rows"]
+    assert {"encoded_or_remote_reference", "value_clipped"} <= set(row["flags"]), row["flags"]
+    assert len(row["launch_string"]) < xml.MAX_VALUE_CHARS + 40 and row["clipped_values"] == 2
+    projected = autoruns.project_row(row)
+    assert len(projected["launch_string"]) < autoruns.MAX_RETURNED_VALUE_CHARS + 40
+
+    # Surrogate and U+FFFF character references are replaced too.
+    refs = xml_output([item("Ref", "c:\\windows\\x.exe", "c:\\windows\\x.exe")]).replace(
+        ">desc<".encode("utf-16-le"), ">&#xD800;&#55296;&#65535;<".encode("utf-16-le"), 1
+    )
+    (row,) = xml.parse_autoruns_xml([("t", refs)], by_name("Services"))["rows"]
+    assert row["description"] == "\ufffd" * 3 and "invalid_xml_characters" in row["flags"]
+
+    # A character written as a surrogate-pair reference, or past U+10FFFF, does not
+    # fail its selector: a pair is joined, anything else is replaced and flagged.
+    emoji = xml_output([
+        item("Emoji", "c:\\windows\\x.exe", "c:\\windows\\x.exe"),
+        item("Next", "powershell -enc SQBFAFgA", "c:\\windows\\x.exe"),
+    ]).replace(">desc<".encode("utf-16-le"), ">&#55357;&#56832;&#1114112;<".encode("utf-16-le"), 1)
+    parsed = xml.parse_autoruns_xml([("l", emoji)], by_name("Services"))
+    assert parsed["failed_selectors"] == [] and len(parsed["rows"]) == 2, parsed["parse_errors"]
+    assert parsed["rows"][0]["description"] == "\U0001f600\ufffd"
+    assert "encoded_or_remote_reference" in parsed["rows"][1]["flags"]
+
+    # Optional elements autorunsc writes (WMI query, hashes) are columns, and the
+    # WMI query is checked by the flags.
+    wmi = xml_output([item("Consumer", "", "", **{
+        "wmi-query": "SELECT * FROM __InstanceModificationEvent",
+        "script-language": "VBScript",
+        "sha256hash": "00" * 32,
+    })]).replace("VBScript".encode("utf-16-le"), "mshta.exe http://x.invalid".encode("utf-16-le"), 1)
+    (row,) = xml.parse_autoruns_xml([("m", wmi)], by_name("Services"))["rows"]
+    assert "unexpected_fields" not in row["flags"] and "script_host_launcher" in row["flags"], row["flags"]
+    assert row["values"]["SHA-256"] == "00" * 32 and row["category"] == "WMI"
+    assert xml.SELECTOR_CATEGORIES["d"] == "AppInit DLLs"
+    assert xml.SELECTOR_ORDER.startswith("lstmw") and sorted(xml.SELECTOR_ORDER) == sorted(xml.SELECTOR_CATEGORIES)
+
+    # Parsing stops at the row limit instead of building every element.
+    flood = b"\xff\xfe" + ("<autoruns>" + "<item/>" * 100_000 + "</autoruns>").encode("utf-16-le")
+    original = autoruns.MAX_SNAPSHOT_ROWS
+    autoruns.MAX_SNAPSHOT_ROWS = 2
+    try:
+        parsed = xml.parse_autoruns_xml([("l", flood)], by_name("Services"))
+    finally:
+        autoruns.MAX_SNAPSHOT_ROWS = original
+    assert parsed["truncated"] is True and len(parsed["rows"]) == 2
+    assert parsed["incomplete_selectors"] == ["l"]
+
     # The row limit spans all selectors.
     original = autoruns.MAX_SNAPSHOT_ROWS
     autoruns.MAX_SNAPSHOT_ROWS = 2
@@ -359,10 +434,11 @@ def test_xml_parser() -> None:
     finally:
         autoruns.MAX_SNAPSHOT_ROWS = original
     assert parsed["truncated"] is True and len(parsed["rows"]) == 2
+    assert parsed["incomplete_selectors"], parsed["incomplete_selectors"]
 
 
 def fake_autorunsc(outputs: dict[str, bytes | str], calls: list[list[str]]):
-    def run(name: str, args: list[str], timeout_seconds: int = 180) -> bytes | str:
+    def run(name: str, args: list[str], timeout_seconds: int = 180, max_bytes: int = 0) -> bytes | str:
         calls.append(args)
         return outputs.get(args[1], xml_output([]))
 
@@ -431,12 +507,12 @@ def test_server_tools(raw: str) -> None:
         assert partial["data"]["row_count"] == 4 and "Re-collect" in partial["data"]["message"]
 
         # Every run failing is a failed collection.
-        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180: "Error: autorunsc.exe exited with code 5."
+        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180, max_bytes=0: "Error: autorunsc.exe exited with code 5."
         failed = module.collect_autoruns("*", view="summary")
         assert failed["status"] == "FAILED"
 
         # Every output unparseable: DEGRADED, summary unavailable, fall back to view='full'.
-        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180: b"not xml"
+        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180, max_bytes=0: b"not xml"
         unparsed = module.collect_autoruns("lt", view="summary")
         assert unparsed["status"] == "DEGRADED"
         assert unparsed["data"]["summary_available"] is False
@@ -459,8 +535,31 @@ def test_server_tools(raw: str) -> None:
         assert capped["data"]["rows_truncated"] is True
         assert capped["data"]["row_count"] == 3
         assert "category selector" in capped["data"]["message"]
+        assert capped["data"]["incomplete_selectors"] == list(xml.SELECTOR_ORDER[1:]), capped["data"]["incomplete_selectors"]
         capped_page = module.read_autoruns_snapshot(capped["data"]["autoruns_snapshot_id"])
         assert capped_page["data"]["rows_truncated"] is True
+
+        # The output budget spans all selectors: later ones are not run once it is spent.
+        big = xml_output([item("Big", "c:\\windows\\x.exe", "c:\\windows\\x.exe")])
+        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180, max_bytes=0: big
+        original_total = module.MAX_AUTORUNS_TOTAL_XML_BYTES
+        module.MAX_AUTORUNS_TOTAL_XML_BYTES = len(big) * 2
+        try:
+            budgeted = module.collect_autoruns("*", view="summary")
+        finally:
+            module.MAX_AUTORUNS_TOTAL_XML_BYTES = original_total
+        assert budgeted["status"] == "DEGRADED"
+        assert len(budgeted["data"]["failed_selectors"]) == len(xml.SELECTOR_ORDER) - 2
+        assert any("byte output budget" in note for note in budgeted["data"]["parse_errors"])
+
+        # A real child process: output past the limit is cut and the run stopped.
+        flood = "import sys; sys.stdout.buffer.write(b'x' * (8 * 1024 * 1024))"
+        captured = module.bounded_capture([sys.executable, "-I", "-c", flood], 30, 1024 * 1024)
+        assert captured["output_limited"] is True and len(captured["stdout"]) == 1024 * 1024
+        slow = module.bounded_capture([sys.executable, "-I", "-c", "import time; time.sleep(30)"], 0.5, 1024)
+        assert slow["timed_out"] is True
+        done = module.bounded_capture([sys.executable, "-I", "-c", "print('ok')"], 30, 1024)
+        assert done["returncode"] == 0 and done["stdout"].strip() == b"ok" and not done["output_limited"]
 
         # Service names that cannot be a registry key name stay in the combined category.
         assert original_kind("a\\b") == xml.SELECTOR_CATEGORIES["s"]

@@ -47,11 +47,14 @@ from local_forensic.limits import (  # noqa: F401
     MAX_BATCH_FILES,
     MAX_EVENT_COUNT,
     MAX_EVENT_IDS,
+    MAX_AUTORUNS_TOTAL_XML_BYTES,
+    MAX_AUTORUNS_XML_BYTES,
     MAX_HANDLE_TARGET_LENGTH,
     MAX_IDENTIFIER_COUNT,
     MAX_TASK_COUNT,
 )
 from local_forensic.common import (  # noqa: F401
+    bounded_capture,
     current_host_identifier,
     decode_output,
     sha256_file,
@@ -120,32 +123,30 @@ def run_sysinternals_bytes(
     tool_name: str,
     args: list[str],
     timeout_seconds: int = 180,
+    max_bytes: int = MAX_AUTORUNS_XML_BYTES,
 ) -> bytes | str:
-    """Run a bundled Sysinternals tool and return its stdout bytes, or an error string."""
+    """Run a bundled Sysinternals tool and return at most ``max_bytes`` of stdout, or an error string."""
     try:
         tool_path = safe_tool_path(tool_name)
     except ValueError as exc:
         return f"Error: {exc}"
     if not tool_path.is_file():
         return f"Error: required tool not found: {tool_path}"
-    cmd = [str(tool_path), "-accepteula", *args]
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=timeout_seconds,
-            check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except subprocess.TimeoutExpired:
-        return f"Error: {tool_name} timed out after {timeout_seconds} seconds."
+        result = bounded_capture([str(tool_path), "-accepteula", *args], timeout_seconds, max_bytes)
     except OSError as exc:
         return f"Error executing {tool_name} (Path: {tool_path}): {exc}"
-    if result.returncode != 0:
-        details = (decode_output(result.stdout) or decode_output(result.stderr)).strip()
-        return f"Error: {tool_name} exited with code {result.returncode}.\n{details or 'No tool output was returned.'}"
-    return bytes(result.stdout)
+    if result["output_limited"]:
+        return f"Error: {tool_name} output exceeded {max_bytes} bytes; the run was stopped."
+    if result["timed_out"]:
+        return f"Error: {tool_name} timed out after {timeout_seconds} seconds."
+    if result["returncode"] != 0:
+        details = (decode_output(result["stdout"][:4096]) or decode_output(result["stderr"][:4096])).strip()
+        return (
+            f"Error: {tool_name} exited with code {result['returncode']}.\n"
+            f"{details or 'No tool output was returned.'}"
+        )
+    return bytes(result["stdout"])
 
 
 def run_sysinternals_tool(
@@ -416,7 +417,7 @@ def collect_autoruns(
     summary = autoruns_view.build_summary(
         parsed,
         snapshot_id=snapshot_id,
-        raw=b"".join(raw for _, raw in outputs),
+        raw=_joined_digest(outputs),
         category_selector=selector,
         collected_at_utc=collected_at,
     )
@@ -427,6 +428,7 @@ def collect_autoruns(
     ]
     failed_selectors = [*parsed["failed_selectors"], *(error.split(":", 1)[0] for error in run_errors)]
     summary["failed_selectors"] = failed_selectors
+    summary["incomplete_selectors"] = parsed["incomplete_selectors"]
     summary["parse_errors"] = [*run_errors, *summary["parse_errors"]][:50]
     summary["parse_error_count"] += len(run_errors)
     if not parsed["rows"] and parsed["failed_selectors"] and len(parsed["failed_selectors"]) == len(outputs):
@@ -452,27 +454,10 @@ def collect_autoruns(
                 "parsed": parsed,
             }
         )
-        if parsed.get("truncated"):
-            # The snapshot holds only the first row_limit rows: counts and pages
-            # are partial, so this summary is not a complete baseline.
+        messages = _autoruns_problems(parsed, failed_selectors, summary["parse_error_count"])
+        if messages:
             summary["status"] = "DEGRADED"
-            summary["message"] = (
-                f"Autoruns output exceeded the {autoruns_view.MAX_SNAPSHOT_ROWS}-row snapshot "
-                "limit; later rows were not parsed, so counts and pages are incomplete. "
-                "Re-collect per official category selector for a complete baseline."
-            )
-        elif failed_selectors:
-            summary["status"] = "DEGRADED"
-            summary["message"] = (
-                f"Autoruns selector(s) {', '.join(failed_selectors)} returned no usable output, so "
-                "their categories are missing from counts and pages; see parse_errors. "
-                "Re-collect those selectors."
-            )
-        elif summary["parse_errors"]:
-            summary["status"] = "DEGRADED"
-            summary["message"] = (
-                f"{summary['parse_error_count']} Autoruns parsing note(s); see parse_errors."
-            )
+            summary["message"] = " ".join(messages)
     return local_response(
         response_format,
         "collect_autoruns",
@@ -482,7 +467,40 @@ def collect_autoruns(
 
 
 AUTORUNS_TIMEOUT_SECONDS = 300
+# A selector is not started with less time than this left in the budget.
+MIN_SELECTOR_SECONDS = 10
+
+
+def _autoruns_problems(parsed: dict[str, Any], failed: list[str], note_count: int) -> list[str]:
+    """Every reason the snapshot is not a complete baseline, most serious first."""
+    messages = []
+    if failed:
+        messages.append(
+            f"Autoruns selector(s) {', '.join(failed)} returned no usable output, so their "
+            "categories are missing from counts and pages; see parse_errors. Re-collect those "
+            "selectors, and report their baseline as incomplete if they fail again."
+        )
+    if parsed.get("truncated"):
+        # The snapshot holds only the first row_limit rows: counts and pages
+        # are partial, so this summary is not a complete baseline.
+        messages.append(
+            f"Autoruns output exceeded the {autoruns_view.MAX_SNAPSHOT_ROWS}-row snapshot limit; "
+            f"selector(s) {', '.join(parsed['incomplete_selectors'])} were not fully parsed, so "
+            "counts and pages are incomplete. Re-collect per official category selector for a "
+            "complete baseline."
+        )
+    if not messages and note_count:
+        messages.append(f"{note_count} Autoruns parsing note(s); see parse_errors.")
+    return messages
 SERVICE_TYPE_DRIVER_BITS = 0x0B  # kernel driver, file system driver, recognizer
+
+
+def _joined_digest(outputs: list[tuple[str, bytes]]) -> tuple[str, int]:
+    """SHA-256 and size of the outputs concatenated in order, without copying them."""
+    digest = hashlib.sha256()
+    for _, raw in outputs:
+        digest.update(raw)
+    return digest.hexdigest(), sum(len(raw) for _, raw in outputs)
 
 
 def _collect_autoruns_xml(selector: str) -> tuple[list[tuple[str, bytes]], list[str]]:
@@ -490,16 +508,27 @@ def _collect_autoruns_xml(selector: str) -> tuple[list[tuple[str, bytes]], list[
     deadline = time.monotonic() + AUTORUNS_TIMEOUT_SECONDS
     outputs: list[tuple[str, bytes]] = []
     errors: list[str] = []
+    total = 0
     for letter in autoruns_xml.selector_letters(selector):
         remaining = int(deadline - time.monotonic())
-        if remaining <= 0:
+        room = MAX_AUTORUNS_TOTAL_XML_BYTES - total
+        if remaining < MIN_SELECTOR_SECONDS:
             errors.append(f"{letter}: not run; the {AUTORUNS_TIMEOUT_SECONDS}-second collection budget was spent")
             continue
-        output = run_sysinternals_bytes("autorunsc.exe", ["-a", letter, "-x", "-nobanner"], timeout_seconds=remaining)
+        if room <= 0:
+            errors.append(f"{letter}: not run; the {MAX_AUTORUNS_TOTAL_XML_BYTES}-byte output budget was spent")
+            continue
+        output = run_sysinternals_bytes(
+            "autorunsc.exe",
+            ["-a", letter, "-x", "-nobanner"],
+            timeout_seconds=remaining,
+            max_bytes=min(MAX_AUTORUNS_XML_BYTES, room),
+        )
         if isinstance(output, str):
             errors.append(f"{letter}: {output[:300]}")
         else:
             outputs.append((letter, output))
+            total += len(output)
     return outputs, errors
 
 
