@@ -215,12 +215,14 @@ def _failed(pins: ToolPins, error: str, **extra: Any) -> dict[str, Any]:
     return {"status": "FAILED", "error": error, "path": str(pins.path), "verified": False, **extra}
 
 
-def _verify_companions(pins: ToolPins, hash_file: Callable[[Path], str]) -> dict[str, Any] | None:
+def _verify_companions(
+    pins: ToolPins, folder: Path, hash_file: Callable[[Path], str]
+) -> dict[str, Any] | None:
     missing = [name for name in pins.companions_required if name not in pins.companions]
     if missing:
         return _failed(pins, f"{pins.label}: no SHA-256 pin is configured for {', '.join(missing)}.")
     for name, expected in sorted(pins.companions.items()):
-        companion = pins.path.parent / name
+        companion = folder / name
         if not companion.is_file():
             return _failed(pins, f"{pins.label}: required file not found: {companion}")
         if hash_file(companion).lower() != expected.lower():
@@ -229,14 +231,26 @@ def _verify_companions(pins: ToolPins, hash_file: Callable[[Path], str]) -> dict
 
 
 def verify_pins(pins: ToolPins, held: HeldFiles | None = None) -> dict[str, Any]:
-    """Check ``pins``; with ``held``, every file is hashed through a handle kept open."""
-    hash_file: Callable[[Path], str] = held.hash if held is not None else sha256_file
+    """Check ``pins``; with ``held``, the checked files stay open after it returns.
+
+    Without ``held`` the same checks run (links and junctions refused) and the
+    handles are released at the end: a preflight, not a guarantee for a run.
+    """
+    if held is None:
+        with HeldFiles() as temporary:
+            return verify_pins(pins, temporary)
+    hash_file: Callable[[Path], str] = held.hash
     if not pins.path.is_file():
         return _failed(pins, f"{pins.label} executable not found: {pins.path}")
     if not pins.sha256:
         return _failed(pins, f"{pins.label} exists but no expected SHA-256 is configured.", expected_sha256=None)
     try:
         actual = hash_file(pins.path)
+        # With held handles, the rest is checked under the executable's real
+        # folder, which the tool is then run from; a link on the way is resolved.
+        run_path = held.paths[pins.path]
+        folder = run_path.parent
+        held.hold_directory(folder)
         if actual.lower() != pins.sha256.lower():
             return _failed(
                 pins,
@@ -253,9 +267,7 @@ def verify_pins(pins: ToolPins, held: HeldFiles | None = None) -> dict[str, Any]
             )
         tree_actual = None
         if pins.tree_sha256:
-            tree_actual = (
-                held.tree_digest(pins.path.parent) if held is not None else unheld_tree_digest(pins.path.parent)
-            )
+            tree_actual = held.tree_digest(folder)
             if tree_actual.lower() != pins.tree_sha256.lower():
                 return _failed(
                     pins,
@@ -264,7 +276,7 @@ def verify_pins(pins: ToolPins, held: HeldFiles | None = None) -> dict[str, Any]
                     tree_sha256=tree_actual,
                     expected_tree_sha256=pins.tree_sha256,
                 )
-        companion_failure = _verify_companions(pins, hash_file)
+        companion_failure = _verify_companions(pins, folder, hash_file)
         if companion_failure is not None:
             return companion_failure
     except OSError as exc:
@@ -272,6 +284,7 @@ def verify_pins(pins: ToolPins, held: HeldFiles | None = None) -> dict[str, Any]
     result: dict[str, Any] = {
         "status": "SUCCESS",
         "path": str(pins.path),
+        "run_path": str(run_path),
         "sha256": actual,
         "expected_sha256": pins.sha256,
         "verified": True,
@@ -292,19 +305,51 @@ def unheld_tree_digest(directory: Path) -> str:
     return tree_listing_digest(entries)
 
 
-@contextlib.contextmanager
-def hold_verified(pins: ToolPins | None) -> Iterator[dict[str, Any] | None]:
-    """Verify ``pins`` and keep every checked file open until the block exits.
+class _Unpinned:
+    """Marker for the runner tests, which run a Python interpreter, not a pinned tool."""
 
-    On Windows the open handles deny writers and deleters, so the files that
-    were hashed are the files the tool loads. Raises ToolIntegrityError when a
-    pin does not match. ``None`` checks nothing (runner tests only).
+    def __repr__(self) -> str:
+        return "UNPINNED_FOR_TESTS"
+
+
+UNPINNED_FOR_TESTS = _Unpinned()
+
+
+@contextlib.contextmanager
+def hold_verified(pins: ToolPins | _Unpinned) -> Iterator[dict[str, Any] | None]:
+    """Verify ``pins`` and keep every checked file and folder open until the block exits.
+
+    On Windows the open handles deny writers and deleters, links and junctions
+    are refused, and callers run ``run_path`` (the executable's real path), so
+    the files that were hashed are the files the tool loads. A file added to
+    the folder while the tool ran is reported when the block exits. Raises
+    ToolIntegrityError when a pin does not match or the folder changed.
+    Only the runner tests pass UNPINNED_FOR_TESTS; anything else must be pins.
     """
-    if pins is None:
+    if pins is UNPINNED_FOR_TESTS:
         yield None
         return
+    if not isinstance(pins, ToolPins):
+        raise TypeError("pins must be ToolPins")
     with HeldFiles() as held:
         integrity = verify_pins(pins, held)
         if integrity["status"] != "SUCCESS":
             raise ToolIntegrityError(integrity)
+        folder = Path(integrity["run_path"]).parent
+        recursive = bool(pins.tree_sha256)
+        before = held.listing(folder, recursive)
         yield integrity
+        added = sorted(held.listing(folder, recursive) - before)
+        if added:
+            raise ToolIntegrityError(
+                {
+                    **integrity,
+                    "status": "FAILED",
+                    "verified": False,
+                    "added_files": added[:20],
+                    "error": (
+                        f"{pins.label}: {len(added)} file(s) appeared in its folder while it ran "
+                        "(a planted DLL would be loaded); its output is not used."
+                    ),
+                }
+            )

@@ -104,10 +104,15 @@ build's value is built in, and `portable_setup.py` passes a signed local build's
 `tree_sha256`). For Hayabusa it also checks `encoded_rules.yml` and
 `rules_config_files.txt` (`HAYABUSA_EXPECTED_RULES_SHA256`,
 `HAYABUSA_EXPECTED_RULES_CONFIG_SHA256`; built in for the tested build). A tool without
-the pins it needs is not run. The checked files are hashed through handles that stay open
-until the tool exits; on Windows those handles deny writers and deleters, so the files that
-were checked are the files that run. **Residual:** a file added to the folder after the
-check (for example a DLL the loader probes for but the build does not ship) is not
-blocked; writing to the tool folder already requires access to the analyst machine. Run
+the pins it needs is not run. The checked files and the tool's folder are opened through
+handles that stay open until the tool exits; on Windows those handles deny writers and
+deleters, a symbolic link, junction or other reparse point in the tool folder is refused,
+and the tool is started from the real path of the held executable, so a link on the way
+cannot be retargeted. A file that appears in the tool folder while the tool runs is
+reported and the run's output is not used. **Residual:** for Hayabusa, capa and YARA only
+the executable (and Hayabusa's two rule files) is pinned, so a DLL planted next to them
+before the check would still be loaded; a planted file is detected only when it appears
+during the run. Writing to the tool folder already requires access to the analyst machine.
+Run
 `python bootstrap_tools.py --verify` to compare the installed tree with the local pin or
 manifest `tested_tree_sha256` at any time.

@@ -116,9 +116,9 @@ def load_tool_pins(root: Path, *, prefer_local_pins: bool = True) -> dict[str, d
                 ):
                     digest = recorded
                     recorded_tree = str(entry.get("tree_sha256", "")).lower()
-                    if digest != manifest_digest and _is_sha256(recorded_tree):
-                        # A signed build other than the tested one: the server also
-                        # needs the digest of every file in its directory.
+                    if _is_sha256(recorded_tree):
+                        # The folder this install recorded; it can differ from the
+                        # tested folder even when the executable is the tested one.
                         tree_digest = recorded_tree
                     tested = bool(entry.get("tested")) or digest == manifest_digest
                     label = "tested build" if tested else "signed local pin"

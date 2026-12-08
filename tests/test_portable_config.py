@@ -311,6 +311,26 @@ def main() -> None:
         with contextlib.redirect_stderr(io.StringIO()):
             pins = setup.load_tool_pins(fake_root, prefer_local_pins=True)
         assert pins["artifact-forensic"]["EVTXECMD_EXPECTED_TREE_SHA256"] == "ab" * 32
+        # The tested executable with a different recorded folder still passes that
+        # folder's digest, rather than falling back to the tested folder's.
+        tested_exe = evtx["sha256"].lower()
+        with_tree["tools"]["evtxecmd"]["sha256"] = tested_exe
+        (fake_root / "External Tools" / "local_pins.json").write_text(
+            json.dumps(with_tree), encoding="utf-8"
+        )
+        original_hash = setup._sha256_file
+        setup._sha256_file = lambda _path: tested_exe
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                pins = setup.load_tool_pins(fake_root, prefer_local_pins=True)
+        finally:
+            setup._sha256_file = original_hash
+        assert pins["artifact-forensic"]["EVTXECMD_EXPECTED_SHA256"] == tested_exe
+        assert pins["artifact-forensic"]["EVTXECMD_EXPECTED_TREE_SHA256"] == "ab" * 32
+        with_tree["tools"]["evtxecmd"]["sha256"] = local_hash
+        (fake_root / "External Tools" / "local_pins.json").write_text(
+            json.dumps(with_tree), encoding="utf-8"
+        )
         stale = json.loads(
             (fake_root / "External Tools" / "local_pins.json").read_text(encoding="utf-8")
         )

@@ -153,11 +153,11 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
         ["-c", "import sys; sys.stdout.write('out'); sys.stderr.write('err'); sys.exit(3)"],
         root / "static_ok",
         30,
-        pins=None,
+        pins=m.UNPINNED_FOR_TESTS,
     )
     assert result == static_result(exit_code=3, stdout="out", stderr="err"), result
 
-    slow = m.run_static_tool(python, ["-c", "import time; time.sleep(30)"], root / "static_slow", 1, pins=None)
+    slow = m.run_static_tool(python, ["-c", "import time; time.sleep(30)"], root / "static_slow", 1, pins=m.UNPINNED_FOR_TESTS)
     assert slow["timed_out"] is True and slow["output_limited"] is False, slow
 
     original_limit = m.MAX_STATIC_OUTPUT_BYTES
@@ -168,7 +168,7 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
             ["-c", "import sys, time\nwhile True:\n    sys.stdout.write('x' * 65536); sys.stdout.flush(); time.sleep(0.01)"],
             root / "static_noisy",
             30,
-            pins=None,
+            pins=m.UNPINNED_FOR_TESTS,
         )
     finally:
         m.MAX_STATIC_OUTPUT_BYTES = original_limit
@@ -176,7 +176,7 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
     assert len(noisy["stdout"]) <= 4096
 
     try:
-        m.run_static_tool(python, ["-c", "pass"], root / "static_ok", 5, pins=None)
+        m.run_static_tool(python, ["-c", "pass"], root / "static_ok", 5, pins=m.UNPINNED_FOR_TESTS)
     except FileExistsError:
         pass
     else:
@@ -184,12 +184,12 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
 
     cfg = m.Config(exe_path=python, timeout=30)
     exit_code, stdout, stderr = m.run_hayabusa(
-        cfg, ["-c", "import os, sys; print(os.getcwd()); sys.stderr.write('warn'); sys.exit(2)"], pins=None
+        cfg, ["-c", "import os, sys; print(os.getcwd()); sys.stderr.write('warn'); sys.exit(2)"], pins=m.UNPINNED_FOR_TESTS
     )
     assert exit_code == 2 and stderr == "warn"
     assert Path(stdout.strip()).resolve() == python.parent.resolve(), "Hayabusa runs from its own folder"
     try:
-        m.run_hayabusa(cfg, ["-c", "import time; time.sleep(30)"], timeout=1, pins=None)
+        m.run_hayabusa(cfg, ["-c", "import time; time.sleep(30)"], timeout=1, pins=m.UNPINNED_FOR_TESTS)
     except subprocess.TimeoutExpired:
         pass
     else:
@@ -756,6 +756,74 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
                     raise AssertionError(f"{target.name} could be renamed while held")
     with open(exe, "r+b"):
         pass  # released after the block
+
+    # Only the runner tests may skip the checks, and only with the explicit marker.
+    try:
+        with m.hold_verified(None):
+            pass
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("pins=None must not turn the checks off")
+
+    # A file planted in the folder while the tool runs is caught when it exits.
+    try:
+        with m.hold_verified(good):
+            (tool_dir / "lib" / "version.dll").write_bytes(b"planted")
+    except m.ToolIntegrityError as exc:
+        assert exc.integrity["added_files"] == ["lib/version.dll"], exc.integrity
+    else:
+        raise AssertionError("a file added during the run must be reported")
+    (tool_dir / "lib" / "version.dll").unlink()
+
+    if sys.platform == "win32":
+        import _winapi
+
+        # The held folder cannot be renamed away and replaced.
+        with m.hold_verified(good):
+            try:
+                tool_dir.rename(tool_dir.with_name("moved_tool"))
+            except PermissionError:
+                pass
+            else:
+                raise AssertionError("the held tool folder could be renamed")
+
+        # Reached through a junction, the tool is verified and run by its real path,
+        # so retargeting the junction afterwards changes nothing.
+        link = root / "tool_link"
+        _winapi.CreateJunction(str(tool_dir), str(link))
+        via_link = m.eztool_pins("Tool", link / "Tool.exe", exe_sha, tree)
+        with m.hold_verified(via_link) as integrity:
+            assert integrity is not None
+            assert Path(integrity["run_path"]).resolve() == exe.resolve(), integrity["run_path"]
+            assert "tool_link" not in integrity["run_path"]
+        os.rmdir(link)
+
+        # A junction inside the folder is refused, not followed.
+        copy = root / "lib_copy"
+        copy.mkdir()
+        _winapi.CreateJunction(str(copy), str(tool_dir / "runtimes"))
+        refused = m.verify_pins(m.eztool_pins("Tool", exe, exe_sha, tree))
+        assert refused["status"] == "FAILED", refused
+        try:
+            with m.hold_verified(m.eztool_pins("Tool", exe, exe_sha, tree)):
+                raise AssertionError("a junction in the tool folder must be refused")
+        except m.ToolIntegrityError as exc:
+            assert "reparse point" in exc.integrity["error"] or "link" in exc.integrity["error"], exc.integrity
+        os.rmdir(tool_dir / "runtimes")
+
+        # A symbolic link to the original DLL is refused (needs symlink rights to set up).
+        try:
+            os.symlink(tool_dir / "Tool.dll", tool_dir / "Linked.dll")
+        except OSError:
+            pass
+        else:
+            try:
+                with m.hold_verified(good):
+                    raise AssertionError("a symbolic link in the tool folder must be refused")
+            except m.ToolIntegrityError:
+                pass
+            os.unlink(tool_dir / "Linked.dll")
 
 
 def check_bundled_pins(m: types.ModuleType) -> None:

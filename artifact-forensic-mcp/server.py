@@ -152,6 +152,8 @@ from artifact_forensic.integrity import (  # noqa: F401
     ToolIntegrityError,
     ToolPins,
     HAYABUSA_COMPANIONS,
+    UNPINNED_FOR_TESTS,
+    _Unpinned,
     analyzer_descriptor,
     capa_pins,
     digest_rule_set,
@@ -420,7 +422,7 @@ def run_hayabusa(
     *,
     timeout: int | None = None,
     run_dir: Path | None = None,
-    pins: ToolPins | None,
+    pins: ToolPins | _Unpinned,
 ) -> tuple[int, str, str]:
     """Run Hayabusa; with ``run_dir``, output under it is bounded.
 
@@ -441,10 +443,11 @@ def run_hayabusa(
                 f"{MAX_STATIC_OUTPUT_BYTES} bytes of console output) and the run was stopped."
             )
         return execution["exit_code"], execution["stdout"], execution["stderr"]
-    with hold_verified(pins):
+    with hold_verified(pins) as integrity:
+        executable = Path(integrity["run_path"]) if integrity else cfg.exe_path
         completed = subprocess.run(
-            [str(cfg.exe_path), *args],
-            cwd=str(cfg.exe_path.parent),
+            [str(executable), *args],
+            cwd=str(executable.parent),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
@@ -496,13 +499,13 @@ def run_static_tool(
     timeout: int,
     output_limit: int | None = None,
     *,
-    pins: ToolPins | None,
+    pins: ToolPins | _Unpinned,
 ) -> dict[str, Any]:
     """Run a static analyzer with bounded stdout/stderr files.
 
     ``pins`` are verified just before the run and their files held open (on
     Windows, against writers and deleters) until the tool exits; a mismatch
-    raises ToolIntegrityError and nothing runs. ``None`` only in runner tests.
+    raises ToolIntegrityError and nothing runs. UNPINNED_FOR_TESTS only in runner tests.
 
     Polling the files lets the server stop a tool before untrusted rules or an
     unusual sample can produce unbounded output in memory or on disk.
@@ -517,13 +520,15 @@ def run_static_tool(
     timed_out = False
     output_limited = False
     with (
-        hold_verified(pins),
+        hold_verified(pins) as integrity,
         open(stdout_path, "wb") as stdout_handle,
         open(stderr_path, "wb") as stderr_handle,
     ):
+        # The verified file, by its real path: a link on the way cannot be retargeted.
+        executable = Path(integrity["run_path"]) if integrity else path
         process = subprocess.Popen(
-            [str(path), *args],
-            cwd=str(path.parent),
+            [str(executable), *args],
+            cwd=str(executable.parent),
             stdout=stdout_handle,
             stderr=stderr_handle,
             stdin=subprocess.DEVNULL,

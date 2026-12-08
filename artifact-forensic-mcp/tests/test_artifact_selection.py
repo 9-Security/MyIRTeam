@@ -386,7 +386,7 @@ def check_hayabusa_output_bound(m: types.ModuleType, cfg: Any, root: Path) -> No
     m.MAX_HAYABUSA_OUTPUT_BYTES = 64 * 1024
     run_dir = root / "flood_run"
     try:
-        m.run_hayabusa(python_cfg, [str(script), "-o", str(run_dir / "timeline.jsonl")], timeout=60, run_dir=run_dir, pins=None)
+        m.run_hayabusa(python_cfg, [str(script), "-o", str(run_dir / "timeline.jsonl")], timeout=60, run_dir=run_dir, pins=m.UNPINNED_FOR_TESTS)
     except m.HayabusaOutputLimitError:
         pass
     else:
@@ -397,7 +397,7 @@ def check_hayabusa_output_bound(m: types.ModuleType, cfg: Any, root: Path) -> No
     sleeper = root / "sleep_hayabusa.py"
     sleeper.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
     try:
-        m.run_hayabusa(python_cfg, [str(sleeper)], timeout=1, run_dir=root / "sleep_run", pins=None)
+        m.run_hayabusa(python_cfg, [str(sleeper)], timeout=1, run_dir=root / "sleep_run", pins=m.UNPINNED_FOR_TESTS)
     except subprocess.TimeoutExpired:
         pass
     else:
@@ -407,14 +407,14 @@ def check_hayabusa_output_bound(m: types.ModuleType, cfg: Any, root: Path) -> No
 def check_output_limit(m: types.ModuleType, root: Path) -> None:
     """An explicit output_limit stops a tool once files under run_dir pass it."""
     script = "import sys, time\nwhile True:\n    sys.stdout.write('x' * 65536); sys.stdout.flush(); time.sleep(0.01)"
-    small = m.run_static_tool(Path(sys.executable), ["-c", script], root / "limited", 30, output_limit=4096, pins=None)
+    small = m.run_static_tool(Path(sys.executable), ["-c", script], root / "limited", 30, output_limit=4096, pins=m.UNPINNED_FOR_TESTS)
     assert small["output_limited"] is True and small["timed_out"] is False, small["exit_code"]
     # A large output_limit for files does not let stdout grow past MAX_STATIC_OUTPUT_BYTES.
     original = m.MAX_STATIC_OUTPUT_BYTES
     m.MAX_STATIC_OUTPUT_BYTES = 4096
     try:
         noisy = m.run_static_tool(
-            Path(sys.executable), ["-c", script], root / "noisy_stream", 30, output_limit=1024 * 1024 * 1024, pins=None
+            Path(sys.executable), ["-c", script], root / "noisy_stream", 30, output_limit=1024 * 1024 * 1024, pins=m.UNPINNED_FOR_TESTS
         )
     finally:
         m.MAX_STATIC_OUTPUT_BYTES = original
@@ -428,7 +428,7 @@ def check_output_limit(m: types.ModuleType, root: Path) -> None:
     m.MAX_STATIC_OUTPUT_BYTES = 4096
     try:
         roomy = m.run_static_tool(
-            Path(sys.executable), ["-c", writer, str(root / "roomy")], root / "roomy", 30, output_limit=65536, pins=None
+            Path(sys.executable), ["-c", writer, str(root / "roomy")], root / "roomy", 30, output_limit=65536, pins=m.UNPINNED_FOR_TESTS
         )
     finally:
         m.MAX_STATIC_OUTPUT_BYTES = original
