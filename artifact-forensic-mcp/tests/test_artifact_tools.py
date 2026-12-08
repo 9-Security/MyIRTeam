@@ -791,22 +791,33 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
         integrity_module.verify_pins = original_verify
         (tool_dir / "slipped.dll").unlink()
 
-    # A link retargeted between the listing and the check is refused before the run.
-    other_dir = root / "other_tool"
-    other_dir.mkdir()
-    (other_dir / "Tool.exe").write_bytes(b"tool")
+    # A junction retargeted between the listing and the check is refused before
+    # the run: the folder listed first is the one compared, not a fresh resolve.
+    if sys.platform == "win32":
+        import _winapi
 
-    def verify_elsewhere(pins, held=None):
-        return original_verify(m.ToolPins("Tool", other_dir / "Tool.exe", exe_sha), held)
+        other_dir = root / "other_tool"
+        other_dir.mkdir()
+        (other_dir / "Tool.exe").write_bytes(b"tool")
+        swing = root / "swing"
+        _winapi.CreateJunction(str(tool_dir), str(swing))
 
-    integrity_module.verify_pins = verify_elsewhere
-    try:
-        with m.hold_verified(single):
-            raise AssertionError("a folder that changed during the check must be refused")
-    except m.ToolIntegrityError as exc:
-        assert "changed while it was being checked" in exc.integrity["error"], exc.integrity
-    finally:
-        integrity_module.verify_pins = original_verify
+        def retarget_then_verify(pins, held=None):
+            os.rmdir(swing)
+            _winapi.CreateJunction(str(other_dir), str(swing))
+            return original_verify(pins, held)
+
+        integrity_module.verify_pins = retarget_then_verify
+        entered = False
+        try:
+            with m.hold_verified(m.ToolPins("Tool", swing / "Tool.exe", exe_sha)):
+                entered = True
+        except m.ToolIntegrityError as exc:
+            assert "changed while it was being checked" in exc.integrity["error"], exc.integrity
+        finally:
+            integrity_module.verify_pins = original_verify
+            os.rmdir(swing)
+        assert not entered, "a folder that changed during the check must be refused before the run"
 
     # Off Windows, files are hashed through a plain descriptor and resolved by path.
     original_platform = pinned_module.sys.platform
