@@ -54,6 +54,7 @@ allowlist 路徑都以專案根目錄解析。專案搬移或 USB 磁碟代號�
 - 性質：離線分析；輸入路徑必須位於 `IRCOLLECT_EVIDENCE_ROOTS`，每次 engine-backed 操作前重驗已設定的 IR_Collect SHA-256 pin。
 - 能力：facts、ATT&CK Guided Hunt 線索、跨主機關聯及多跳調查圖；ZIP 會先做 bounded 安全串流解壓並記錄來源前後 SHA-256，缺少 source/entity count map 時明確標為 `coverage_reporting=UNAVAILABLE`，不代表 artifact 不存在。
 - 回應：預設 `evidence_v1` 共用 Evidence Envelope並保留 IR_Collect provenance；舊 client 須由 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 後才能明確傳入 `response_format="legacy"`（預設關閉）。
+- 大小與完整性：整個 envelope 序列化後不超過 60,000 字元。為了符合上限而截短值或省略項目時，`data.response_budget` 會計數，envelope 帶 `RESPONSE_BUDGET_TRUNCATED` 限制並標為 `DEGRADED`，`truncated` 為 true。型別不符的欄位列在 `data.shape_warnings`，整理時略過的項目計入 `data.shaping_limits`，兩者都會加上 `INPUT_FIELDS_NOT_USED` 限制。截短或無法使用的欄位是證據限制，不代表活動不存在。匯入報告的 `provenance.report_claims` 是報告對自己的宣稱（工具、版本、schema、digest），不是量測得到的來源。
 - `collect_triage_package` 是唯一非唯讀工具，具有部署、呼叫與 MCP elicitation 人員核准三道閘門（見 §5），且不得進入任何預設自動工作流。
 
 ### `artifact-forensic`
