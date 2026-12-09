@@ -276,6 +276,63 @@
       ]
     },
     {
+      "id": "linux_compromised_not_live_windows",
+      "user_request": "Linux server compromised",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "linux_zh_hacked_not_live_windows",
+      "user_request": "我的 Ubuntu 主機被入侵了",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "macos_infected_not_live_windows",
+      "user_request": "Is my MacBook infected with malware?",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "mac_zh_anomaly_not_live_windows",
+      "user_request": "我的 Mac 電腦怪怪的",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "uac_collection_with_path",
+      "user_request": "Analyze this UAC collection for persistence",
+      "input_path": "X:/synthetic-uac",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "expected_clarification": false,
+      "expected_resolved_input_kind": null,
+      "expected_input_kind_resolution": "unresolved"
+    },
+    {
+      "id": "windows_uac_bypass_stays_live",
+      "user_request": "Check this computer for a UAC bypass backdoor",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
       "id": "not_generic_ioc_export",
       "user_request": "把入侵指標匯出成 STIX",
       "expected_route_id": "fallback",

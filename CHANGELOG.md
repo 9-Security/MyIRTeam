@@ -22,6 +22,17 @@ Changes to the standalone ledger package are listed in
   as duplicates, so two members can no longer land on one file. A localized OS error message
   no longer crashes the installer's report on a narrow console code page.
 
+### Fixed
+
+- A request about a Linux, macOS, or other Unix host (for example "Linux server compromised"
+  or "我的 Mac 電腦怪怪的") no longer routes to `infection-investigation`, which would collect
+  evidence from the Windows host running `local-forensic`. It now routes to `deep-analysis`,
+  which asks for the collected evidence (such as a UAC collection) as `input_path`. The new
+  keywords name Unix systems, UAC output, and Unix log files; "UAC" alone still means the
+  Windows feature, so a "UAC bypass" request keeps its live-host route. A Windows request
+  that only mentions Linux in passing (for example WSL) now asks for evidence too; pass
+  `input_kind="live_host"` to keep the live route.
+
 ## 1.8.4 — 2026-12-08
 
 ### Security
