@@ -214,6 +214,9 @@ decides which part of `X.Y.Z` goes up:
 
 - Release security fixes on their own as patch releases, so users can take them
   without new features. Do not hold a security fix for the next minor release.
+- A patch release may add an output field only when the field exists to deliver a
+  security fix and an existing client can ignore it (for example a flag that says
+  more paging is required). Any other new field is a minor change.
 - A release that mixes kinds takes the highest part: a feature with a bug fix is
   a minor release.
 - A renamed tool that keeps its old name as an alias is a minor change; removing

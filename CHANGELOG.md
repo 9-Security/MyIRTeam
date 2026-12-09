@@ -10,7 +10,7 @@ incompatible tool, workflow, or schema field is a major change. See
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
-## Unreleased
+## 1.8.5 — 2026-12-09
 
 ### Security
 

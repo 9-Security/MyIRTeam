@@ -7,7 +7,7 @@
     "tool_protocol": "MCP stdio",
     "operating_guide": "AI_AGENT_GUIDE.md",
     "bootstrap_instructions": "BOOTSTRAP.md",
-    "core_version": "1.8.4",
+    "core_version": "1.8.5",
     "license": "MIT"
   },
   "policy": {

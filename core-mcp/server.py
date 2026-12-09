@@ -32,7 +32,7 @@ CORE_SERVER_INSTRUCTIONS = (
     "PowerShell, Python, or a direct forensic CLI."
 )
 
-CORE_VERSION = "1.8.4"
+CORE_VERSION = "1.8.5"
 mcp = create_myirteam_server(
     "myirteam-core",
     instructions=CORE_SERVER_INSTRUCTIONS,
