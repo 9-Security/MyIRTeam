@@ -33,6 +33,22 @@ Changes to the standalone ledger package are listed in
   extraction and carries `member_tools_note`, since the artifact-forensic archive-member
   tools read ZIPs only.
 
+- Engine summaries for a UAC collection now carry a `uac` block (from `analyze_triage_zip`,
+  `analyze_artifact_folder` and `ingest_analysis_report`): `collection_claims` (UAC version,
+  operating system, architecture, host name, profile, collection start and end, read from the
+  collection's own `uac.log` and labelled as unverified claims), `parse_coverage`
+  (`normalized_source_count`, `parser_eligible_count`, `raw_only_count`, and the file count
+  and size), and `not_parsed_by_engine`, the content the pinned engine indexes without
+  parsing (systemd journal entries, binary wtmp/btmp/lastlog, macOS unified logs, FSEvents,
+  TCC, KnowledgeC, browser history). A summary without UAC has `uac: null`.
+
+### Fixed
+
+- `fact_source_counts` and `entity_type_counts` were reported as `UNAVAILABLE` for every
+  analysis by the pinned engine, which writes these counts as lists of `Key`/`Value`
+  objects rather than JSON objects. That list form is now read as counts; a list with
+  another shape or a repeated key is still reported as `UNAVAILABLE`.
+
 ### Changed
 
 - Archive member names that Windows cannot store no longer refuse the whole archive, in a

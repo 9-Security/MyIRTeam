@@ -150,13 +150,28 @@ extraction) and returned with errors too:
 - `mixed`: markers are present, but the subtrees listed in `unmarked_subtrees` carry
   none, for example a KAPE folder beside an IR_Collect case.
 - `unrecognized`: no marker.
-- `undetermined`: the scan was truncated or failed, or the ZIP could not be read.
+- `undetermined`: the scan was truncated or failed, the archive could not be read, or a
+  name too deep or long to classify was left out (`omitted_name_count`) and no marker was
+  found.
 
 A marker covers the files in its own folder and below; loose files in a folder above
 the marked ones (a case README) are not counted as unmarked. The `deep-analysis`
 workflow routes `unrecognized`, `undetermined`, and `mixed` input, any result without
 facts, and an engine or extraction failure to `artifact-forensic` for its raw
 artifacts, one input at a time.
+
+For a UAC collection, the summary also carries `uac`:
+
+- `collection_claims`: UAC version, operating system, architecture, host name, profile,
+  and collection start and end, as the collection's own `uac.log` states them. The host
+  wrote that file, so these are claims, not verified facts.
+- `parse_coverage`: how many files became engine facts (`normalized_source_count`), are of
+  a type an engine parser reads (`parser_eligible_count`), or were only indexed by name,
+  size, and hash (`raw_only_count`), plus the file count and size.
+- `not_parsed_by_engine`: content the pinned engine indexes without parsing (systemd
+  journal entries, binary wtmp/btmp/lastlog, macOS unified logs, FSEvents, TCC,
+  KnowledgeC, browser history). Findings cannot come from these, so their absence is a
+  coverage limitation, not evidence of absence.
 
 ## Code layout
 

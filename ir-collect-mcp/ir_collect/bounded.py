@@ -43,6 +43,7 @@ PRIMARY_KEYS = ("guided_hunt", "shared_entities", "temporal_correlations", "node
 # Supporting values the server writes itself, copied before other supporting values.
 SERVER_KEYS = (
     "coverage_reporting",
+    "uac",
     "shape_warnings",
     "shaping_limits",
     "load_warnings",
