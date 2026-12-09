@@ -57,6 +57,8 @@ SOURCE_SCRIPTS = (
     "tests/test_untrusted_paths.py",
     "tests/test_bootstrap_tools.py",
     "tests/test_bootstrap_signature.py",
+    "tests/test_tool_pins.py",
+    "tests/test_bootstrap_sysinternals.py",
     "tests/test_workflow_gates.py",
     "tests/test_claude_guard.py",
     "tests/test_autoruns_summary.py",

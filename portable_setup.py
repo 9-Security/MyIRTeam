@@ -76,8 +76,8 @@ def load_tool_pins(root: Path, *, prefer_local_pins: bool = True) -> dict[str, d
 
     The manifest is the single source of truth: each pinned tool declares
     ``mcp_env_pin: {"server": ..., "env": ...}`` next to its ``sha256``.
-    Signature-trust tools may override the env pin from ``local_pins.json`` when
-    the installed executable matches the recorded pin.
+    Signature-trust tools (EZ Tools, Sysinternals) may override the env pin from
+    ``local_pins.json`` when the installed executable matches the recorded pin.
     """
     manifest_path = root / EXTERNAL_TOOL_MANIFEST
     try:
@@ -101,7 +101,8 @@ def load_tool_pins(root: Path, *, prefer_local_pins: bool = True) -> dict[str, d
         digest = str(tool.get("sha256", "")).lower()
         manifest_digest = digest
         tree_digest = ""
-        if tool.get("signature_trust") and prefer_local_pins and local_pins is not None:
+        signature_trusted = bool(tool.get("signature_trust") or tool.get("ca_signature_trust"))
+        if signature_trusted and prefer_local_pins and local_pins is not None:
             stable = str(tool.get("stable_relative_path", ""))
             tool_path = root / stable
             if stable and tool_path.is_file():

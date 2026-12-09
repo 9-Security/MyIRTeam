@@ -9,7 +9,7 @@
     "require_version": true,
     "bootstrap_script": "bootstrap_tools.py",
     "instructions": "MCP servers never download tools. Run bootstrap_tools.py to install only tools with a download entry, after you accept their licenses. Obtain other tools manually from their official sources, record version and SHA-256, then place at stable_relative_path. Executables, rule packs, maps, plugins, and runtime files are intentionally excluded from the source repository.",
-    "trust_modes": "GitHub release tools are trusted by reviewed archive SHA-256 and executable SHA-256. EZ Tools are trusted by Authenticode signer (Eric Zimmerman's distribution serves only the newest build). The installer records the installed executable SHA-256 in External Tools/local_pins.json; portable_setup.py uses that pin in generated MCP configs when it matches the installed file, while server BUNDLED_* constants remain the tested-build fallback.",
+    "trust_modes": "GitHub release tools are trusted by reviewed archive SHA-256 and executable SHA-256. EZ Tools are trusted by Authenticode signer (Eric Zimmerman's distribution serves only the newest build). The installer records the installed executable SHA-256 in External Tools/local_pins.json; portable_setup.py uses that pin in generated MCP configs when it matches the installed file, while server BUNDLED_* constants remain the tested-build fallback. Sysinternals tools are trusted by Microsoft's code-signing CA chain (Microsoft Code Signing PCA 2011 or 2024 under Microsoft Root Certificate Authority 2011), because download.sysinternals.com serves only the newest build and Microsoft changes the signing certificate about once a year; a build other than the tested one must also be at least the tested version.",
     "pin_source_of_truth": "This manifest. portable_setup.py reads mcp_env_pin entries to generate MCP configs; server BUNDLED_* constants are runtime fallbacks that static validation keeps equal."
   },
   "tools": [
@@ -284,6 +284,146 @@
         "members": {
           "9SEC_EvidW.exe": "9SEC_EvidW.exe"
         }
+      }
+    },
+    {
+      "id": "autorunsc",
+      "stable_relative_path": "Sysinternals Suite/autorunsc64.exe",
+      "risk": "LOW",
+      "sha256": "093d1c6b91d280c9644635c667753e0aa0e78c656eb4082147bf30364787d96f",
+      "purpose": "Live-host autostart (persistence) inventory as XML.",
+      "version": "14.30",
+      "mcp_env_pin": {
+        "server": "local-forensic",
+        "env": "AUTORUNSC_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.sysinternals.com/files/Autoruns.zip",
+        "license": "Sysinternals Software License Terms",
+        "max_archive_size": 16777216,
+        "members": {
+          "autorunsc64.exe": "autorunsc64.exe",
+          "Eula.txt": "Eula.txt"
+        }
+      },
+      "ca_signature_trust": {
+        "signer_subject": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+        "original_filename": "autoruns.exe",
+        "product_name": "Sysinternals autoruns",
+        "intermediate_thumbprints": [
+          "F252E794FE438E35ACE6E53762C0A234A2C52135",
+          "5039C8DC9ACE1CE039587E43486DE073FA459222"
+        ],
+        "root_thumbprints": [
+          "8F43288AD272F3103B6FB1428485EA3014C0BCFE"
+        ],
+        "require_timestamp": true,
+        "revoked_thumbprints": []
+      }
+    },
+    {
+      "id": "sigcheck",
+      "stable_relative_path": "Sysinternals Suite/sigcheck64.exe",
+      "risk": "LOW",
+      "sha256": "f3d671b4bab4714746d0034104363d4f6deef591e979e8e37170803e8960487d",
+      "purpose": "Live-host file signature, signer chain, and hash checks.",
+      "version": "2.93",
+      "mcp_env_pin": {
+        "server": "local-forensic",
+        "env": "SIGCHECK_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.sysinternals.com/files/Sigcheck.zip",
+        "license": "Sysinternals Software License Terms",
+        "max_archive_size": 16777216,
+        "members": {
+          "sigcheck64.exe": "sigcheck64.exe",
+          "Eula.txt": "Eula.txt"
+        }
+      },
+      "ca_signature_trust": {
+        "signer_subject": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+        "original_filename": "sigcheck.exe",
+        "product_name": "Sysinternals Sigcheck",
+        "intermediate_thumbprints": [
+          "F252E794FE438E35ACE6E53762C0A234A2C52135",
+          "5039C8DC9ACE1CE039587E43486DE073FA459222"
+        ],
+        "root_thumbprints": [
+          "8F43288AD272F3103B6FB1428485EA3014C0BCFE"
+        ],
+        "require_timestamp": true,
+        "revoked_thumbprints": []
+      }
+    },
+    {
+      "id": "tcpvcon",
+      "stable_relative_path": "Sysinternals Suite/tcpvcon64.exe",
+      "risk": "LOW",
+      "sha256": "f9fdc027050d59608062a95c41e3965e3800fd5a91f35de080a432d62bd129c1",
+      "purpose": "Live-host network connections by process.",
+      "version": "4.19",
+      "mcp_env_pin": {
+        "server": "local-forensic",
+        "env": "TCPVCON_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.sysinternals.com/files/TCPView.zip",
+        "license": "Sysinternals Software License Terms",
+        "max_archive_size": 16777216,
+        "members": {
+          "tcpvcon64.exe": "tcpvcon64.exe",
+          "Eula.txt": "Eula.txt"
+        }
+      },
+      "ca_signature_trust": {
+        "signer_subject": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+        "original_filename": "Tcpvcon.exe",
+        "product_name": "TcpVcon",
+        "intermediate_thumbprints": [
+          "F252E794FE438E35ACE6E53762C0A234A2C52135",
+          "5039C8DC9ACE1CE039587E43486DE073FA459222"
+        ],
+        "root_thumbprints": [
+          "8F43288AD272F3103B6FB1428485EA3014C0BCFE"
+        ],
+        "require_timestamp": true,
+        "revoked_thumbprints": []
+      }
+    },
+    {
+      "id": "handle",
+      "stable_relative_path": "Sysinternals Suite/handle64.exe",
+      "risk": "LOW",
+      "sha256": "24bafcc570cc9bbb6b6e6652a57a519e0464e3996891aaba6f55299cce20b04f",
+      "purpose": "Live-host open handles for one process or name.",
+      "version": "5.0",
+      "mcp_env_pin": {
+        "server": "local-forensic",
+        "env": "HANDLE_EXPECTED_SHA256"
+      },
+      "download": {
+        "url": "https://download.sysinternals.com/files/Handle.zip",
+        "license": "Sysinternals Software License Terms",
+        "max_archive_size": 16777216,
+        "members": {
+          "handle64.exe": "handle64.exe",
+          "Eula.txt": "Eula.txt"
+        }
+      },
+      "ca_signature_trust": {
+        "signer_subject": "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+        "original_filename": "Nthandle.exe",
+        "product_name": "Sysinternals Handle",
+        "intermediate_thumbprints": [
+          "F252E794FE438E35ACE6E53762C0A234A2C52135",
+          "5039C8DC9ACE1CE039587E43486DE073FA459222"
+        ],
+        "root_thumbprints": [
+          "8F43288AD272F3103B6FB1428485EA3014C0BCFE"
+        ],
+        "require_timestamp": true,
+        "revoked_thumbprints": []
       }
     }
   ]

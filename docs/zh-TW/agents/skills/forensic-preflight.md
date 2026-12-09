@@ -24,7 +24,7 @@ description: 在正式蒐證前確認目前 Windows 主機、權限、時區與 
 - Hostname、OS、Build、Architecture
 - Current User、Domain、Administrator 狀態
 - Timezone
-- `autorunsc.exe`、`sigcheck.exe`、`tcpvcon.exe`、`handle.exe` 是否存在
+- `autorunsc64.exe`、`sigcheck64.exe`、`tcpvcon64.exe`、`handle64.exe` 是否存在且符合 SHA-256 釘選（`pin_verified`）
 - 工具 SHA-256、大小與版本欄位是否成功取得
 
 ## 失敗處理

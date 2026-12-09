@@ -189,16 +189,20 @@ def main() -> None:
         empty.mkdir()
         outside = root / "outside.evtx"
         outside.write_bytes(b"mock")
-        exe = root / "hayabusa.exe"
+        # One folder per tool: the folder rules refuse unknown files next to them.
+        haya_dir, capa_dir, yara_dir = root / "hayabusa", root / "capa", root / "yara"
+        for folder in (haya_dir, capa_dir, yara_dir):
+            folder.mkdir()
+        exe = haya_dir / "hayabusa.exe"
         exe.write_bytes(b"fake-hayabusa")
         digest = hashlib.sha256(b"fake-hayabusa").hexdigest()
-        capa_exe = root / "capa.exe"
+        capa_exe = capa_dir / "capa.exe"
         capa_exe.write_bytes(b"fake-capa")
         capa_digest = hashlib.sha256(b"fake-capa").hexdigest()
-        yara_exe = root / "yara64.exe"
+        yara_exe = yara_dir / "yara64.exe"
         yara_exe.write_bytes(b"fake-yara")
         yara_digest = hashlib.sha256(b"fake-yara").hexdigest()
-        yarax_exe = root / "yr.exe"
+        yarax_exe = yara_dir / "yr.exe"
         yarax_exe.write_bytes(b"fake-yarax")
         yarax_digest = hashlib.sha256(b"fake-yarax").hexdigest()
         ez_dir = root / "ez"
@@ -226,8 +230,8 @@ def main() -> None:
         rules_root.mkdir()
         rule_file = rules_root / "test.yar"
         rule_file.write_text("rule test { condition: true }", encoding="utf-8")
-        (root / "encoded_rules.yml").write_bytes(b"rules")
-        (root / "rules_config_files.txt").write_bytes(b"rules-config")
+        (haya_dir / "encoded_rules.yml").write_bytes(b"rules")
+        (haya_dir / "rules_config_files.txt").write_bytes(b"rules-config")
         companions = {
             "encoded_rules.yml": hashlib.sha256(b"rules").hexdigest(),
             "rules_config_files.txt": hashlib.sha256(b"rules-config").hexdigest(),

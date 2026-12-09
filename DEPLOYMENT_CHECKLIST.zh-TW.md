@@ -88,7 +88,14 @@ Get-FileHash "<path>" -Algorithm SHA256
 - EZ Tools 2026.11 版需要 **.NET 10** 執行階段（Microsoft.NETCore.App，`net10.0`）。執行
   EvtxECmd、PECmd、AmcacheParser、RECmd、MFTECmd 前請先安裝對應執行階段。
 - SrumECmd、舊版 YARA、KAPE、Volatility 3、WinPmem 在 manifest 中沒有 pin，不會被自動選用。
-- 實驗室分析不需要 Sysinternals；它只用於 `local-forensic` 即時調查。
+- 實驗室分析不需要 Sysinternals；它只用於 `local-forensic` 即時調查，執行
+  `Sysinternals Suite/` 中的 64 位元 `autorunsc64.exe`、`sigcheck64.exe`、`tcpvcon64.exe`
+  與 `handle64.exe`（`python bootstrap_tools.py --install autorunsc sigcheck tcpvcon handle --accept-licenses`）。
+- 工具資料夾不可有多餘檔案：工具旁出現 DLL、`.manifest`、`.config` 或非預期資料夾時，
+  server 會拒絕執行。
+- 只有 Administrators、SYSTEM 與分析人員帳號可寫入 MyIRTeam 資料夾。非系統磁碟的根目錄
+  通常允許 Authenticated Users 寫入，其他本機使用者可藉此在工具執行時放入 DLL；請移除
+  MyIRTeam 資料夾繼承的寫入權限（`icacls` 或資料夾的「安全性」頁籤）。
 
 ## 4. 產生 MCP 設定
 

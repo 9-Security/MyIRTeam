@@ -24,6 +24,7 @@ CORE_FILES = (
     "bootstrap_tools.py",
     "bootstrap_lib.py",
     "bootstrap_signature.py",
+    "bootstrap_sysinternals.py",
     ".github/workflows/ci.yml",
     "External Tools/external_tools_manifest.json",
     "core-mcp/server.py",

@@ -88,7 +88,7 @@ def main() -> None:
         assert evidence["tool"] == "local-forensic/collect_autoruns"
         assert evidence["data"] == "ok"
         assert calls[-1] == (
-            "autorunsc.exe",
+            "autorunsc",
             ["-a", "st", "-ct", "-nobanner"],
             300,
         )

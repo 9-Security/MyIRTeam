@@ -75,7 +75,8 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 預期版本、固定路徑與 SHA-256 以機器可讀的形式記錄在
 [`external_tools_manifest.json`](External%20Tools/external_tools_manifest.json)。
 `python bootstrap_tools.py --install --accept-licenses` 會下載並驗證 Hayabusa、capa、
-YARA-X、IR_Collect 與 EZ Tools（EZ Tools 需要 .NET 10 執行環境）；它只在你明確執行時
+YARA-X、IR_Collect、EZ Tools（EZ Tools 需要 .NET 10 執行環境）與 local-forensic 使用的
+Sysinternals 工具；它只在你明確執行時
 才會運作，MCP server 從不下載任何東西。
 沒有這些工具時，source-only 驗證照常可跑；需要工具的 E2E 測試在固定版本的工具安裝前會回報
 `SKIP`。

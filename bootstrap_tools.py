@@ -6,9 +6,7 @@ MCP servers never download tools; run this script explicitly with --install.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import http.client
-import os
 import shutil
 import sys
 import tempfile
@@ -26,6 +24,7 @@ if str(_ROOT) not in sys.path:
 
 import bootstrap_lib as lib
 import bootstrap_signature as sig
+import bootstrap_sysinternals as sysint
 
 MANIFEST_REL = lib.MANIFEST_REL
 USER_AGENT = lib.USER_AGENT
@@ -49,6 +48,7 @@ sha256_file = lib.sha256_file
 sha256_bytes = lib.sha256_bytes
 download_member_name = lib.download_member_name
 read_zip_member = lib.read_zip_member
+write_payloads = lib.write_payloads
 
 set_signature_checker = sig.set_signature_checker
 check_signatures = sig.check_signatures
@@ -161,7 +161,7 @@ def load_download_specs(root: Path) -> dict[str, DownloadSpec]:
             continue
         if "download" not in entry:
             continue
-        if entry.get("signature_trust"):
+        if entry.get("signature_trust") or sysint.is_sysinternals_entry(entry):
             continue
         spec = parse_download_spec(entry)
         if spec.tool_id in specs:
@@ -214,6 +214,8 @@ def network_fetcher(url: str, dest_path: Path, archive_size: int) -> Path:
 def installed_state(root: Path, entry: dict[str, Any]) -> str:
     if entry.get("signature_trust"):
         return sig.signature_installed_state(root, entry)
+    if sysint.is_sysinternals_entry(entry):
+        return sysint.installed_state(root, entry)
     pin = text_field(entry, "sha256").lower()
     if not pin:
         return "UNPINNED"
@@ -255,10 +257,12 @@ def verify_installed(
                 check_sigs=True,
                 extra_thumbprint=trust_thumbprint,
             )
+        elif sysint.is_sysinternals_entry(entry) and check_signatures:
+            state = sysint.installed_state(root, entry, check_sigs=True)
         else:
             state = installed_state(root, entry)
         print(f"{tool_id}: {state}")
-        if entry.get("signature_trust"):
+        if entry.get("signature_trust") or sysint.is_sysinternals_entry(entry):
             if state in {"OK (tested build)", "MISSING"} or state.startswith("OK (signed build "):
                 continue
             mismatch = True
@@ -294,28 +298,6 @@ def differing_existing_file(tool_dir: Path, payloads: dict[str, bytes]) -> str |
         if final_path.is_file() and sha256_file(final_path) != sha256_bytes(payload):
             return dest_name
     return None
-
-
-def write_payloads(tool_dir: Path, payloads: dict[str, bytes], exe_name: str) -> None:
-    tool_dir.mkdir(parents=True, exist_ok=True)
-    order = sorted(payloads, key=lambda name: name.casefold() == exe_name.casefold())
-    staged: list[tuple[Path, Path]] = []
-    try:
-        for dest_name in order:
-            final_path = tool_dir / dest_name
-            if final_path.is_symlink() or (final_path.exists() and not final_path.is_file()):
-                raise ValueError(f"destination is not a regular file: {dest_name}")
-        for dest_name in order:
-            fd, temp_name = tempfile.mkstemp(dir=tool_dir, prefix=".bootstrap-", suffix=".tmp")
-            staged.append((Path(temp_name), tool_dir / dest_name))
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(payloads[dest_name])
-        for temp_path, final_path in staged:
-            os.replace(temp_path, final_path)
-    finally:
-        for temp_path, _final_path in staged:
-            with contextlib.suppress(OSError):
-                temp_path.unlink(missing_ok=True)
 
 
 def install_tool(
@@ -403,6 +385,7 @@ def install_tools(
     try:
         archive_specs = load_download_specs(root)
         signature_specs = sig.load_signature_specs(root)
+        sysinternals_specs = sysint.load_sysinternals_specs(root)
     except (OSError, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -411,12 +394,14 @@ def install_tools(
         all_specs[archive_spec.tool_id] = ("archive", archive_spec)
     for signature_spec in signature_specs.values():
         all_specs[signature_spec.tool_id] = ("signature", signature_spec)
+    for sysinternals_spec in sysinternals_specs.values():
+        all_specs[sysinternals_spec.tool_id] = ("sysinternals", sysinternals_spec)
 
     if tool_ids is None or len(tool_ids) == 0:
         # --upgrade only applies to signature-trust tools; archive-pinned tools are
         # always the pinned build, so an implicit selection leaves them out.
         selected = [
-            item for item in all_specs.items() if not upgrade or item[1][0] == "signature"
+            item for item in all_specs.items() if not upgrade or item[1][0] != "archive"
         ]
     else:
         selected = []
@@ -428,13 +413,9 @@ def install_tools(
             selected.append((tool_id, item))
 
     if not accept_licenses:
-        for _tool_id, (kind, spec) in selected:
-            if kind == "archive":
-                assert isinstance(spec, DownloadSpec)
-                print(f"{spec.tool_id} {spec.version} {spec.license} {spec.url}")
-            else:
-                assert isinstance(spec, sig.SignatureSpec)
-                print(f"{spec.tool_id} {spec.version} {spec.license} {spec.url}")
+        for _tool_id, (_kind, spec) in selected:
+            assert isinstance(spec, (DownloadSpec, sig.SignatureSpec, sysint.SysinternalsSpec))
+            print(f"{spec.tool_id} {spec.version} {spec.license} {spec.url}")
         print("Review each license, then re-run with --accept-licenses.")
         return 2
 
@@ -449,10 +430,19 @@ def install_tools(
         if kind == "archive":
             assert isinstance(spec, DownloadSpec)
             if upgrade:
-                print(f"{tool_id}: --upgrade applies only to signature-trust EZ Tools")
+                print(f"{tool_id}: --upgrade applies only to signature-trust tools (EZ Tools, Sysinternals)")
                 any_failed = True
                 continue
             ok = install_tool(root, spec, source, force=force)
+        elif kind == "sysinternals":
+            assert isinstance(spec, sysint.SysinternalsSpec)
+            ok = sysint.install_sysinternals_tool(
+                root,
+                spec,
+                _resolve_source(from_dir, sysint.sysinternals_network_fetcher, signature=False),
+                force=force,
+                upgrade=upgrade,
+            )
         else:
             assert isinstance(spec, sig.SignatureSpec)
             sig_source = _resolve_source(from_dir, fetcher, signature=True)
@@ -491,7 +481,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--upgrade",
         nargs="*",
         metavar="TOOL_ID",
-        help="fetch the latest signed EZ Tools build (implies install)",
+        help="fetch the latest signed EZ Tools or Sysinternals build (implies install)",
     )
     parser.add_argument(
         "--accept-licenses",

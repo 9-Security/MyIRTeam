@@ -1,11 +1,13 @@
-"""Shared helpers for bootstrap_tools.py and bootstrap_signature.py."""
+"""Shared helpers for bootstrap_tools.py, bootstrap_signature.py and bootstrap_sysinternals.py."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
+import tempfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -26,6 +28,10 @@ GITHUB_RELEASE_PREFIX = re.compile(
 )
 EZ_HOST = "download.ericzimmermanstools.com"
 EZ_NET_ZIP = re.compile(r"^/net/[^/]+\.zip\Z")
+SYSINTERNALS_HOST = "download.sysinternals.com"
+SYSINTERNALS_ZIP = re.compile(r"^/files/[A-Za-z0-9]+\.zip\Z")
+# The folder local-forensic runs the Sysinternals tools from (repository root).
+SHARED_TOOL_ROOT = "Sysinternals Suite"
 
 REDIRECT_HOSTS = frozenset(
     {"objects.githubusercontent.com", "release-assets.githubusercontent.com"}
@@ -112,6 +118,13 @@ def validate_stable_relative_path(stable: str, tool_id: str) -> None:
     if "\\" in stable:
         raise ValueError(f"{tool_id}: stable_relative_path must use forward slashes")
     parts = PurePosixPath(stable).parts
+    if parts and parts[0] == SHARED_TOOL_ROOT:
+        # The Sysinternals tools share one folder at the repository root, the
+        # folder local-forensic runs them from; nothing may sit deeper in it.
+        if len(parts) != 2:
+            raise ValueError(f"{tool_id}: stable_relative_path must name a file directly in {SHARED_TOOL_ROOT}")
+        plain_dest_name(parts[1])
+        return
     if len(parts) < 3 or parts[0] != "External Tools" or ".." in parts or "." in parts:
         raise ValueError(f"{tool_id}: stable_relative_path must stay under External Tools")
 
@@ -126,6 +139,10 @@ def resolved_tool_path(root: Path, stable_relative_path: str) -> Path:
     if target.is_symlink():
         raise ValueError(f"refusing a symbolic link at {stable_relative_path}")
     tool_dir = target.parent.resolve()
+    if PurePosixPath(stable_relative_path).parts[0] == SHARED_TOOL_ROOT:
+        if tool_dir != (root / SHARED_TOOL_ROOT).resolve():
+            raise ValueError(f"stable_relative_path resolves outside {SHARED_TOOL_ROOT}")
+        return tool_dir / target.name
     if not tool_dir.is_relative_to(external_tools_root(root)) or tool_dir == external_tools_root(root):
         raise ValueError("stable_relative_path resolves outside a tool folder in External Tools")
     return tool_dir / target.name
@@ -360,3 +377,25 @@ def validate_staging_contents(staging_dir: Path) -> None:
                 path.read_text(encoding="utf-8"),
                 label=str(relative).replace("\\", "/"),
             )
+
+
+def write_payloads(tool_dir: Path, payloads: dict[str, bytes], exe_name: str) -> None:
+    tool_dir.mkdir(parents=True, exist_ok=True)
+    order = sorted(payloads, key=lambda name: name.casefold() == exe_name.casefold())
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for dest_name in order:
+            final_path = tool_dir / dest_name
+            if final_path.is_symlink() or (final_path.exists() and not final_path.is_file()):
+                raise ValueError(f"destination is not a regular file: {dest_name}")
+        for dest_name in order:
+            fd, temp_name = tempfile.mkstemp(dir=tool_dir, prefix=".bootstrap-", suffix=".tmp")
+            staged.append((Path(temp_name), tool_dir / dest_name))
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(payloads[dest_name])
+        for temp_path, final_path in staged:
+            os.replace(temp_path, final_path)
+    finally:
+        for temp_path, _final_path in staged:
+            with contextlib.suppress(OSError):
+                temp_path.unlink(missing_ok=True)

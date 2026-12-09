@@ -24,7 +24,7 @@ Call only:
 - Hostname, OS, build, architecture
 - Current user, domain, administrator state
 - Time zone
-- Whether `autorunsc.exe`, `sigcheck.exe`, `tcpvcon.exe`, and `handle.exe` exist
+- Whether `autorunsc64.exe`, `sigcheck64.exe`, `tcpvcon64.exe`, and `handle64.exe` exist and match their SHA-256 pins (`pin_verified`)
 - Whether the tools' SHA-256, size, and version fields were obtained
 
 ## Failure handling

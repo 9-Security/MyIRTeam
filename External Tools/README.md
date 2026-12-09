@@ -8,7 +8,8 @@ plugins, rule bundles, or runtime files.
 ## Installation policy
 
 1. Obtain each tool separately from its official project source, or use
-   `bootstrap_tools.py` for the GitHub release tools and EZ Tools listed below.
+   `bootstrap_tools.py` for the GitHub release tools, EZ Tools and Sysinternals tools
+   listed below.
 2. Review and accept that project's license or EULA yourself.
 3. Place the complete distribution at the manifest's `stable_relative_path`, or let
    the bootstrap script install there after verification.
@@ -39,6 +40,14 @@ drift in the committed reference configs).
   updated. During an upgrade the previous tool folder is renamed to `<ToolDir>.previous`
   only until the new build passes verification; if verification fails, the previous folder
   is restored and `.previous` is removed.
+- **Sysinternals** (autorunsc, sigcheck, tcpvcon, handle): Microsoft also serves only the
+  newest build. The installer accepts a 64-bit executable whose Authenticode signature is
+  valid, timestamped, issued to Microsoft Corporation, and chains through a pinned Microsoft
+  code-signing CA (`ca_signature_trust.intermediate_thumbprints`) to the pinned Microsoft root.
+  It installs only the executable and `Eula.txt` into `Sysinternals Suite/`. local-forensic
+  checks the executable's SHA-256 pin before each run and refuses a folder holding anything but
+  `.exe`, `.chm` and `.txt` files. A newer signed build is recorded in `local_pins.json` and
+  flagged as not yet tested.
 
 ### Bootstrap installer
 
@@ -52,8 +61,8 @@ python bootstrap_tools.py --install --accept-licenses
 
 Install only selected tools: `python bootstrap_tools.py --install hayabusa evtxecmd --accept-licenses`.
 
-Fetch newer signed EZ Tools without changing the tested manifest pin:
-`python bootstrap_tools.py --upgrade --accept-licenses` (or name specific EZ tool IDs).
+Fetch newer signed EZ Tools or Sysinternals builds without changing the tested manifest pin:
+`python bootstrap_tools.py --upgrade --accept-licenses` (or name specific tool IDs).
 
 If ZimTech ships a build signed with a new certificate you have reviewed, add
 `--trust-thumbprint <THUMBPRINT>` with `--install` or `--upgrade`.
@@ -68,8 +77,8 @@ folder using each manifest URL's file name (for example `EvtxECmd.zip`), then:
 python bootstrap_tools.py --install --from-dir C:\staging\archives --accept-licenses
 ```
 
-EZ Tools 2026.11 builds require the **.NET 10** runtime (Microsoft.NETCore.App). Sysinternals and other
-unlisted entries still require manual installation from their official sources.
+EZ Tools 2026.11 builds require the **.NET 10** runtime (Microsoft.NETCore.App). Unlisted
+entries still require manual installation from their official sources.
 
 MyIRTeam MCP servers never download or update external tools automatically.
 `bootstrap_tools.py` runs only when you invoke it explicitly. A missing tool is a
@@ -94,8 +103,11 @@ together.
 
 ## Stable local layout
 
-- Put `autorunsc.exe`, `sigcheck.exe`, `tcpvcon.exe`, and `handle.exe` under
-  `Sysinternals Suite/` at the project root.
+- Put `autorunsc64.exe`, `sigcheck64.exe`, `tcpvcon64.exe`, and `handle64.exe` under
+  `Sysinternals Suite/` at the project root (`bootstrap_tools.py` does this). Keep only
+  `.exe`, `.chm` and `.txt` files there.
+- Keep each analyzer folder free of other files: local-forensic and artifact-forensic refuse
+  to run a tool next to an unexpected DLL, `.manifest`, `.config` or folder.
 - Put other analyzers at the `stable_relative_path` declared in
   `external_tools_manifest.json`.
 - Put the separately obtained field collector at `usb-collect/9SEC_EvidW.exe` only when
