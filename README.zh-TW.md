@@ -84,13 +84,11 @@ Sysinternals 工具；它只在你明確執行時
 ## 通用 Agent 快速註冊
 
 ```powershell
-pip install -r core-mcp\requirements.txt
-pip install -r mcp-server\requirements.txt
-pip install -r ir-collect-mcp\requirements.txt
-pip install -r artifact-forensic-mcp\requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
 ```
 
-目前四個 server 統一鎖定 MCP Python SDK v2 線（`mcp>=2.3,<3`），支援 MCP 協定
+`requirements.lock.txt` 把四個 server 需要的每個套件（含間接相依）鎖定在已審閱的版本與
+SHA-256，檔案不符時 pip 會拒絕安裝。目前四個 server 統一鎖定 MCP Python SDK v2 線（`mcp>=2.3,<3`），支援 MCP 協定
 2025-11-25 與 2026-07-28。每個 server 一次只執行一個工具呼叫。升級到 SDK v3 必須另行
 完成相容性驗證。
 
@@ -158,7 +156,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 全部測試由 [`tests/suite/test_scripts.py`](tests/suite/test_scripts.py) 統一執行；每支測試仍是可單獨執行的腳本（`python -B <script>`），方便在沒有 pytest 的現場 Windows 主機上驗證。新增測試腳本必須登錄到該清單，否則 suite 會失敗。
 
 ```powershell
-python -m pip install -r requirements-dev.txt            # 或 uv sync --extra dev
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.lock.txt
 python -m pytest -q -rs                                  # 全部 source + MCP SDK 測試（缺 SDK 時 SKIP）
 python -m ruff check .                                   # lint
 python -m mypy                                           # myirteam_common、portable_*.py、validation 與三個 server package

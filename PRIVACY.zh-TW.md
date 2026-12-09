@@ -174,17 +174,12 @@ runtime 須以同等權限或沙箱機制實作（見 `DEPLOYMENT_CHECKLIST.md` 
 
 在可連網的準備機上：
 
-1. 依 `DEPLOYMENT_CHECKLIST.md` 第 2 節列出的每個 requirements 檔，下載符合分析主機
-   Python 版本與平台的 wheels。若準備機與分析主機不同，每次 `pip download` 須加上
-   `--platform`、`--python-version` 與 `--only-binary=:all:`（以下為 `win_amd64`、
-   Python 3.11 範例）：
+1. 下載鎖定 hash 的套件（`requirements.lock.txt`），須符合分析主機的 Python 版本與平台。
+   請在 Python 次版本相同的 Windows 準備機執行；否則加上 `--platform win_amd64
+   --python-version <3.x> --only-binary=:all:`。分析主機安裝時會再依鎖檔逐一比對每個檔案：
 
 ```powershell
-pip download -r core-mcp\requirements.txt -d wheels
-pip download -r mcp-server\requirements.txt -d wheels
-pip download -r ir-collect-mcp\requirements.txt -d wheels
-pip download -r artifact-forensic-mcp\requirements.txt -d wheels
-pip download -r core-mcp\requirements.txt -d wheels --platform win_amd64 --python-version 3.11 --only-binary=:all:
+python -m pip download --require-hashes --only-binary=:all: -r requirements.lock.txt -d wheels
 ```
 
 2. 從官方來源取得外部工具，並以 `External Tools/external_tools_manifest.json`
@@ -196,10 +191,7 @@ pip download -r core-mcp\requirements.txt -d wheels --platform win_amd64 --pytho
 將專案目錄、wheels 與已驗證工具複製到隔離分析主機。在該主機上：
 
 ```powershell
-pip install --no-index --find-links wheels -r core-mcp\requirements.txt
-pip install --no-index --find-links wheels -r mcp-server\requirements.txt
-pip install --no-index --find-links wheels -r ir-collect-mcp\requirements.txt
-pip install --no-index --find-links wheels -r artifact-forensic-mcp\requirements.txt
+python -m pip install --no-index --find-links wheels --require-hashes --only-binary=:all: -r requirements.lock.txt
 ```
 
 MCP 執行期不需要網際網路。ledger 錨點應保存在主機外，見 `DEPLOYMENT_CHECKLIST.md`

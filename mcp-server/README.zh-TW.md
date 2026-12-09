@@ -12,7 +12,7 @@
 - Windows 10/11 or Windows Server
 - Python 3.11+
 - PowerShell 5.1+ or PowerShell 7+
-- `pip install -r mcp-server/requirements.txt`
+- `python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt`（在專案根目錄執行）
 
 ## Register with any MCP client
 

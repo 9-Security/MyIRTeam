@@ -192,14 +192,13 @@ Facts enforced in code and tests:
 
 On a connected staging machine:
 
-1. For each requirements file listed in `DEPLOYMENT_CHECKLIST.md` section 2, download wheels for the analysis host's Python version and platform. When the staging machine differs from the analysis host, add `--platform`, `--python-version`, and `--only-binary=:all:` to each `pip download` (example for `win_amd64` and Python 3.11):
+1. Download the hash-locked packages (`requirements.lock.txt`) for the analysis host's
+   Python version and platform. Run this on a Windows staging machine with the same Python
+   minor version; otherwise add `--platform win_amd64 --python-version <3.x>
+   --only-binary=:all:`. The analysis host checks every file against the lock again:
 
 ```powershell
-pip download -r core-mcp\requirements.txt -d wheels
-pip download -r mcp-server\requirements.txt -d wheels
-pip download -r ir-collect-mcp\requirements.txt -d wheels
-pip download -r artifact-forensic-mcp\requirements.txt -d wheels
-pip download -r core-mcp\requirements.txt -d wheels --platform win_amd64 --python-version 3.11 --only-binary=:all:
+python -m pip download --require-hashes --only-binary=:all: -r requirements.lock.txt -d wheels
 ```
 
 2. Obtain external tools from their official sources and verify SHA-256 against
@@ -215,10 +214,7 @@ Copy the project tree, wheels directory, and verified tools to the air-gapped
 analysis host. On that host:
 
 ```powershell
-pip install --no-index --find-links wheels -r core-mcp\requirements.txt
-pip install --no-index --find-links wheels -r mcp-server\requirements.txt
-pip install --no-index --find-links wheels -r ir-collect-mcp\requirements.txt
-pip install --no-index --find-links wheels -r artifact-forensic-mcp\requirements.txt
+python -m pip install --no-index --find-links wheels --require-hashes --only-binary=:all: -r requirements.lock.txt
 ```
 
 No Internet access is required at MCP runtime. Keep ledger anchors outside the

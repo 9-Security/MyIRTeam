@@ -17,7 +17,7 @@ It does not inspect a live host, open evidence paths, or run forensic executable
 ## Run
 
 ```powershell
-pip install -r core-mcp\requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
 python core-mcp\server.py
 ```
 

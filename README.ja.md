@@ -130,12 +130,11 @@ E2E テストは固定されたツールがインストールされるまで `SK
 ## エージェントへのクイック登録
 
 ```powershell
-pip install -r core-mcp\requirements.txt
-pip install -r mcp-server\requirements.txt
-pip install -r ir-collect-mcp\requirements.txt
-pip install -r artifact-forensic-mcp\requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
 ```
 
+`requirements.lock.txt` は 4 つのサーバーが必要とするすべてのパッケージ（間接依存を含む）を
+レビュー済みのバージョンと SHA-256 に固定するため、異なるファイルは pip が拒否します。
 4 つのサーバーはすべて MCP Python SDK v2 系（`mcp>=2.3,<3`）に固定され、MCP プロトコル
 2025-11-25 と 2026-07-28 に対応します。各サーバーはツール呼び出しを一度に 1 つずつ実行します。
 SDK v3 への移行には別途互換性の確認が必要です。
@@ -247,7 +246,7 @@ IR_Collect の**オフライン解析エンジン**を独立した MCP サーバ
 登録しないとスイートが失敗します。
 
 ```powershell
-python -m pip install -r requirements-dev.txt            # または uv sync --extra dev
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.lock.txt
 python -m pytest -q -rs                                  # ソース + MCP SDK の全テスト（SDK がない場合は SKIP）
 python -m ruff check .                                   # lint
 python -m mypy                                           # myirteam_common、portable_*.py、3 つのサーバーパッケージ

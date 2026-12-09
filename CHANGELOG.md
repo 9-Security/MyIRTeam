@@ -20,7 +20,15 @@ Changes to the standalone ledger package are listed in
   `flagged_rows_paging_required` field, the summary note and the `infection-investigation`
   workflow require paging with `flagged_only=true` until `next_offset` is null whenever the
   summary does not hold every flagged row.
-
+- Python dependencies are hash-locked. `requirements.lock.txt` (the MCP servers),
+  `requirements-dev.lock.txt` (tests and CI) and `requirements-test.lock.txt` (CI jobs without
+  the MCP SDK) pin every package, including transitive ones,
+  to one version and the SHA-256 of each published file, for Windows, Linux and macOS on
+  Python 3.11 and later. The install instructions, the container image and CI use
+  `pip install --require-hashes --only-binary=:all:`, so pip refuses a package that is not in
+  the lock or whose file differs, and never builds a source archive whose build dependencies
+  would not be checked. CI also fails when a `requirements.txt` changed without a new lock
+  (`packages/requirements_lock.py check`).
 - `bootstrap_tools.py` refuses the same Windows device names as the evidence servers when it
   extracts a tool archive (F-10): a name such as `NUL .txt` or `CON .evtx` (Windows ignores
   the spaces before the extension), `COM¹`–`LPT³` with superscript digits, `CLOCK$`, and names
@@ -58,6 +66,10 @@ Changes to the standalone ledger package are listed in
   `input_kind="live_host"` to keep the live route.
 
 ### Upgrade notes
+
+- Install the server dependencies with
+  `python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt` (one file for all four
+  servers) instead of the four `requirements.txt` files.
 
 - Install the 64-bit Sysinternals tools with
   `python bootstrap_tools.py --install autorunsc sigcheck tcpvcon handle --accept-licenses`,

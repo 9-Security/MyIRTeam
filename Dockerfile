@@ -14,8 +14,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUTF8=1
 
 WORKDIR /app
-COPY core-mcp/requirements.txt core-mcp/requirements.txt
-RUN python -m pip install --no-cache-dir -r core-mcp/requirements.txt
+COPY requirements.lock.txt requirements.lock.txt
+RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.lock.txt
 
 # Only what the core server reads; never evidence, cases, reports or tools.
 COPY agent-manifest.json BOOTSTRAP.md LICENSE ./

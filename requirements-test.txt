@@ -1,0 +1,4 @@
+# CI jobs that run without the MCP SDK: the test runner, and the build backend
+# for installing packages/mcp-evidence-ledger with --no-build-isolation.
+pytest>=8
+setuptools>=77

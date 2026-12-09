@@ -29,6 +29,7 @@ CORE_FILES = (
     "External Tools/external_tools_manifest.json",
     "core-mcp/server.py",
     "core-mcp/requirements.txt",
+    "requirements.lock.txt",
     "mcp-server/autoruns_mcp.py",
     "mcp-server/requirements.txt",
     "ir-collect-mcp/server.py",

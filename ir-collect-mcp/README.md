@@ -31,7 +31,7 @@ immediately before launch and a small race window remains.
 
 ## Requirements
 
-- Python 3.11+ and the `mcp` package (`pip install -r requirements.txt`).
+- Python 3.11+ and the `mcp` package (`python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt` from the project root).
 - A separately installed `External Tools/IR_Collect/9SEC_EvidW.exe` (Windows / .NET Framework 4.5+), or an explicitly configured replacement with a SHA-256 pin. The executable is not included in the public source repository.
 
 ## Configuration (environment variables)
