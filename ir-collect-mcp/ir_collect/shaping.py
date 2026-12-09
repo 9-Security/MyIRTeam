@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Any
 
 from ir_collect.bounded import clip_text
@@ -118,9 +119,29 @@ def _nonzero(counts: Any) -> dict[str, Any]:
     return {k: v for k, v in counts.items() if v}
 
 
+def _pairs_to_dict(value: Any) -> Any:
+    """A .NET DataContract dictionary as a dict.
+
+    The engine's summary serializer writes ``Dictionary<string, int>`` as a list
+    of ``{"Key": ..., "Value": ...}`` objects. Such a list becomes a dict; any
+    other value, including a list with another shape or a repeated key, is
+    returned unchanged so the caller reports it.
+    """
+    if not isinstance(value, list):
+        return value
+    result: dict[Any, Any] = {}
+    for item in value:
+        if not isinstance(item, dict) or set(item) != {"Key", "Value"} or not isinstance(item["Key"], str):
+            return value
+        if item["Key"] in result:
+            return value
+        result[item["Key"]] = item["Value"]
+    return result
+
+
 def _counts(checks: _Checks, data: dict[str, Any], key: str, fact_count: Any) -> tuple[dict[str, Any], str]:
     """Non-zero counts and their coverage status; a malformed field is UNAVAILABLE, never empty."""
-    raw = data.get(key)
+    raw = _pairs_to_dict(data.get(key))
     typed = checks.typed(raw, dict, key)
     valid = True
     for name, value in typed.items():
@@ -137,6 +158,85 @@ def _counts(checks: _Checks, data: dict[str, Any], key: str, fact_count: Any) ->
 
 def _is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+UAC_TEXT_FIELDS = (
+    "version",
+    "operating_system",
+    "architecture",
+    "hostname",
+    "profile",
+    "collection_started",
+    "collection_completed",
+    "source_format",
+)
+UAC_COUNT_FIELDS = (
+    "evidence_file_count",
+    "evidence_bytes",
+    "normalized_source_count",
+    "parser_eligible_count",
+    "raw_only_count",
+)
+# What the pinned engine (v0.26) indexes from a UAC collection without parsing
+# its content. Update with each engine bump that adds a parser.
+UAC_NOT_PARSED = (
+    "systemd journal entries (native .journal files give header metadata only)",
+    "binary wtmp, btmp, and lastlog files (only the last/lastb/lastlog text output is parsed)",
+    "macOS unified logs (tracev3), FSEvents, TCC, and KnowledgeC databases",
+    "browser history and other collected files outside the parsed categories",
+)
+
+
+def _visible(value: str) -> str:
+    """``value`` with control and format characters (bidi, zero-width) replaced by U+FFFD."""
+    return "".join("\ufffd" if unicodedata.category(ch) in ("Cc", "Cf") else ch for ch in value)
+
+
+def _uac(checks: _Checks, data: dict[str, Any]) -> dict[str, Any] | None:
+    """The engine's UAC metadata and parse coverage, or None when no UAC was detected."""
+    raw = checks.typed(data.get("uac"), dict, "uac")
+    detected = raw.get("detected")
+    if detected is not None and not isinstance(detected, bool):
+        checks.reject_value("uac.detected", "a boolean", detected)
+    if detected is not True:
+        return None
+    claims = {}
+    for name in UAC_TEXT_FIELDS:
+        value = raw.get(name)
+        if value is None or value == "":
+            continue
+        if isinstance(value, str):
+            if len(value) > MAX_CLAIM_CHARS:
+                checks.limits[f"uac.{name}"] = len(value) - MAX_CLAIM_CHARS
+            claims[name] = clip_text(_visible(value), MAX_CLAIM_CHARS)
+        else:
+            checks.reject_value(f"uac.{name}", "a string", value)
+    counts = {}
+    for name in UAC_COUNT_FIELDS:
+        value = raw.get(name)
+        if _is_count(value):
+            counts[name] = value
+        elif value is not None:
+            checks.reject_value(f"uac.{name}", "a non-negative integer", value)
+    # The label comes before the claims: a response cut to its size budget
+    # keeps the label if it keeps any claim.
+    return {
+        "detected": True,
+        "collection_claims_basis": (
+            "Read by the engine from the collection's uac.log, which was written on the collected "
+            "host: the collection's own claims, not verified facts."
+        ),
+        "not_parsed_by_engine": list(UAC_NOT_PARSED),
+        "collection_claims": claims,
+        "parse_coverage": counts,
+        "parse_coverage_note": (
+            "normalized_source_count: files whose content became engine facts (including "
+            "acquisition metadata). parser_eligible_count: files of a type an engine parser reads, "
+            "without per-file confirmation that it produced facts. raw_only_count: files indexed "
+            "by name, size, and hash only; their content was not analyzed and needs review with "
+            "other tools. Absence of findings in raw-only files is not evidence of absence."
+        ),
+    }
 
 
 def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
@@ -199,6 +299,7 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
             ),
         },
         "guided_hunt": {"rule_matches": rule_matches, "hypothesis_templates": hypotheses},
+        "uac": _uac(checks, data),
         "parser_notes": checks.first(
             checks.typed(data.get("parser_notes"), list, "parser_notes"), MAX_NOTES, "parser_notes"
         ),

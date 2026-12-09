@@ -523,6 +523,64 @@ def main() -> None:
     assert missing_counts["coverage_reporting"]["entity_type_counts"] == "UNAVAILABLE"
     assert "does not mean" in missing_counts["coverage_reporting"]["note"]
 
+    # The engine serializes its count dictionaries as Key/Value lists.
+    pairs = m.shape_summary(
+        {**raw, "fact_source_counts": [{"Key": "BAM", "Value": 2}, {"Key": "UAC:Accounts", "Value": 0}],
+         "entity_type_counts": [{"Key": "Path", "Value": 3}]},
+        {"analyzed_copy": True},
+    )
+    assert pairs["fact_source_counts"] == {"BAM": 2}
+    assert pairs["entity_type_counts"] == {"Path": 3}
+    assert pairs["coverage_reporting"]["fact_source_counts"] == "AVAILABLE"
+    for odd in ([{"Key": "A", "Value": 1}, {"Key": "A", "Value": 2}], [{"Key": 1, "Value": 1}], [["A", 1]]):
+        odd_shaped = m.shape_summary({**raw, "fact_source_counts": odd}, {"analyzed_copy": True})
+        assert odd_shaped["coverage_reporting"]["fact_source_counts"] == "UNAVAILABLE", odd
+
+    from ir_collect.shaping import UAC_TEXT_FIELDS
+
+    # UAC metadata and parse coverage pass through, typed and bounded; a
+    # collection without UAC gets no uac block.
+    assert shaped["uac"] is None
+    uac_raw = {**raw, "uac": {
+        "detected": True, "version": "3.1.0", "operating_system": "linux", "hostname": "web01",
+        "profile": "ir_triage", "collection_started": "2026-12-01 10:00:00 +0000",
+        "collection_completed": "", "architecture": "x86_64" + "X" * 500, "source_format": "tar.gz",
+        "evidence_file_count": 120, "evidence_bytes": 4096, "normalized_source_count": 70,
+        "parser_eligible_count": 10, "raw_only_count": 40,
+    }}
+    uac = m.shape_summary(uac_raw, {"analyzed_copy": True})["uac"]
+    assert uac["detected"] is True
+    assert uac["collection_claims"]["hostname"] == "web01"
+    assert "collection_completed" not in uac["collection_claims"]
+    assert len(uac["collection_claims"]["architecture"]) < 200
+    assert m.shape_summary(uac_raw, {"analyzed_copy": True})["shaping_limits"]["uac.architecture"] == 378
+    assert uac["parse_coverage"] == {
+        "evidence_file_count": 120, "evidence_bytes": 4096, "normalized_source_count": 70,
+        "parser_eligible_count": 10, "raw_only_count": 40,
+    }
+    assert "not verified" in uac["collection_claims_basis"]
+    assert any("journal" in item for item in uac["not_parsed_by_engine"])
+    bad_uac = m.shape_summary(
+        {**raw, "uac": {"detected": True, "hostname": ["x"], "raw_only_count": -1}}, {"analyzed_copy": True}
+    )
+    assert bad_uac["uac"]["collection_claims"] == {} and bad_uac["uac"]["parse_coverage"] == {}
+    assert any("uac.hostname" in w for w in bad_uac["shape_warnings"])
+    assert any("uac.raw_only_count" in w for w in bad_uac["shape_warnings"])
+    assert m.shape_summary({**raw, "uac": {"detected": False}}, {"analyzed_copy": True})["uac"] is None
+    odd_flag = m.shape_summary({**raw, "uac": {"detected": "true"}}, {"analyzed_copy": True})
+    assert odd_flag["uac"] is None and any("uac.detected" in w for w in odd_flag["shape_warnings"])
+    hidden = m.shape_summary({**raw, "uac": {"detected": True, "hostname": "web\u202e01\n"}}, {"analyzed_copy": True})
+    assert hidden["uac"]["collection_claims"]["hostname"] == "web\ufffd01\ufffd"
+    # The unverified label precedes the claims, so a budget cut keeps it with them.
+    keys = list(hidden["uac"])
+    assert keys.index("collection_claims_basis") < keys.index("collection_claims")
+    flood = {name: "\u202e" * 200 for name in UAC_TEXT_FIELDS}
+    bounded_uac = m.bound_response(
+        m.shape_summary({**raw, "uac": {"detected": True, **flood}}, {"analyzed_copy": True}), 9000
+    )
+    if "collection_claims" in bounded_uac.get("uac", {}):
+        assert "collection_claims_basis" in bounded_uac["uac"], bounded_uac["uac"]
+
     # shape_correlation: maps + caps + counts
     corr_raw = {
         "export_schema": "correlation_v1", "tool_name": "IR_Collect", "tool_version": "0.24.2",
