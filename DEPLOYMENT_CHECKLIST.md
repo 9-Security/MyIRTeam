@@ -52,15 +52,16 @@ Related documents: [`README.md`](README.md), [`PORTABLE.md`](PORTABLE.md),
 Run in the project root:
 
 ```powershell
-pip install -r core-mcp\requirements.txt
-pip install -r mcp-server\requirements.txt
-pip install -r ir-collect-mcp\requirements.txt
-pip install -r artifact-forensic-mcp\requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
 ```
+
+`requirements.lock.txt` pins every package, including transitive ones, to a reviewed
+version and SHA-256; pip refuses a file that differs. The `requirements.txt` files only
+state the supported version ranges.
 
 | # | Check | Expected result | ☐ |
 |---|---|---|---|
-| 2.1 | All four requirements files install | No errors | ☐ |
+| 2.1 | The locked dependencies install (`--require-hashes --only-binary=:all:`) | No errors | ☐ |
 | 2.2 | The MCP SDK version satisfies `mcp>=2.3,<3` | `pip show mcp` | ☐ |
 
 ## 3. External tools
@@ -125,7 +126,7 @@ After the project moves or the USB drive letter changes, run 4.2 and 4.4 again.
 
 | # | Check | Command | Expected result | ☐ |
 |---|---|---|---|---|
-| 5.1 | Install the development dependencies | `python -m pip install -r requirements-dev.txt` | Succeeds | ☐ |
+| 5.1 | Install the development dependencies | `python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.lock.txt` | Succeeds | ☐ |
 | 5.2 | Full test suite | `python -m pytest -q -rs` | Everything passes; with the SDK installed there should be no SKIP | ☐ |
 | 5.3 | Configuration and tool pins agree | `python portable_setup.py --check-reference` | Passes | ☐ |
 

@@ -52,8 +52,21 @@ feature request first so the design can be agreed before you write code.
 Python 3.11 or later.
 
 ```bash
-python -m pip install -r requirements-dev.txt     # or: uv sync --extra dev
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.lock.txt
 ```
+
+Dependencies are hash-locked: `requirements.lock.txt` (the MCP servers),
+`requirements-dev.lock.txt` (tests and CI) and `requirements-test.lock.txt` (CI jobs
+without the MCP SDK: pytest and the ledger package's build backend) pin every package, including transitive ones,
+to one version and the SHA-256 of each published file. The `requirements.txt` files and
+`requirements-dev.txt` and `requirements-test.txt` only state supported ranges. Install
+with `--only-binary=:all:` too: pip checks a source archive's hash, but not the build
+dependencies it would fetch to build one. After changing one of them, or to take
+dependency updates, run `python -B packages/requirements_lock.py update` (needs `uv` and
+network access), review the version changes in the diff, and commit the locks. `update` replaces
+the locks only when all of them resolve and pass the check. CI runs
+`python -B packages/requirements_lock.py check`, which fails when an input changed without
+a new lock.
 
 The core also runs without the MCP SDK (the `source-only` CI job checks that);
 SDK-dependent tests are skipped there.

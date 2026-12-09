@@ -26,7 +26,7 @@ MyIRTeam 調查。案例是一起跨兩台 Windows 主機的虛構入侵，以 I
 1. **安裝 MCP SDK**（Python 3.11 以上），在專案根目錄執行：
 
    ```bash
-   pip install -r core-mcp/requirements.txt -r ir-collect-mcp/requirements.txt
+   python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
    ```
 
 2. **註冊 MCP server**：依[主 README](../../README.zh-TW.md) 的「通用 Agent 快速註冊」

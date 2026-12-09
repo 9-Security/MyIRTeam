@@ -28,7 +28,7 @@ intrusion across two Windows hosts, written as IR_Collect JSON reports.
 1. **Install the MCP SDK** (Python 3.11 or later), from the project root:
 
    ```bash
-   pip install -r core-mcp/requirements.txt -r ir-collect-mcp/requirements.txt
+   python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
    ```
 
 2. **Register the servers** with your MCP client as described in the

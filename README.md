@@ -139,13 +139,12 @@ until the pinned tools are installed.
 ## Quick registration for any agent
 
 ```powershell
-pip install -r core-mcp\requirements.txt
-pip install -r mcp-server\requirements.txt
-pip install -r ir-collect-mcp\requirements.txt
-pip install -r artifact-forensic-mcp\requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
 ```
 
-All four servers pin the MCP Python SDK v2 line (`mcp>=2.3,<3`) and speak MCP protocol
+`requirements.lock.txt` pins every package the four servers need, including transitive
+ones, to a reviewed version and SHA-256, so pip refuses a file that differs. All four
+servers pin the MCP Python SDK v2 line (`mcp>=2.3,<3`) and speak MCP protocol
 2025-11-25 and 2026-07-28. Each server runs one tool call at a time. Moving to SDK v3
 requires a separate compatibility review.
 
@@ -258,7 +257,7 @@ field Windows host without pytest. A new test script must be registered in that 
 or the suite fails.
 
 ```powershell
-python -m pip install -r requirements-dev.txt            # or: uv sync --extra dev
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.lock.txt
 python -m pytest -q -rs                                  # all source + MCP SDK tests (SKIP without the SDK)
 python -m ruff check .                                   # lint
 python -m mypy                                           # myirteam_common, portable_*.py, validation, and the three server packages

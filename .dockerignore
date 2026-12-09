@@ -4,6 +4,7 @@
 !agent-manifest.json
 !BOOTSTRAP.md
 !LICENSE
+!requirements.lock.txt
 !core-mcp/
 !myirteam_common/
 !packages/mcp-evidence-ledger/src/

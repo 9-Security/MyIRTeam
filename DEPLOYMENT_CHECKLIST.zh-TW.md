@@ -50,15 +50,15 @@ usb-collect\COLLECT.bat               2. 放到 evidence roots 內
 在專案根目錄執行：
 
 ```powershell
-pip install -r core-mcp\requirements.txt
-pip install -r mcp-server\requirements.txt
-pip install -r ir-collect-mcp\requirements.txt
-pip install -r artifact-forensic-mcp\requirements.txt
+python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
 ```
+
+`requirements.lock.txt` 把每個套件（含間接相依）鎖定在已審閱的版本與 SHA-256；檔案不符時
+pip 會拒絕安裝。各 `requirements.txt` 只列出支援的版本範圍。
 
 | # | 檢查項目 | 預期結果 | ☐ |
 |---|---|---|---|
-| 2.1 | 四個 requirements 安裝成功 | 無錯誤 | ☐ |
+| 2.1 | 鎖定的相依套件安裝成功（`--require-hashes --only-binary=:all:`） | 無錯誤 | ☐ |
 | 2.2 | MCP SDK 版本符合 `mcp>=2.3,<3` | `pip show mcp` | ☐ |
 
 ## 3. 外部工具
@@ -115,7 +115,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 
 | # | 檢查項目 | 指令 | 預期結果 | ☐ |
 |---|---|---|---|---|
-| 5.1 | 安裝開發相依套件 | `python -m pip install -r requirements-dev.txt` | 成功 | ☐ |
+| 5.1 | 安裝開發相依套件 | `python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.lock.txt` | 成功 | ☐ |
 | 5.2 | 全部測試 | `python -m pytest -q -rs` | 全部通過；有 SDK 時不應出現 SKIP | ☐ |
 | 5.3 | 設定與工具 pin 一致 | `python portable_setup.py --check-reference` | 通過 | ☐ |
 

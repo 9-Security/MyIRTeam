@@ -79,6 +79,7 @@ files = [
     "myirteam_common",
     "packages/mcp-evidence-ledger/src/mcp_evidence_ledger",
     "packages/vendor_lock.py",
+    "packages/requirements_lock.py",
     "portable_setup.py",
     "portable_mcp.py",
     "bootstrap_tools.py",
