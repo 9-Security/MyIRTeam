@@ -46,6 +46,9 @@ import uuid
 AUTORUNS_SUMMARY_SCHEMA = "autoruns_summary_v1"
 AUTORUNS_PAGE_SCHEMA = "autoruns_page_v1"
 MAX_FLAGGED_ROWS = 200
+# Each review flag keeps this many of the summary's flagged-row slots, so rows
+# made to carry many flags cannot push every row with one rarer flag out of it.
+RESERVED_ROWS_PER_FLAG = 8
 DEFAULT_PAGE_LIMIT = 100
 MAX_PAGE_LIMIT = 500
 SNAPSHOT_CACHE_SIZE = 8
@@ -408,6 +411,38 @@ def _category(row: dict[str, Any]) -> str:
     return str(row.get("category") or "").strip() or "(no category)"
 
 
+def select_flagged_rows(
+    flagged: list[dict[str, Any]], limit: int
+) -> list[tuple[dict[str, Any], str | None]]:
+    """The flagged rows the summary shows (at most ``limit``, in review order), each
+    with the flag it was reserved for, or None.
+
+    Review order puts rows with more flags first. Before that order fills the
+    slots, every review flag keeps up to RESERVED_ROWS_PER_FLAG of them for the
+    rows that have it, taking rows with the fewest flags first: a planted row
+    can carry every flag, and would otherwise win each flag's slots too. A row
+    shown for a reservation carries ``shown_for_flag``.
+    """
+    ordered = sorted(flagged, key=lambda row: (-len(review_flags(row)), row["row_index"]))
+    if len(ordered) <= limit:
+        return [(row, None) for row in ordered]
+    chosen: dict[int, str | None] = {}
+    by_specificity = sorted(flagged, key=lambda row: (len(review_flags(row)), row["row_index"]))
+    for flag in FLAG_DESCRIPTIONS:
+        taken = 0
+        for row in by_specificity:
+            if len(chosen) >= limit or taken >= RESERVED_ROWS_PER_FLAG:
+                break
+            if flag in review_flags(row) and row["row_index"] not in chosen:
+                chosen[row["row_index"]] = flag
+                taken += 1
+    for row in ordered:
+        if len(chosen) >= limit:
+            break
+        chosen.setdefault(row["row_index"], None)
+    return [(row, chosen[row["row_index"]]) for row in ordered if row["row_index"] in chosen]
+
+
 def build_summary(
     parsed: dict[str, Any],
     *,
@@ -434,8 +469,14 @@ def build_summary(
             flagged.append(row)
         else:
             unflagged_by_category[category] = unflagged_by_category.get(category, 0) + 1
-    flagged.sort(key=lambda row: (-len(review_flags(row)), row["row_index"]))
-    shown = flagged[:max_flagged_rows]
+    shown = select_flagged_rows(flagged, max_flagged_rows)
+    shown_rows = []
+    for row, reserved_flag in shown:
+        projected = project_row(row)
+        if reserved_flag:
+            projected["shown_for_flag"] = reserved_flag
+        shown_rows.append(projected)
+    truncated = len(flagged) > len(shown)
     if isinstance(raw, tuple):
         output_sha256, output_bytes = raw
         hash_basis = (
@@ -468,8 +509,13 @@ def build_summary(
         "flag_counts": dict(sorted(flag_counts.items())),
         "flag_definitions": {**FLAG_DESCRIPTIONS, **COUNTED_ONLY_FLAGS},
         "flagged_row_count": len(flagged),
-        "flagged_rows": [project_row(row) for row in shown],
-        "flagged_rows_truncated": len(flagged) > len(shown),
+        "flagged_rows": shown_rows,
+        "flagged_rows_truncated": truncated,
+        "flagged_rows_selection": (
+            f"Rows with more flags first; each flag keeps up to {RESERVED_ROWS_PER_FLAG} rows "
+            "(fewest flags first, marked shown_for_flag) so many-flag rows cannot fill every slot."
+        ),
+        "flagged_rows_paging_required": truncated,
         "unflagged_counts_by_category": dict(sorted(unflagged_by_category.items())),
         "parse_errors": parsed["parse_errors"][:50],
         "parse_error_count": len(parsed["parse_errors"]),
@@ -481,7 +527,11 @@ def build_summary(
         "note": (
             "Flags are factual row attributes for prioritising review, not risk scores or "
             "verdicts. Unflagged rows are not cleared; page them with read_autoruns_snapshot "
-            "when the review needs them. Snapshots live only in this server process."
+            "when the review needs them. When flagged_rows_paging_required is true, the summary "
+            "does not hold every flagged row: page read_autoruns_snapshot with flagged_only=true "
+            "until next_offset is null before the baseline is complete. A host can hold many "
+            "planted flagged rows to push others out of the summary. Snapshots live only in "
+            "this server process."
         ),
     }
 

@@ -65,6 +65,7 @@ HTML_REPORT_COMPLETE
 
 - 先以 `collect_autoruns(category="*", view="summary")` 取得摘要：列數、各 Category 計數、事實屬性 flags、最多 200 筆 flagged rows、輸出 SHA-256（`output_text_sha256`，autorunsc 各 selector XML 位元組依序串接；`collected_selectors` 有各 selector 的值）與 `autoruns_snapshot_id`。
 - 需要更多列時，以 `read_autoruns_snapshot(snapshot_id, ...)` 對**同一 snapshot** 分頁（可依 Category 或 `flagged_only` 篩選）；不得為分頁重新採集。
+- `flagged_rows_paging_required=true` 時，以 `flagged_only=true`、不加 Category 篩選，從 `offset=0` 開始分頁（摘要列不是分頁順序的前段）到 `next_offset` 為 null；分頁失敗時將基準標為不完整；讀完所有 flagged rows 前基準不算完整。帶大量 flag 的誘餌列可能把其他列擠出摘要；每個 flag 保留少量名額（`shown_for_flag`），但不能取代分頁。
 - 摘要回報 `summary_available=false`（DEGRADED，無法解析任何 Autoruns XML 輸出）時，改用 `view="full"`；full 輸出截斷時，以官方 Category selector 分段重取。摘要 `rows_truncated=true` 時同樣按 Category selector 分段重取摘要，並在報告標示基準不完整。`failed_selectors` 不為空時，這些 selector 的 Category 不在計數與分頁中：以 `category` 設為這些 selector 字母再次調用 `collect_autoruns`，仍失敗者改用 `view="full"`，但這些 Category 的基準須標示不完整：tab 分隔文字可能含偽造列（見 SECURITY.md）。`incomplete_selectors` 列出因列數上限截斷而未解析的 selector。
 - Flags 只用於排定覆核優先順序，不是判定；未被 flag 的列不代表已排除。
 - 不得讀取 MCP 以外的轉存檔補齊。

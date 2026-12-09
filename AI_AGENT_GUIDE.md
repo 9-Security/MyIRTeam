@@ -244,7 +244,11 @@ Use for: whether a live Windows host is infected or has suspicious persistence.
    Category name (case-insensitive, as in `counts_by_category`), not a substring.
 3. Page through the same snapshot with `read_autoruns_snapshot` to fill in
    truncated flagged rows and the other rows of the Categories the assessment
-   needs; never re-collect to page.
+   needs; never re-collect to page. When `flagged_rows_paging_required=true`,
+   page with `flagged_only=true` until `next_offset` is null before the baseline
+   counts as complete: a host can hold many planted flagged rows to push others
+   out of the summary (each flag keeps a few reserved slots, marked
+   `shown_for_flag`, but that does not replace paging).
 4. The AI builds review items only from the autostart location, mechanism, file
    existence, and actual fields, and declares nothing malicious at this stage.
    Flags are not verdicts, and an unflagged row is not cleared; the report lists,

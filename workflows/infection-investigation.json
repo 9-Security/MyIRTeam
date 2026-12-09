@@ -66,7 +66,7 @@
       "arguments": {
         "snapshot_id": "<autoruns_snapshot_id from autoruns-baseline>"
       },
-      "condition": "Call only when flagged_rows_truncated is true or the summary alone cannot support the initial triage of a category. Skip when the summary is unavailable and the full view was used.",
+      "condition": "Required when flagged_rows_paging_required is true: page with flagged_only=true and no category filter, starting at offset=0 (summary rows are not a prefix of the page order) and taking each next offset from a successful response, until next_offset is null; if a page fails, mark the baseline incomplete. This is required because planted flagged rows can push others out of the summary, and the baseline is not complete before every flagged row is read. Also call when the summary alone cannot support the initial triage of a category. Skip when the summary is unavailable and the full view was used.",
       "outputs": [
         "reviewed_rows",
         "rows_reviewed_per_category",
