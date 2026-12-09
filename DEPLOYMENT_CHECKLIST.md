@@ -97,7 +97,15 @@ Notes:
 - SrumECmd, older YARA, KAPE, Volatility 3, and WinPmem have no pin in the
   manifest and are never selected automatically.
 - Lab analysis does not need Sysinternals; it is used only for live
-  investigations with `local-forensic`.
+  investigations with `local-forensic`, which runs the 64-bit `autorunsc64.exe`,
+  `sigcheck64.exe`, `tcpvcon64.exe` and `handle64.exe` from `Sysinternals Suite/`
+  (`python bootstrap_tools.py --install autorunsc sigcheck tcpvcon handle --accept-licenses`).
+- Tool folders must hold no extra files: a DLL, `.manifest`, `.config` or unexpected folder
+  next to a tool makes the server refuse to run it.
+- Only Administrators, SYSTEM and the analyst account may write to the MyIRTeam folder. On a
+  non-system drive the root usually grants Authenticated Users write access, which another
+  local user could use to drop a DLL next to a tool while it runs; remove that inherited
+  write access from the MyIRTeam folder (`icacls`, or the folder's Security tab).
 
 ## 4. Generate the MCP configuration
 

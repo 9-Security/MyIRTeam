@@ -70,7 +70,13 @@ def make_fixture(m: types.ModuleType, root: Path) -> tuple[Any, dict[str, Path]]
     evidence = root / "evidence"
     evidence.mkdir()
     tools = root / "tools"
-    tools.mkdir()
+    # One folder per tool, as installed: the folder rules refuse unknown files
+    # next to Hayabusa, capa and YARA, and the EZ tools share one tree pin.
+    haya_dir, capa_dir, yara_dir = tools / "hayabusa", tools / "capa", tools / "yara"
+    for folder in (haya_dir, capa_dir, yara_dir):
+        folder.mkdir(parents=True)
+    ez_dir = tools / "ez"
+    ez_dir.mkdir()
     files = {
         "evtx": evidence / "Security.evtx",
         "pf": evidence / "APP.EXE-11111111.pf",
@@ -91,39 +97,39 @@ def make_fixture(m: types.ModuleType, root: Path) -> tuple[Any, dict[str, Path]]
         archive.writestr("HOST/Security.evtx", b"ElfFile\x00evtx")
         archive.writestr("HOST/sample.bin", b"MZ" + b"\x00" * 64)
     cfg = m.Config(
-        exe_path=tools / "hayabusa.exe",
-        expected_sha256=pinned(tools / "hayabusa.exe", b"hayabusa"),
+        exe_path=haya_dir / "hayabusa.exe",
+        expected_sha256=pinned(haya_dir / "hayabusa.exe", b"hayabusa"),
         evidence_roots=(evidence.resolve(),),
         work_dir=root / "work",
         timeout=30,
-        capa_exe_path=tools / "capa.exe",
-        capa_expected_sha256=pinned(tools / "capa.exe", b"capa"),
-        yara_exe_path=tools / "yara.exe",
-        yara_expected_sha256=pinned(tools / "yara.exe", b"yara"),
-        yarax_exe_path=tools / "yr.exe",
-        yarax_expected_sha256=pinned(tools / "yr.exe", b"yarax"),
-        evtxecmd_exe_path=tools / "EvtxECmd.exe",
-        evtxecmd_expected_sha256=pinned(tools / "EvtxECmd.exe", b"evtxecmd"),
-        pecmd_exe_path=tools / "PECmd.exe",
-        pecmd_expected_sha256=pinned(tools / "PECmd.exe", b"pecmd"),
-        amcacheparser_exe_path=tools / "AmcacheParser.exe",
-        amcacheparser_expected_sha256=pinned(tools / "AmcacheParser.exe", b"amcache"),
-        recmd_exe_path=tools / "RECmd.exe",
-        recmd_expected_sha256=pinned(tools / "RECmd.exe", b"recmd"),
-        mftecmd_exe_path=tools / "MFTECmd.exe",
-        mftecmd_expected_sha256=pinned(tools / "MFTECmd.exe", b"mftecmd"),
+        capa_exe_path=capa_dir / "capa.exe",
+        capa_expected_sha256=pinned(capa_dir / "capa.exe", b"capa"),
+        yara_exe_path=yara_dir / "yara64.exe",
+        yara_expected_sha256=pinned(yara_dir / "yara64.exe", b"yara"),
+        yarax_exe_path=yara_dir / "yr.exe",
+        yarax_expected_sha256=pinned(yara_dir / "yr.exe", b"yarax"),
+        evtxecmd_exe_path=ez_dir / "EvtxECmd.exe",
+        evtxecmd_expected_sha256=pinned(ez_dir / "EvtxECmd.exe", b"evtxecmd"),
+        pecmd_exe_path=ez_dir / "PECmd.exe",
+        pecmd_expected_sha256=pinned(ez_dir / "PECmd.exe", b"pecmd"),
+        amcacheparser_exe_path=ez_dir / "AmcacheParser.exe",
+        amcacheparser_expected_sha256=pinned(ez_dir / "AmcacheParser.exe", b"amcache"),
+        recmd_exe_path=ez_dir / "RECmd.exe",
+        recmd_expected_sha256=pinned(ez_dir / "RECmd.exe", b"recmd"),
+        mftecmd_exe_path=ez_dir / "MFTECmd.exe",
+        mftecmd_expected_sha256=pinned(ez_dir / "MFTECmd.exe", b"mftecmd"),
         rule_roots=(files["rules"].parent.resolve(),),
         static_timeout=30,
         max_file_bytes=1024 * 1024,
         max_archive_bytes=1024 * 1024,
         max_archive_member_bytes=1024 * 1024,
         hayabusa_companion_sha256={
-            "encoded_rules.yml": pinned(tools / "encoded_rules.yml", b"rules"),
-            "rules_config_files.txt": pinned(tools / "rules_config_files.txt", b"rules-config"),
+            "encoded_rules.yml": pinned(haya_dir / "encoded_rules.yml", b"rules"),
+            "rules_config_files.txt": pinned(haya_dir / "rules_config_files.txt", b"rules-config"),
         },
     )
     # The EZ tools share this directory, so each tree pin covers all of it.
-    tree = m.unheld_tree_digest(tools)
+    tree = m.unheld_tree_digest(ez_dir)
     cfg = dataclasses.replace(
         cfg,
         **{f"{name}_expected_tree_sha256": tree for name in ("evtxecmd", "pecmd", "amcacheparser", "recmd", "mftecmd")},
@@ -327,7 +333,7 @@ def check_capa_and_yara(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -
         assert classic["backend"] == "yara" and classic["match_count"] == 3
         assert classic["returned_match_count"] == 2 and classic["truncated"] is True
         assert classic["status"] == "DEGRADED", "truncation is a reported limitation"
-        assert seen[-1][0] == "yara.exe" and seen[-1][1][-1] == str(files["bin"].resolve())
+        assert seen[-1][0] == "yara64.exe" and seen[-1][1][-1] == str(files["bin"].resolve())
 
         # --- YARA-X (auto prefers the verified YARA-X backend)
         plan["result"] = {"stdout": ""}
@@ -764,6 +770,8 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
         pass  # released after the block
 
     integrity_module = sys.modules["artifact_forensic.integrity"]
+    # hold_verified and verify_pins live in the shared module the server re-exports.
+    pins_module = sys.modules["myirteam_common.tool_pins"]
     pinned_module = sys.modules["myirteam_common.pinned_files"]
 
     # The version probe runs the held executable's real path.
@@ -779,13 +787,13 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
     # A file slipped in between the listing and the check is not accepted as a
     # baseline: a single-file pin reports it after the run.
     single = m.ToolPins("Tool", exe, exe_sha)
-    original_verify = integrity_module.verify_pins
+    original_verify = pins_module.verify_pins
 
     def verify_after_plant(pins, held=None):
         (tool_dir / "slipped.dll").write_bytes(b"planted")
         return original_verify(pins, held)
 
-    integrity_module.verify_pins = verify_after_plant
+    pins_module.verify_pins = verify_after_plant
     try:
         with m.hold_verified(single):
             pass
@@ -794,7 +802,7 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
     else:
         raise AssertionError("a file added during the check must be reported")
     finally:
-        integrity_module.verify_pins = original_verify
+        pins_module.verify_pins = original_verify
         (tool_dir / "slipped.dll").unlink()
 
     # A junction retargeted between the listing and the check is refused before
@@ -813,7 +821,7 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
             _winapi.CreateJunction(str(other_dir), str(swing))
             return original_verify(pins, held)
 
-        integrity_module.verify_pins = retarget_then_verify
+        pins_module.verify_pins = retarget_then_verify
         entered = False
         try:
             with m.hold_verified(m.ToolPins("Tool", swing / "Tool.exe", exe_sha)):
@@ -821,7 +829,7 @@ def check_tool_pins(m: types.ModuleType, root: Path) -> None:
         except m.ToolIntegrityError as exc:
             assert "changed while it was being checked" in exc.integrity["error"], exc.integrity
         finally:
-            integrity_module.verify_pins = original_verify
+            pins_module.verify_pins = original_verify
             os.rmdir(swing)
         assert not entered, "a folder that changed during the check must be refused before the run"
 

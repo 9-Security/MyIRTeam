@@ -30,8 +30,8 @@ python portable_setup.py
 - `mcp-config.agy.generated.json`：AGY JSON。
 - `mcp-config.codex.generated.toml`：可合併進 Codex `config.toml` 的表格。
 
-可選外部工具（Hayabusa、capa、YARA-X、IR_Collect）可在執行 `portable_setup.py`
-前後，以釘選的 GitHub 發行檔驗證或安裝：
+可選外部工具（Hayabusa、capa、YARA-X、IR_Collect、EZ Tools、Sysinternals）可在執行
+`portable_setup.py` 前後，以釘選或驗證簽章的下載檔驗證或安裝：
 
 ```powershell
 python bootstrap_tools.py --verify

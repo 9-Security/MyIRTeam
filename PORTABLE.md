@@ -33,8 +33,9 @@ It generates by default:
 - `mcp-config.agy.generated.json`: AGY JSON.
 - `mcp-config.codex.generated.toml`: tables to merge into the Codex `config.toml`.
 
-Optional external tools (Hayabusa, capa, YARA-X, IR_Collect) can be verified or
-installed from pinned GitHub release assets before or after `portable_setup.py`:
+Optional external tools (Hayabusa, capa, YARA-X, IR_Collect, EZ Tools, Sysinternals) can be
+verified or installed from pinned or signature-checked downloads before or after
+`portable_setup.py`:
 
 ```powershell
 python bootstrap_tools.py --verify

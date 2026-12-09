@@ -109,10 +109,30 @@ handles that stay open until the tool exits; on Windows those handles deny write
 deleters, a symbolic link, junction or other reparse point in the tool folder is refused,
 and the tool is started from the real path of the held executable, so a link on the way
 cannot be retargeted. A file that appears in the tool folder while the tool runs is
-reported and the run's output is not used. **Residual:** for Hayabusa, capa and YARA only
-the executable (and Hayabusa's two rule files) is pinned, so a DLL planted next to them
-before the check would still be loaded. The folder is listed before the check and again
-after the run, so a file added and removed again while the tool runs is not detected. Writing to the tool folder already requires access to the analyst machine.
+reported and the run's output is not used. Hayabusa, capa and YARA each run only from a
+folder that holds nothing but their pinned files and a few named extras (Hayabusa's `rules/`
+tree and old `logs/*.log` files, the `PLACE_TOOL_HERE.txt` placeholder, YARA's other
+executables): a DLL, `.manifest`, `.config` or `.local` redirection folder next to them is
+refused before the tool starts. The local-forensic Sysinternals tools (`autorunsc64.exe`,
+`sigcheck64.exe`, `tcpvcon64.exe`, `handle64.exe`) are pinned by SHA-256 the same way
+(`<TOOL>_EXPECTED_SHA256`, the tested build built in), run from held handles, and are refused
+if `Sysinternals Suite/` holds anything but `.exe`, `.chm` and `.txt` files. MyIRTeam runs the
+64-bit builds: the 32-bit ones extract and start an embedded 64-bit image that no pin covers.
+`bootstrap_tools.py` installs a Sysinternals build only if its Authenticode signature is
+valid, timestamped, issued to Microsoft Corporation and chains through a pinned Microsoft
+code-signing CA to the pinned Microsoft root; a build other than the tested one also needs a
+file version at least the tested one, and is recorded in `local_pins.json` for
+`portable_setup.py`; its signature must also name the expected program
+(`original_filename`, `product_name`), so another Microsoft-signed program renamed to a tool
+name is refused. **Residual:** the folder rule prevents a planted file only before the run.
+A held folder handle does not stop new files, so a DLL dropped while the tool runs can be
+loaded; the second listing after the run only detects it (the output is discarded) and
+misses a file that is removed again before the tool exits. Files the rule allows (another
+signed `.exe`) are not hashed, and the rule compares long names, not 8.3 short names (setting
+a short name needs administrator rights). Writing to the tool folder requires access to the
+analyst machine: on a drive whose root grants Authenticated Users write access (the default
+for a non-system drive such as `D:\`), restrict the MyIRTeam folder to Administrators, SYSTEM
+and the analyst account, as `DEPLOYMENT_CHECKLIST.md` describes.
 Run
 `python bootstrap_tools.py --verify` to compare the installed tree with the local pin or
 manifest `tested_tree_sha256` at any time.

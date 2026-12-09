@@ -39,6 +39,7 @@ SETUP_TOOLS = (
     ROOT / "bootstrap_tools.py",
     ROOT / "bootstrap_lib.py",
     ROOT / "bootstrap_signature.py",
+    ROOT / "bootstrap_sysinternals.py",
 )
 
 FORBIDDEN_IMPORT_ROOTS = frozenset(
@@ -46,6 +47,7 @@ FORBIDDEN_IMPORT_ROOTS = frozenset(
         "bootstrap_tools",
         "bootstrap_lib",
         "bootstrap_signature",
+        "bootstrap_sysinternals",
         "socket",
         "ssl",
         "http.client",
@@ -65,7 +67,8 @@ FORBIDDEN_IMPORT_ROOTS = frozenset(
     }
 )
 
-SYSINTERNALS_TOOLS = frozenset({"autorunsc.exe", "sigcheck.exe", "tcpvcon.exe", "handle.exe"})
+# local-forensic names its tools by key (autoruns_mcp.SYSINTERNALS_TOOLS).
+SYSINTERNALS_TOOLS = frozenset({"autorunsc", "sigcheck", "tcpvcon", "handle"})
 SYSINTERNALS_FORBIDDEN_ARGS = frozenset({"-v", "-vt", "-vr", "-vs"})
 
 PS_NETWORK_PATTERNS = [
@@ -157,7 +160,7 @@ def check_sysinternals_args(path: Path, source: str) -> tuple[list[str], int]:
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        if not (isinstance(func, ast.Name) and func.id == "run_sysinternals_tool"):
+        if not (isinstance(func, ast.Name) and func.id in {"run_sysinternals_tool", "run_sysinternals_bytes"}):
             continue
         if len(node.args) < 2:
             continue

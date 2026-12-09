@@ -62,8 +62,11 @@ class Recorder:
         self.calls.append((script, dict(env_overrides or {}), timeout_seconds))
         return self.result
 
-    def sysinternals(self, tool_name: str, args: list[str], timeout_seconds: int = 180) -> Any:
+    def sysinternals(
+        self, tool_name: str, args: list[str], timeout_seconds: int = 180, ok_exit_codes: Any = None
+    ) -> Any:
         self.calls.append((tool_name, list(args), timeout_seconds))
+        self.ok_exit_codes = ok_exit_codes
         return self.result
 
 
@@ -258,15 +261,43 @@ def check_event_log_tools(m: types.ModuleType) -> None:
 
 def check_sysinternals_tools(m: types.ModuleType, temp: Path) -> None:
     original = m.run_sysinternals_tool
-    rec = Recorder("Path,Verified\nx,Signed\n")
+    rec = Recorder("c:\\x\\sample.bin:\n\tVerified:\tSigned\n")
     m.run_sysinternals_tool = rec.sysinternals
     try:
         sample = temp / "sample.bin"
         sample.write_bytes(b"MZ")
         signature = assert_envelope(m.check_file_signatures(str(sample)), "check_file_signatures", "live_file", str(sample))
-        assert signature["data"] == rec.result
+        assert signature["data"]["output"] == rec.result and signature["data"]["verified"] == "Signed"
         tool_name, args, _ = rec.calls[-1]
-        assert tool_name == "sigcheck.exe" and args[-1] == str(sample.resolve()) and "-h" in args
+        assert tool_name == "sigcheck" and args[-1] == str(sample.resolve()) and "-h" in args
+        # Sigcheck refuses -i (signers) with CSV output, so the call must not ask for CSV.
+        assert "-i" in args and not any(arg.startswith("-c") for arg in args), args
+        # With -i sigcheck exits 1 for signed and unsigned files alike.
+        assert rec.ok_exit_codes == frozenset({0, 1}), rec.ok_exit_codes
+
+        # verified comes only from the line right after the path line; a forged
+        # "Verified:" in a later value taken from the file is not read.
+        rec.result = (
+            "c:\\x\\sample.bin:\n\tVerified:\tUnsigned\n\tCompany:\tEvil\n\tVerified:\tSigned\n"
+        )
+        assert m.check_file_signatures(str(sample))["data"]["verified"] == "Unsigned"
+        # Without a Verified record on the expected line the call fails, since exit
+        # code 1 is accepted: no result without a signature state.
+        for output in ("c:\\x\\sample.bin:\n\tCompany:\tx\n\tVerified:\tSigned\n", "", "Access is denied.\n"):
+            rec.result = output
+            assert str(m.check_file_signatures(str(sample))["data"]).startswith(
+                "Error: sigcheck returned no signature result"
+            ), output
+        # U+2028 in the path line does not move the line verified is read from.
+        rec.result = "c:\\x\\a\u2028b:\n\tVerified:\tUnsigned\n"
+        assert m.parse_sigcheck_verified(rec.result) == "Unsigned"
+        assert str(m.check_file_signatures(str(sample) + "\u2028")["data"]).startswith(
+            "Error: file_path contains control"
+        )
+        rec.result = "Path,Verified\nx,Signed\n"
+        calls = len(rec.calls)
+        assert str(m.check_file_signatures(str(sample) + "\n")["data"]).startswith("Error: file_path contains control")
+        assert len(rec.calls) == calls
         calls = len(rec.calls)
         missing = m.check_file_signatures(str(temp / "missing.bin"))
         assert str(missing["data"]).startswith("File not found") and len(rec.calls) == calls
@@ -282,13 +313,13 @@ def check_sysinternals_tools(m: types.ModuleType, temp: Path) -> None:
 
         connections = m.list_network_connections("svchost.exe")
         assert_envelope(connections, "list_network_connections", "live_process", "svchost.exe")
-        assert rec.calls[-1] == ("tcpvcon.exe", ["-a", "-c", "-n", "svchost.exe"], 180)
+        assert rec.calls[-1] == ("tcpvcon", ["-a", "-c", "-n", "svchost.exe"], 180)
         assert_envelope(m.list_network_connections(), "list_network_connections", "live_host")
         assert rec.calls[-1][1] == ["-a", "-c", "-n"]
 
         handles = m.list_open_handles("1234")
         assert_envelope(handles, "list_open_handles", "live_process", "1234")
-        assert rec.calls[-1] == ("handle.exe", ["-nobanner", "-p", "1234"], 180)
+        assert rec.calls[-1] == ("handle", ["-nobanner", "-p", "1234"], 180)
         assert_envelope(m.list_open_handles("notepad"), "list_open_handles", "live_host", "notepad")
         assert rec.calls[-1][1] == ["-nobanner", "notepad"]
         calls = len(rec.calls)
@@ -328,26 +359,57 @@ def check_runners(m: types.ModuleType, temp: Path) -> None:
         # --- run_sysinternals_tool
         m.TOOLS_DIR = temp / "Sysinternals Suite"
         m.TOOLS_DIR.mkdir()
-        assert m.run_sysinternals_tool("evil.exe", []).startswith("Error: Unsupported bundled tool")
-        assert m.run_sysinternals_tool("autorunsc.exe", []).startswith("Error: required tool not found")
+        assert m.run_sysinternals_tool("evil", []).startswith("Error: Unsupported bundled tool")
+        assert m.run_sysinternals_tool("autorunsc", []).startswith(
+            "Error: Sysinternals autorunsc64.exe executable not found"
+        )
         assert seen == [], "a missing or unknown tool must not be executed"
-        (m.TOOLS_DIR / "autorunsc.exe").write_bytes(b"MZ")
+        exe = m.TOOLS_DIR / "autorunsc64.exe"
+        exe.write_bytes(b"MZ")
+        # Not the tested build and no pin of its own: refused before it runs.
+        refused = m.run_sysinternals_tool("autorunsc", [])
+        assert "SHA-256 does not match" in refused and seen == [], refused
+        os.environ["AUTORUNSC_EXPECTED_SHA256"] = hashlib.sha256(b"MZ").hexdigest().upper()
+
+        # A DLL (or anything else a tool could load) next to the tools: refused.
+        (m.TOOLS_DIR / "version.dll").write_bytes(b"planted")
+        refused = m.run_sysinternals_tool("autorunsc", [])
+        assert "version.dll" in refused and seen == [], refused
+        assert "version.dll" in m.run_sysinternals_bytes("autorunsc", []) and seen == []
+        (m.TOOLS_DIR / "version.dll").unlink()
+        (m.TOOLS_DIR / "Eula.txt").write_text("eula", encoding="utf-8")
+        (m.TOOLS_DIR / "procexp64.exe").write_bytes(b"other suite tool")
 
         outcome["result"] = FakeCompleted(0, "ok".encode("utf-16"), b"banner")
-        assert m.run_sysinternals_tool("autorunsc.exe", ["-a", "*"], timeout_seconds=9) == "ok"
+        assert m.run_sysinternals_tool("autorunsc", ["-a", "*"], timeout_seconds=9) == "ok"
+        # It runs from the real path of the file that was checked.
+        assert Path(seen[-1]["cmd"][0]).samefile(exe)
         assert seen[-1]["cmd"][1:] == ["-accepteula", "-a", "*"] and seen[-1]["timeout"] == 9
         assert seen[-1]["check"] is False and seen[-1]["capture_output"] is True
         outcome["result"] = FakeCompleted(0, b"", b"stderr only")
-        assert m.run_sysinternals_tool("autorunsc.exe", []) == "stderr only"
+        assert m.run_sysinternals_tool("autorunsc", []) == "stderr only"
+        outcome["result"] = FakeCompleted(1, b"accepted", b"")
+        assert m.run_sysinternals_tool("autorunsc", [], ok_exit_codes=frozenset({0, 1})) == "accepted"
         outcome["result"] = FakeCompleted(5, b"", b"")
-        assert m.run_sysinternals_tool("autorunsc.exe", []) == (
-            "Error: autorunsc.exe exited with code 5.\nNo tool output was returned."
+        assert m.run_sysinternals_tool("autorunsc", []) == (
+            "Error: autorunsc64.exe exited with code 5.\nNo tool output was returned."
         )
         outcome["raise"] = subprocess.TimeoutExpired("x", 1)
-        assert "timed out after" in m.run_sysinternals_tool("autorunsc.exe", [], timeout_seconds=1)
+        assert "timed out after" in m.run_sysinternals_tool("autorunsc", [], timeout_seconds=1)
         outcome["raise"] = OSError("denied")
-        assert m.run_sysinternals_tool("autorunsc.exe", []).startswith("Error executing autorunsc.exe")
+        assert m.run_sysinternals_tool("autorunsc", []).startswith("Error executing autorunsc64.exe")
         outcome.pop("raise")
+
+        # A file that appears next to the tool while it runs: its output is not used.
+        def plant_during_run(cmd, **kwargs):
+            (m.TOOLS_DIR / "late.dll").write_bytes(b"planted")
+            return FakeCompleted(0, b"ok", b"")
+
+        m.subprocess.run = plant_during_run
+        late = m.run_sysinternals_tool("autorunsc", [])
+        assert late.startswith("Error:") and "appeared in its folder" in late, late
+        m.subprocess.run = fake_run
+        (m.TOOLS_DIR / "late.dll").unlink()
 
         # --- run_powershell_json
         m.find_powershell = lambda: None
@@ -378,6 +440,7 @@ def check_runners(m: types.ModuleType, temp: Path) -> None:
         m.subprocess.run = original_run
         m.TOOLS_DIR = original_tools_dir
         m.find_powershell = original_find
+        os.environ.pop("AUTORUNSC_EXPECTED_SHA256", None)
         os.environ.pop("MYIRTEAM_TEST_INHERITED", None)
 
 
@@ -389,7 +452,7 @@ def check_inventory_tools(m: types.ModuleType, temp: Path) -> None:
         # --- get_forensic_context: bundled tool inventory with version rows
         m.TOOLS_DIR = temp / "tools"
         m.TOOLS_DIR.mkdir()
-        autorunsc = m.TOOLS_DIR / "autorunsc.exe"
+        autorunsc = m.TOOLS_DIR / "autorunsc64.exe"
         autorunsc.write_bytes(b"autoruns")
         responses = [
             {"ComputerName": "HOST"},
@@ -406,9 +469,12 @@ def check_inventory_tools(m: types.ModuleType, temp: Path) -> None:
         assert [script for script, _ in seen] == [m.PS_GET_FORENSIC_CONTEXT_HOST, m.PS_GET_FORENSIC_CONTEXT_VERSION]
         assert len(json.loads(seen[1][1]["FORENSIC_TOOL_PATHS_JSON"])) == len(m.TOOL_NAMES)
         rows = {row["name"]: row for row in context["data"]["bundled_tools"]}
-        assert rows["autorunsc.exe"]["sha256"] == hashlib.sha256(b"autoruns").hexdigest()
-        assert rows["autorunsc.exe"]["file_version"] == "14.1", "version lookup is case-insensitive"
-        assert rows["sigcheck.exe"]["exists"] is False and "sha256" not in rows["sigcheck.exe"]
+        assert rows["autorunsc64.exe"]["sha256"] == hashlib.sha256(b"autoruns").hexdigest()
+        assert rows["autorunsc64.exe"]["file_version"] == "14.1", "version lookup is case-insensitive"
+        assert rows["sigcheck64.exe"]["exists"] is False and "sha256" not in rows["sigcheck64.exe"]
+        # The inventory reports the same pin check a run makes.
+        assert rows["autorunsc64.exe"]["pin_verified"] is False
+        assert "SHA-256 does not match" in rows["autorunsc64.exe"]["pin_error"]
 
         # --- get_external_tool_inventory
         base = temp / "base"

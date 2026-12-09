@@ -182,7 +182,11 @@ def main() -> None:
         for tool in external["tools"]
         if "mcp_env_pin" in tool
     }
-    assert len(expected_pins) == 9, sorted(expected_pins)
+    assert len(expected_pins) == 13, sorted(expected_pins)
+    # The four Sysinternals pins reach local-forensic, which runs them.
+    assert {
+        env for env, (server_id, _) in expected_pins.items() if server_id == "local-forensic"
+    } == {"AUTORUNSC_EXPECTED_SHA256", "SIGCHECK_EXPECTED_SHA256", "TCPVCON_EXPECTED_SHA256", "HANDLE_EXPECTED_SHA256"}
     for env_name, (server_id, digest) in expected_pins.items():
         assert servers[server_id]["env"][env_name] == digest, env_name
 

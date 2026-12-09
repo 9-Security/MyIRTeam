@@ -122,7 +122,8 @@ legacy 出力が削除されるまでの間、移行が済んでいない連携�
 ローカルにインストールしてください。期待されるバージョン、固定パス、SHA-256 は
 [`external_tools_manifest.json`](External%20Tools/external_tools_manifest.json) に
 機械可読な形で記録されています。`python bootstrap_tools.py --install --accept-licenses` は
-Hayabusa、capa、YARA-X、IR_Collect、EZ Tools（.NET 10 ランタイムが必要）をダウンロードして
+Hayabusa、capa、YARA-X、IR_Collect、EZ Tools（.NET 10 ランタイムが必要）、local-forensic が
+使う Sysinternals ツールをダウンロードして
 検証します。明示的に実行したときだけ動作し、MCP サーバーは何もダウンロードしません。ソースのみの検証はこれらのツールなしで動作し、ツールを使う
 E2E テストは固定されたツールがインストールされるまで `SKIP` を報告します。
 

@@ -504,7 +504,7 @@ def test_server_tools(raw: str) -> None:
         assert gone["data"]["code"] == "AUTORUNS_SNAPSHOT_NOT_FOUND"
 
         # One selector failing or unparseable leaves the others: DEGRADED, named.
-        outputs["t"] = "Error: autorunsc.exe exited with code 5."
+        outputs["t"] = "Error: autorunsc64.exe exited with code 5."
         outputs["e"] = b"\xff\xfe" + "<autoruns><item>".encode("utf-16-le")
         partial = module.collect_autoruns("*", view="summary")
         assert partial["status"] == "DEGRADED"
@@ -512,7 +512,7 @@ def test_server_tools(raw: str) -> None:
         assert partial["data"]["row_count"] == 4 and "Re-collect" in partial["data"]["message"]
 
         # Every run failing is a failed collection.
-        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180, max_bytes=0: "Error: autorunsc.exe exited with code 5."
+        module.run_sysinternals_bytes = lambda name, args, timeout_seconds=180, max_bytes=0: "Error: autorunsc64.exe exited with code 5."
         failed = module.collect_autoruns("*", view="summary")
         assert failed["status"] == "FAILED"
 

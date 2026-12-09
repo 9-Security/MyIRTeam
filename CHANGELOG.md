@@ -21,9 +21,26 @@ Changes to the standalone ledger package are listed in
   without overwriting, and members whose paths differ only in form (`a//b.dll`, `./b.dll`) count
   as duplicates, so two members can no longer land on one file. A localized OS error message
   no longer crashes the installer's report on a narrow console code page.
+- local-forensic pins the Sysinternals tools by SHA-256 and runs them through held handles, like
+  the artifact-forensic tools: `autorunsc64.exe` 14.30, `sigcheck64.exe` 2.93, `tcpvcon64.exe`
+  4.19 and `handle64.exe` 5.0 (`AUTORUNSC_EXPECTED_SHA256`, `SIGCHECK_EXPECTED_SHA256`,
+  `TCPVCON_EXPECTED_SHA256`, `HANDLE_EXPECTED_SHA256`; the tested builds are built in). A tool
+  whose hash does not match, or a `Sysinternals Suite/` folder that holds anything but `.exe`,
+  `.chm` and `.txt` files, is refused. The 64-bit builds replace the 32-bit ones, which start an
+  embedded 64-bit image no pin covers.
+- Hayabusa, capa and YARA run only from a folder that holds their pinned files and named extras,
+  so a DLL, `.manifest`, `.config` or `.local` folder planted next to them is refused.
+- `bootstrap_tools.py --install` installs the four Sysinternals tools from
+  `download.sysinternals.com` (no redirects) after checking that the Authenticode signature is
+  valid, timestamped, issued to Microsoft Corporation, and chains through a pinned Microsoft
+  code-signing CA to the pinned Microsoft root, and whose version resource names the expected
+  program, so another Microsoft-signed program renamed to a tool name is refused.
 
 ### Fixed
 
+- `check_file_signatures` works again: Sigcheck refuses `-i` together with CSV output, and exits
+  with 1 for a file it reports on. The verified status is read only from the first record line,
+  so a later line cannot forge it, and paths with control characters are refused.
 - A request about a Linux, macOS, or other Unix host (for example "Linux server compromised"
   or "我的 Mac 電腦怪怪的") no longer routes to `infection-investigation`, which would collect
   evidence from the Windows host running `local-forensic`. It now routes to `deep-analysis`,
@@ -32,6 +49,16 @@ Changes to the standalone ledger package are listed in
   Windows feature, so a "UAC bypass" request keeps its live-host route. A Windows request
   that only mentions Linux in passing (for example WSL) now asks for evidence too; pass
   `input_kind="live_host"` to keep the live route.
+
+### Upgrade notes
+
+- Install the 64-bit Sysinternals tools with
+  `python bootstrap_tools.py --install autorunsc sigcheck tcpvcon handle --accept-licenses`,
+  then run `python portable_setup.py` and reload the MCP client. The old 32-bit
+  `autorunsc.exe`, `sigcheck.exe`, `tcpvcon.exe` and `handle.exe` are no longer used.
+- Move other files out of `Sysinternals Suite/` (a full Sysinternals Suite holds only `.exe`,
+  `.chm` and `.txt` files, which are allowed), and out of custom `HAYABUSA_EXE`, `CAPA_EXE` and
+  `YARA_EXE` folders.
 
 ## 1.8.4 — 2026-12-08
 

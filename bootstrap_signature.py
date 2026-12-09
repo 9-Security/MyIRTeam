@@ -42,6 +42,17 @@ foreach ($entry in $paths) {
   $p = [string]$entry
   $sig = Get-AuthenticodeSignature -LiteralPath $p
   $item = Get-Item -LiteralPath $p
+  $version = $item.VersionInfo
+  # The chain is built only to read which CAs issued the signer. Its result is
+  # ignored: an older signer certificate has expired by now and is valid through
+  # the signature's timestamp, which the status above already checked.
+  $chain = @()
+  if ($sig.SignerCertificate) {
+    $builder = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+    $builder.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+    [void]$builder.Build($sig.SignerCertificate)
+    $chain = @($builder.ChainElements | ForEach-Object { [string]$_.Certificate.Thumbprint })
+  }
   $out.Add([PSCustomObject]@{
     Path = $p
     Status = [string]$sig.Status
@@ -51,6 +62,8 @@ foreach ($entry in $paths) {
     Thumbprint = if ($sig.SignerCertificate) { [string]$sig.SignerCertificate.Thumbprint } else { $null }
     HasTimestamp = [bool]$sig.TimeStamperCertificate
     FileVersion = [string]$item.VersionInfo.FileVersion
+    FileVersionNumeric = ('{0}.{1}.{2}.{3}' -f $version.FileMajorPart, $version.FileMinorPart, $version.FileBuildPart, $version.FilePrivatePart)
+    ChainThumbprints = @($chain)
     OriginalFilename = [string]$item.VersionInfo.OriginalFilename
     ProductName = [string]$item.VersionInfo.ProductName
   })
@@ -72,6 +85,11 @@ class SignatureInfo:
     file_version: str | None
     original_filename: str | None
     product_name: str | None
+    # Signer first, root last; used by the Sysinternals CA-chain pins.
+    chain_thumbprints: tuple[str, ...] = ()
+    # From the version resource's numeric fields, not its display string
+    # (Autoruns 14.30 displays "14.3").
+    file_version_numeric: str | None = None
 
 
 @dataclass(frozen=True)
@@ -143,6 +161,10 @@ def _parse_signature_rows(stdout: bytes, paths: list[Path]) -> dict[Path, Signat
             file_version=str(row["FileVersion"]) if row.get("FileVersion") else None,
             original_filename=str(row["OriginalFilename"]) if row.get("OriginalFilename") else None,
             product_name=str(row["ProductName"]) if row.get("ProductName") else None,
+            chain_thumbprints=_parse_chain(row.get("ChainThumbprints")),
+            file_version_numeric=(
+                str(row["FileVersionNumeric"]) if row.get("FileVersionNumeric") else None
+            ),
         )
     out: dict[Path, SignatureInfo] = {}
     for path in paths:
@@ -151,6 +173,15 @@ def _parse_signature_rows(stdout: bytes, paths: list[Path]) -> dict[Path, Signat
             raise RuntimeError(f"signature check missing results for: {path}")
         out[path.resolve()] = by_path[key]
     return out
+
+
+def _parse_chain(raw: Any) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    items = raw if isinstance(raw, list) else [raw]
+    if not all(isinstance(item, str) and item.strip() for item in items):
+        raise RuntimeError("signature check returned an invalid certificate chain")
+    return tuple(lib.normalize_thumbprint(item) for item in items)
 
 
 def run_powershell_signature_check(paths: list[Path]) -> dict[Path, SignatureInfo]:

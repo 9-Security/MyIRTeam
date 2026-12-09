@@ -130,7 +130,8 @@ Install optional tools locally according to
 stable paths, and SHA-256 values remain machine-readable in
 [`external_tools_manifest.json`](External%20Tools/external_tools_manifest.json).
 `python bootstrap_tools.py --install --accept-licenses` downloads and verifies Hayabusa,
-capa, YARA-X, IR_Collect, and EZ Tools (EZ Tools need the .NET 10 runtime); it runs only
+capa, YARA-X, IR_Collect, EZ Tools (EZ Tools need the .NET 10 runtime), and the Sysinternals
+tools local-forensic runs; it runs only
 when you invoke it, and the MCP servers never download anything.
 Source-only validation works without these tools; tool-backed E2E tests report `SKIP`
 until the pinned tools are installed.

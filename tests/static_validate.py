@@ -24,6 +24,7 @@ PORTABLE_SETUP = ROOT / "portable_setup.py"
 BOOTSTRAP_TOOLS = ROOT / "bootstrap_tools.py"
 BOOTSTRAP_LIB = ROOT / "bootstrap_lib.py"
 BOOTSTRAP_SIGNATURE = ROOT / "bootstrap_signature.py"
+BOOTSTRAP_SYSINTERNALS = ROOT / "bootstrap_sysinternals.py"
 BOOTSTRAP = ROOT / "BOOTSTRAP.md"
 GITIGNORE = ROOT / ".gitignore"
 SOURCE_CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -251,6 +252,49 @@ def mcp_audited_tools(server_path: Path) -> set[str]:
             audited.add(tool_name)
     return audited
 
+
+
+def validate_ca_signature_entry(
+    entry: dict, download: dict, trust: dict, tool_id: str, exe_name: str
+) -> None:
+    """A Sysinternals download: Microsoft CA-chain trust, 64-bit exe and license text only."""
+    thumbprint_re = re.compile(r"^[0-9A-F]{40}$")
+    url = str(download.get("url", ""))
+    if not re.fullmatch(r"https://download\.sysinternals\.com/files/[A-Za-z0-9]+\.zip", url):
+        fail(f"{tool_id} download.url must be a download.sysinternals.com /files/<Tool>.zip URL.")
+    if not str(entry.get("stable_relative_path", "")).startswith("Sysinternals Suite/"):
+        fail(f"{tool_id} stable_relative_path must be in Sysinternals Suite.")
+    if not exe_name.casefold().endswith("64.exe"):
+        fail(f"{tool_id} must install the 64-bit executable (the 32-bit one starts an embedded image).")
+    max_archive_size = download.get("max_archive_size")
+    if isinstance(max_archive_size, bool) or not isinstance(max_archive_size, int) or max_archive_size <= 0:
+        fail(f"{tool_id} download.max_archive_size must be a positive integer.")
+    members = download.get("members")
+    if not isinstance(members, dict) or list(members.values()).count(exe_name) != 1:
+        fail(f"{tool_id} download.members must map exactly one archive member to {exe_name!r}.")
+    for dest in members.values():
+        if dest != exe_name and not str(dest).casefold().endswith(".txt"):
+            fail(f"{tool_id} may install only its executable and .txt files.")
+    if trust.get("signer_subject") != (
+        "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    ):
+        fail(f"{tool_id} ca_signature_trust.signer_subject must be Microsoft Corporation.")
+    for key in ("original_filename", "product_name"):
+        if not str(trust.get(key, "")).strip():
+            fail(f"{tool_id} ca_signature_trust.{key} must name the expected program.")
+    for key, required in (
+        ("intermediate_thumbprints", True),
+        ("root_thumbprints", True),
+        ("revoked_thumbprints", False),
+    ):
+        values = trust.get(key, [] if not required else None)
+        if not isinstance(values, list) or (required and not values):
+            fail(f"{tool_id} ca_signature_trust.{key} must be a {'non-empty ' if required else ''}list.")
+        for item in values:
+            if not isinstance(item, str) or not thumbprint_re.fullmatch(item):
+                fail(f"{tool_id} ca_signature_trust.{key} must be 40-char uppercase hex.")
+    if trust.get("require_timestamp") is not True:
+        fail(f"{tool_id} ca_signature_trust.require_timestamp must be true.")
 
 
 def dict_string_constant(path: Path, name: str) -> dict[str, str]:
@@ -776,7 +820,19 @@ def main() -> int:
         "amcacheparser": ("artifact-forensic", "AMCACHEPARSER_EXPECTED_SHA256"),
         "recmd": ("artifact-forensic", "RECMD_EXPECTED_SHA256"),
         "mftecmd": ("artifact-forensic", "MFTECMD_EXPECTED_SHA256"),
+        "autorunsc": ("local-forensic", "AUTORUNSC_EXPECTED_SHA256"),
+        "sigcheck": ("local-forensic", "SIGCHECK_EXPECTED_SHA256"),
+        "tcpvcon": ("local-forensic", "TCPVCON_EXPECTED_SHA256"),
+        "handle": ("local-forensic", "HANDLE_EXPECTED_SHA256"),
     }
+    # local-forensic keeps the tested Sysinternals pins in one dict per field.
+    sysinternals_tools = ("autorunsc", "sigcheck", "tcpvcon", "handle")
+    sysinternals_bundled = dict_string_constant(MCP_SERVER, "BUNDLED_SYSINTERNALS_SHA256")
+    sysinternals_versions = dict_string_constant(MCP_SERVER, "BUNDLED_SYSINTERNALS_VERSIONS")
+    for tool_id in sysinternals_tools:
+        entries = [item for item in external_manifest.get("tools", []) if item.get("id") == tool_id]
+        if len(entries) == 1 and entries[0].get("version") != sysinternals_versions.get(tool_id):
+            fail(f"{tool_id} manifest version must equal BUNDLED_SYSINTERNALS_VERSIONS[{tool_id!r}].")
     ez_label_by_tool = {
         "evtxecmd": "EvtxECmd",
         "pecmd": "PECmd",
@@ -844,12 +900,14 @@ def main() -> int:
         download = entry.get("download")
         tool_id = str(entry.get("id", ""))
         signature_trust = entry.get("signature_trust")
+        ca_trust = entry.get("ca_signature_trust")
         has_download = isinstance(download, dict) and bool(download)
         has_signature = isinstance(signature_trust, dict) and bool(signature_trust)
+        has_ca_signature = isinstance(ca_trust, dict) and bool(ca_trust)
         has_archive_pins = has_download and "archive_sha256" in download
         if not has_download:
             continue
-        if has_archive_pins == has_signature:
+        if [has_archive_pins, has_signature, has_ca_signature].count(True) != 1:
             fail(f"{tool_id} must declare exactly one download trust mode.")
         if not isinstance(download, dict) or not download:
             fail(f"{tool_id} download must be a non-empty object when present.")
@@ -892,6 +950,8 @@ def main() -> int:
                 fail(
                     f"{tool_id} download.members must map exactly one archive member to {exe_name!r}."
                 )
+        elif has_ca_signature:
+            validate_ca_signature_entry(entry, download, ca_trust, tool_id, exe_name)
         else:
             if not ez_release_re.match(url):
                 fail(f"{tool_id} download.url must be an EZ Tools /net/<Tool>.zip URL.")
@@ -938,7 +998,7 @@ def main() -> int:
                 if not re.fullmatch(r"[0-9a-f]{64}", str(digest)):
                     fail(f"{tool_id} unsigned_allowlist hashes must be 64-char lowercase hex.")
     hardcoded_bootstrap_pins: list[str] = []
-    for bootstrap_path in (BOOTSTRAP_TOOLS, BOOTSTRAP_LIB, BOOTSTRAP_SIGNATURE):
+    for bootstrap_path in (BOOTSTRAP_TOOLS, BOOTSTRAP_LIB, BOOTSTRAP_SIGNATURE, BOOTSTRAP_SYSINTERNALS):
         bootstrap_constants = string_constants(bootstrap_path)
         hardcoded_bootstrap_pins.extend(
             name
@@ -957,8 +1017,9 @@ def main() -> int:
             fail(f"External tool manifest must contain exactly one {tool_id} entry.")
         entry = entries[0]
         tool_path = (ROOT / entry.get("stable_relative_path", "")).resolve()
-        if not tool_path.is_relative_to((ROOT / "External Tools").resolve()):
-            fail(f"Pinned {tool_id} executable resolves outside External Tools.")
+        tool_root = "Sysinternals Suite" if tool_id in sysinternals_tools else "External Tools"
+        if not tool_path.is_relative_to((ROOT / tool_root).resolve()):
+            fail(f"Pinned {tool_id} executable resolves outside {tool_root}.")
         expected_sha256 = str(entry.get("sha256", "")).lower()
         if not expected_sha256 or not entry.get("version"):
             fail(f"Pinned {tool_id} must declare both version and SHA-256.")
@@ -971,11 +1032,15 @@ def main() -> int:
                 fail(f"Installed {tool_id} SHA-256 does not match external_tools_manifest.json.")
         else:
             missing_optional_tools.append(tool_id)
-        source_path, source_constant_name = source_pin_by_tool[tool_id]
-        source_constants = source_constant_cache.setdefault(
-            source_path, string_constants(source_path)
-        )
-        if source_constants.get(source_constant_name, "").lower() != expected_sha256:
+        if tool_id in sysinternals_tools:
+            built_in = sysinternals_bundled.get(tool_id, "")
+        else:
+            source_path, source_constant_name = source_pin_by_tool[tool_id]
+            source_constants = source_constant_cache.setdefault(
+                source_path, string_constants(source_path)
+            )
+            built_in = source_constants.get(source_constant_name, "")
+        if built_in.lower() != expected_sha256:
             fail(f"{tool_id} built-in server pin does not match the external tool manifest.")
         declared_pin = entry.get("mcp_env_pin")
         if declared_pin != {"server": server_id, "env": env_name}:

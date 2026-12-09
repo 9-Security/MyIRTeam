@@ -70,6 +70,7 @@ ignore = ["E501"]
 "tests/*.py" = ["E402"]
 "bootstrap_tools.py" = ["E402"]
 "bootstrap_signature.py" = ["E402"]
+"bootstrap_sysinternals.py" = ["E402"]
 "*/tests/*.py" = ["E402"]
 
 [tool.mypy]
@@ -83,6 +84,7 @@ files = [
     "bootstrap_tools.py",
     "bootstrap_lib.py",
     "bootstrap_signature.py",
+    "bootstrap_sysinternals.py",
     "artifact-forensic-mcp/artifact_forensic",
     "ir-collect-mcp/ir_collect",
     "mcp-server/local_forensic",

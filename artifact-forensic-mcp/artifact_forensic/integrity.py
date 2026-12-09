@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-import contextlib
-from dataclasses import dataclass, field
 import hashlib
-import os
 import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from myirteam_common.pinned_files import HeldFiles, tree_listing_digest
+from myirteam_common.pinned_files import tree_listing_digest
+from myirteam_common.tool_pins import (  # noqa: F401  (re-exported for the server and its tests)
+    UNPINNED_FOR_TESTS,
+    FolderRule,
+    ToolIntegrityError,
+    ToolPins,
+    _Unpinned,
+    hold_verified,
+    verify_pins,
+)
 
 from artifact_forensic.binary import sha256_file
 from artifact_forensic.common import decode_output
@@ -64,6 +69,18 @@ def executable_integrity(
 
 HAYABUSA_COMPANIONS = ("encoded_rules.yml", "rules_config_files.txt")
 
+# What else these tools' folders may hold. The pinned executable and companions
+# are always allowed; PLACE_TOOL_HERE.txt is the repository's placeholder.
+# Before MyIRTeam 1.8.3, Hayabusa runs wrote error logs to logs/ next to the executable.
+HAYABUSA_FOLDER_RULE = FolderRule.of(
+    names=("PLACE_TOOL_HERE.txt",), subfolders={"logs": (".log",)}
+)
+CAPA_FOLDER_RULE = FolderRule.of(names=("PLACE_TOOL_HERE.txt",))
+# YARA-X and classic YARA share one folder; each binary runs only under its own pin.
+YARA_FOLDER_RULE = FolderRule.of(
+    names=("PLACE_TOOL_HERE.txt", "yr.exe", "yara64.exe", "yarac64.exe")
+)
+
 
 def hayabusa_pins(cfg: Config) -> ToolPins:
     return ToolPins(
@@ -72,17 +89,20 @@ def hayabusa_pins(cfg: Config) -> ToolPins:
         cfg.expected_sha256,
         companions=dict(cfg.hayabusa_companion_sha256),
         companions_required=HAYABUSA_COMPANIONS,
+        folder_rule=HAYABUSA_FOLDER_RULE,
     )
 
 
 def capa_pins(cfg: Config) -> ToolPins:
-    return ToolPins("capa", cfg.capa_exe_path, cfg.capa_expected_sha256)
+    return ToolPins("capa", cfg.capa_exe_path, cfg.capa_expected_sha256, folder_rule=CAPA_FOLDER_RULE)
 
 
 def yara_pins(cfg: Config, backend: str) -> ToolPins:
     if backend == "yara_x":
-        return ToolPins("YARA-X", cfg.yarax_exe_path, cfg.yarax_expected_sha256)
-    return ToolPins("YARA", cfg.yara_exe_path, cfg.yara_expected_sha256)
+        return ToolPins(
+            "YARA-X", cfg.yarax_exe_path, cfg.yarax_expected_sha256, folder_rule=YARA_FOLDER_RULE
+        )
+    return ToolPins("YARA", cfg.yara_exe_path, cfg.yara_expected_sha256, folder_rule=YARA_FOLDER_RULE)
 
 
 def eztool_pins(label: str, path: Path, sha256: str | None, tree_sha256: str | None) -> ToolPins:
@@ -181,123 +201,6 @@ def select_yara_backend(cfg: Config, requested: str) -> tuple[str, Path, dict[st
     )
 
 
-# --------------------------------------------------------------------------- #
-# Pins that bind what actually runs: the executable and, for tools that load
-# files next to it, those files too.
-# --------------------------------------------------------------------------- #
-@dataclass(frozen=True)
-class ToolPins:
-    """What must match before a tool runs.
-
-    ``tree_sha256`` pins every file in the executable's directory (the .NET EZ
-    Tools load companion DLLs and runtime config from there); ``tree_required``
-    refuses to run without it. ``companions`` pins named files next to the
-    executable (Hayabusa's rule files); ``companions_required`` names the files
-    that must be pinned.
-    """
-
-    label: str
-    path: Path
-    sha256: str | None
-    tree_sha256: str | None = None
-    tree_required: bool = False
-    companions: dict[str, str] = field(default_factory=dict)
-    companions_required: tuple[str, ...] = ()
-
-
-class ToolIntegrityError(subprocess.SubprocessError):
-    """A tool's files did not match their pins, so it was not run."""
-
-    def __init__(self, integrity: dict[str, Any]) -> None:
-        super().__init__(str(integrity.get("error") or "integrity check failed"))
-        self.integrity = integrity
-
-
-def _failed(pins: ToolPins, error: str, **extra: Any) -> dict[str, Any]:
-    return {"status": "FAILED", "error": error, "path": str(pins.path), "verified": False, **extra}
-
-
-def _verify_companions(
-    pins: ToolPins, folder: Path, hash_file: Callable[[Path], str]
-) -> dict[str, Any] | None:
-    missing = [name for name in pins.companions_required if name not in pins.companions]
-    if missing:
-        return _failed(pins, f"{pins.label}: no SHA-256 pin is configured for {', '.join(missing)}.")
-    for name, expected in sorted(pins.companions.items()):
-        companion = folder / name
-        if not companion.is_file():
-            return _failed(pins, f"{pins.label}: required file not found: {companion}")
-        if hash_file(companion).lower() != expected.lower():
-            return _failed(pins, f"{pins.label}: {name} SHA-256 does not match the configured value.")
-    return None
-
-
-def verify_pins(pins: ToolPins, held: HeldFiles | None = None) -> dict[str, Any]:
-    """Check ``pins``; with ``held``, the checked files stay open after it returns.
-
-    Without ``held`` the same checks run (links and junctions refused) and the
-    handles are released at the end: a preflight, not a guarantee for a run.
-    """
-    if held is None:
-        with HeldFiles() as temporary:
-            return verify_pins(pins, temporary)
-    hash_file: Callable[[Path], str] = held.hash
-    if not pins.path.is_file():
-        return _failed(pins, f"{pins.label} executable not found: {pins.path}")
-    if not pins.sha256:
-        return _failed(pins, f"{pins.label} exists but no expected SHA-256 is configured.", expected_sha256=None)
-    try:
-        actual = hash_file(pins.path)
-        # With held handles, the rest is checked under the executable's real
-        # folder, which the tool is then run from; a link on the way is resolved.
-        run_path = held.paths[pins.path]
-        folder = run_path.parent
-        held.hold_directory(folder)
-        if actual.lower() != pins.sha256.lower():
-            return _failed(
-                pins,
-                f"{pins.label} SHA-256 does not match the configured value.",
-                sha256=actual,
-                expected_sha256=pins.sha256,
-            )
-        if pins.tree_required and not pins.tree_sha256:
-            return _failed(
-                pins,
-                f"{pins.label}: no SHA-256 pin is configured for the files in its directory. "
-                "Re-run bootstrap_tools.py and portable_setup.py to record one.",
-                sha256=actual,
-            )
-        tree_actual = None
-        if pins.tree_sha256:
-            tree_actual = held.tree_digest(folder)
-            if tree_actual.lower() != pins.tree_sha256.lower():
-                return _failed(
-                    pins,
-                    f"{pins.label}: the files in its directory do not match the configured tree SHA-256.",
-                    sha256=actual,
-                    tree_sha256=tree_actual,
-                    expected_tree_sha256=pins.tree_sha256,
-                )
-        companion_failure = _verify_companions(pins, folder, hash_file)
-        if companion_failure is not None:
-            return companion_failure
-    except OSError as exc:
-        return _failed(pins, f"{pins.label}: could not hash its files: {exc}")
-    result: dict[str, Any] = {
-        "status": "SUCCESS",
-        "path": str(pins.path),
-        "run_path": str(run_path),
-        "sha256": actual,
-        "expected_sha256": pins.sha256,
-        "verified": True,
-    }
-    if tree_actual is not None:
-        result["tree_sha256"] = tree_actual
-    if pins.companions:
-        result["companions_verified"] = sorted(pins.companions)
-    return result
-
-
 def unheld_tree_digest(directory: Path) -> str:
     entries = [
         (str(path.relative_to(directory)).replace("\\", "/"), sha256_file(path))
@@ -305,68 +208,3 @@ def unheld_tree_digest(directory: Path) -> str:
         if path.is_file()
     ]
     return tree_listing_digest(entries)
-
-
-class _Unpinned:
-    """Marker for the runner tests, which run a Python interpreter, not a pinned tool."""
-
-    def __repr__(self) -> str:
-        return "UNPINNED_FOR_TESTS"
-
-
-UNPINNED_FOR_TESTS = _Unpinned()
-
-
-@contextlib.contextmanager
-def hold_verified(pins: ToolPins | _Unpinned) -> Iterator[dict[str, Any] | None]:
-    """Verify ``pins`` and keep every checked file and folder open until the block exits.
-
-    On Windows the open handles deny writers and deleters, links and junctions
-    are refused, and callers run ``run_path`` (the executable's real path), so
-    the files that were hashed are the files the tool loads. A file added to
-    the folder while the tool ran is reported when the block exits. Raises
-    ToolIntegrityError when a pin does not match or the folder changed.
-    Only the runner tests pass UNPINNED_FOR_TESTS; anything else must be pins.
-    """
-    if pins is UNPINNED_FOR_TESTS:
-        yield None
-        return
-    if not isinstance(pins, ToolPins):
-        raise TypeError("pins must be ToolPins")
-    with HeldFiles() as held:
-        recursive = bool(pins.tree_sha256)
-        # The listing is taken before the check: a file added after it either
-        # changes the tree digest (tree-pinned tools) or shows up after the run.
-        try:
-            listed = pins.path.resolve().parent
-            before = held.listing(listed, recursive)
-        except OSError as exc:
-            raise ToolIntegrityError(
-                {"status": "FAILED", "verified": False, "path": str(pins.path),
-                 "error": f"{pins.label}: could not list its folder: {exc}"}
-            ) from exc
-        integrity = verify_pins(pins, held)
-        if integrity["status"] != "SUCCESS":
-            raise ToolIntegrityError(integrity)
-        folder = Path(integrity["run_path"]).parent
-        if os.path.normcase(str(folder)) != os.path.normcase(str(listed)):
-            # A link on the way was retargeted between the listing and the check.
-            raise ToolIntegrityError(
-                {**integrity, "status": "FAILED", "verified": False,
-                 "error": f"{pins.label}: its folder changed while it was being checked ({listed} -> {folder})."}
-            )
-        yield integrity
-        added = sorted(held.listing(folder, recursive) - before)
-        if added:
-            raise ToolIntegrityError(
-                {
-                    **integrity,
-                    "status": "FAILED",
-                    "verified": False,
-                    "added_files": added[:20],
-                    "error": (
-                        f"{pins.label}: {len(added)} file(s) appeared in its folder while it ran "
-                        "(a planted DLL would be loaded); its output is not used."
-                    ),
-                }
-            )
