@@ -14,6 +14,13 @@ Changes to the standalone ledger package are listed in
 
 ### Security
 
+- The Autoruns summary keeps up to 8 of its 200 flagged-row slots for each flag, taking the
+  rows with the fewest flags first (marked `shown_for_flag`), so planted rows that carry every
+  flag can no longer push every row with one rarer flag out of the summary. The new
+  `flagged_rows_paging_required` field, the summary note and the `infection-investigation`
+  workflow require paging with `flagged_only=true` until `next_offset` is null whenever the
+  summary does not hold every flagged row.
+
 - `bootstrap_tools.py` refuses the same Windows device names as the evidence servers when it
   extracts a tool archive (F-10): a name such as `NUL .txt` or `CON .evtx` (Windows ignores
   the spaces before the extension), `COM¹`–`LPT³` with superscript digits, `CLOCK$`, and names

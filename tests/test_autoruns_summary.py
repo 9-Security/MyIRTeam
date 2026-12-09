@@ -224,7 +224,13 @@ def test_summary_and_pages(raw: str) -> None:
     # The malformed last line ("truncated<TAB>line") is flagged as field_count_mismatch.
     assert summary["flagged_row_count"] == 6
     assert summary["flagged_rows_truncated"] is True
-    assert [row["entry"] for row in summary["flagged_rows"]] == ["ConsumerX", "\\Maintenance\\Sync"]
+    # With two slots, the first two flags keep one each, for the row with the fewest flags.
+    assert [(row["entry"], row.get("shown_for_flag")) for row in summary["flagged_rows"]] == [
+        ("Updater", "empty_company"),
+        ("OldTool", "image_file_not_found"),
+    ]
+    assert summary["flagged_rows_paging_required"] is True
+    assert "flagged_only=true" in summary["note"]
     assert summary["unflagged_counts_by_category"] == {"Services": 1}
     assert "verdict" in summary["note"]
 
@@ -577,9 +583,71 @@ def test_server_tools(raw: str) -> None:
         module._service_kind = original_kind
 
 
+def test_decoy_rows_cannot_fill_the_summary() -> None:
+    """Planted rows with every cheap flag must not push out a row with one rarer flag."""
+    decoy_flags = [
+        "empty_company",
+        "user_or_shared_data_path",
+        "script_host_launcher",
+        "script_file_target",
+        "encoded_or_remote_reference",
+    ]
+    rows = [
+        {"row_index": index, "category": "Logon", "entry": f"decoy{index}", "flags": list(decoy_flags), "values": {}}
+        for index in range(500)
+    ]
+    rows.append({"row_index": 500, "category": "Services", "entry": "real", "flags": ["image_file_not_found"], "values": {}})
+    rows.append({"row_index": 501, "category": "Logon", "entry": "quiet", "flags": ["empty_company"], "values": {}})
+    parsed = {"rows": rows, "columns": [], "parse_errors": [], "truncated": False}
+    summary = autoruns.build_summary(
+        parsed, snapshot_id="s", raw="x", category_selector="*", collected_at_utc="t"
+    )
+    shown = {row["entry"]: row for row in summary["flagged_rows"]}
+    assert len(summary["flagged_rows"]) == autoruns.MAX_FLAGGED_ROWS
+    assert shown["real"]["shown_for_flag"] == "image_file_not_found"
+    # A one-flag row wins its flag's reservation over the many-flag decoys.
+    assert shown["quiet"]["shown_for_flag"] == "empty_company"
+    assert summary["flagged_rows_truncated"] is True and summary["flagged_rows_paging_required"] is True
+    # Review order is kept: many-flag rows first, reserved rows by their own flag count.
+    assert summary["flagged_rows"][-1]["entry"] in {"real", "quiet"}
+
+    # Below the cap nothing is reserved and every flagged row is shown.
+    few = {"rows": rows[495:], "columns": [], "parse_errors": [], "truncated": False}
+    small = autoruns.build_summary(few, snapshot_id="s", raw="x", category_selector="*", collected_at_utc="t")
+    assert len(small["flagged_rows"]) == 7 and not any("shown_for_flag" in row for row in small["flagged_rows"])
+    assert small["flagged_rows_paging_required"] is False
+
+    # Same-flag decoys can still hide a row from the summary; paging every flagged
+    # row from offset 0 recovers it, each row exactly once.
+    hidden = [
+        {"row_index": index, "category": "Logon", "entry": f"d{index}", "flags": ["empty_company"], "values": {}}
+        for index in range(300)
+    ]
+    hidden.append({"row_index": 300, "category": "Logon", "entry": "target", "flags": ["empty_company"], "values": {}})
+    flood = {"rows": hidden, "columns": [], "parse_errors": [], "truncated": False}
+    crowded = autoruns.build_summary(flood, snapshot_id="s", raw="x", category_selector="*", collected_at_utc="t")
+    assert "target" not in {row["entry"] for row in crowded["flagged_rows"]}
+    assert crowded["flagged_rows_paging_required"] is True
+    snapshot = {
+        "snapshot_id": "s",
+        "collected_at_utc": "t",
+        "category_selector": "*",
+        "output_text_sha256": crowded["output_text_sha256"],
+        "parsed": flood,
+    }
+    seen: list[int] = []
+    offset: int | None = 0
+    while offset is not None:
+        page = autoruns.build_page(snapshot, offset=offset, limit=autoruns.MAX_PAGE_LIMIT // 2, flagged_only=True)
+        seen.extend(row["row_index"] for row in page["rows"])
+        offset = page["next_offset"]
+    assert sorted(seen) == list(range(301))
+
+
 def main() -> None:
     raw = test_parser()
     test_summary_and_pages(raw)
+    test_decoy_rows_cannot_fill_the_summary()
     test_xml_parser()
     test_server_tools(raw)
     print("Autoruns summary and snapshot paging tests passed.")
