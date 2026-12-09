@@ -48,8 +48,8 @@ immediately before launch and a small race window remains.
 | `IRCOLLECT_COLLECT_DIR` | Output dir for collected ZIPs; relative paths use project root | `collections` |
 | `IRCOLLECT_COLLECT_TIMEOUT` | Subprocess timeout for collection (seconds) | `1800` |
 | `IRCOLLECT_REQUIRE_ELICITATION` | Operator approval via MCP elicitation before live collection (on unless `0`/`false`) | `1` |
-| `IRCOLLECT_MAX_ZIP_BYTES` | Maximum source ZIP size accepted by offline analysis | `8589934592` |
-| `IRCOLLECT_MAX_ZIP_MEMBER_BYTES` | Maximum declared and streamed size of one ZIP member | `4294967296` |
+| `IRCOLLECT_MAX_ZIP_BYTES` | Maximum source ZIP or TAR size accepted by offline analysis | `8589934592` |
+| `IRCOLLECT_MAX_ZIP_MEMBER_BYTES` | Maximum declared and streamed size of one ZIP or TAR member | `4294967296` |
 | `IRCOLLECT_MAX_ZIP_TOTAL_BYTES` | Maximum total declared and streamed extraction size | `17179869184` |
 
 Analysis tools **refuse every path** until `IRCOLLECT_EVIDENCE_ROOTS` is set — a safe default.
@@ -111,17 +111,39 @@ client works with no project-specific setup:
   config to your evidence location before use.
 
 All six analysis tools are read-only vs a live host and return provenance (`tool_version`,
-`evidence_digest`). `analyze_triage_zip` preflights path safety, case-collisions,
-symlinks, encryption, member count, size, and compression ratio, then streams only
-validated members to its private work directory and records source ZIP SHA-256 before
-and after. Guided Hunt matches retain engine facts but are explicitly marked
+`evidence_digest`). `analyze_triage_zip` takes a `.zip`, or a `.tar`, `.tar.gz`, or
+`.tgz` such as a UAC collection from Linux or macOS. For a ZIP it preflights path
+safety, symlinks, encryption, member count, size, and compression ratio, then streams
+only validated members to its private work directory. A TAR is read once as a stream
+under the same limits, with headers parsed by the server rather than Python's `tarfile`: a
+pax or GNU long-name record is at most 64 KiB, each member's data is read only up to its
+checked declared size, and every decompressed byte counts against a total cap, so an
+oversized header or a gzip bomb is refused before it is buffered. A negative or malformed
+size, a global pax header that would rename or resize members, a header failing its checksum, a truncated archive, a missing end-of-archive block, or more
+than 8 extension headers before one member refuses the archive. Links, devices, FIFOs, and sparse files in a TAR are skipped and
+counted (`skipped_members_by_kind`), never created; the stream is read to its end, so a
+gzip CRC or length mismatch refuses the archive, and non-zero data after the
+end-of-archive marker is reported in `trailing_data_warning`. Extraction work grows with
+the compressed size, which `IRCOLLECT_MAX_ZIP_BYTES` bounds (gzip header fields are read
+by Python's `gzip` and count toward that size only). Absolute and `..` member paths refuse the archive
+in both formats. A member name Windows cannot store (`:` and other reserved characters,
+bidi or zero-width characters, device names such as `aux`, a `~` before a digit, a
+trailing dot or space) is encoded the way the engine's own archive intake encodes it
+(`%XXXX` for the character, a `%005F` prefix for a device name). Each original folder gets
+its own target folder, and a name colliding with another (by case, a repeated member, or a
+file and a folder of one name) gets a `~dup-` suffix, so nothing overwrites or merges.
+Renames are reported in `archive_extraction.renamed_members` with the original name as a
+quoted, escaped string, which is evidence data, not a path.
+The tool records the source archive SHA-256 before and
+after (`source_zip_sha256_before` and `_after`, named for compatibility). Guided Hunt matches retain engine facts but are explicitly marked
 `UNCONFIRMED` and as requiring correlation; they remain **leads, not verdicts**.
 
 The engine builds facts only from IR_Collect output and UAC collections. A package
 from another collector (KAPE, Velociraptor, a manual copy) gets an empty or sparse
 result. `analyze_artifact_folder` and `analyze_triage_zip` therefore return
 `input_layout`, classified from file names only before the engine runs (for a ZIP,
-from member names before extraction) and returned with errors too:
+from member names before extraction; for a TAR, from the member names read during
+extraction) and returned with errors too:
 
 - `ir_collect`: `system_info.txt` or `collection_coverage.json` covers the files.
 - `uac`: `uac.log` covers the files.

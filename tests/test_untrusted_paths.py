@@ -26,7 +26,8 @@ for entry in (
 from artifact_forensic import config as artifact_config  # noqa: E402
 from artifact_forensic.hash_manifest import manifest_target_candidate  # noqa: E402
 from ir_collect import config as ircollect_config  # noqa: E402
-from ir_collect.workspace import MAX_SHOWN_MEMBER_NAME, _normalize_zip_member  # noqa: E402
+from ir_collect.members import MAX_SHOWN_MEMBER_NAME  # noqa: E402
+from ir_collect.workspace import _normalize_zip_member  # noqa: E402
 from mcp_evidence_ledger.canonical import canonical_json_bytes  # noqa: E402
 
 NETWORK_PATHS = (
@@ -130,26 +131,18 @@ def check_ledger_surrogates() -> None:
 
 def check_reserved_names() -> None:
     from artifact_forensic.paths import is_reserved_windows_name
-    from ir_collect.workspace import _normalize_zip_member
+    from ir_collect.members import encode_component
 
+    # artifact-forensic still refuses a reserved member path; ir-collect
+    # extraction encodes it instead, so a Unix collection is not refused.
     for name in ("NUL .evtx", "CON .txt", "aux .pf", "COM1 .log", "CONIN$", "conout$.txt",
                  "COM0", "LPT0.dat", "COM\u00b9.txt", "nul"):
         assert is_reserved_windows_name(name), name
-        try:
-            _normalize_zip_member("dir/" + name)
-        except ValueError as exc:
-            assert "reserved" in str(exc), exc
-        else:
-            raise AssertionError(f"reserved member name accepted: {name}")
+        assert encode_component(name).startswith("%005F"), name
     for name in ("console.log", "NULL.txt", "COM10.txt", "auxiliary.pf", "Security.evtx"):
         assert not is_reserved_windows_name(name), name
-        _normalize_zip_member("dir/" + name)
-    try:
-        _normalize_zip_member("dir/bell\x07.txt")
-    except ValueError as exc:
-        assert "Windows name" in str(exc), exc
-    else:
-        raise AssertionError("control character accepted")
+        assert encode_component(name) == name, name
+    assert encode_component("bell\x07.txt") == "bell%0007.txt"
 
 
 def artifact_paths_module():  # type: ignore[no-untyped-def]

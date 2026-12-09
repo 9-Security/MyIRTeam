@@ -12,6 +12,7 @@ statement about the evidence.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 import zipfile
@@ -98,7 +99,40 @@ def _unmarked_subtrees(relatives: list[str], marker_dirs: set[tuple[str, ...]]) 
     return sorted(subtrees), uncovered
 
 
-def _classify_names(relatives: list[str], truncated: bool, scan_errors: list[str]) -> dict[str, Any]:
+# Names come from the evidence. The subtree search builds every ancestor of a
+# name, so a name deeper than MAX_CLASSIFIED_DEPTH folders, longer than
+# MAX_CLASSIFIED_NAME_CHARS, or with a component longer than
+# MAX_CLASSIFIED_COMPONENT_CHARS is left out of classification and only
+# counted: cutting it would change its ancestry and give wrong coverage.
+MAX_CLASSIFIED_DEPTH = 64
+MAX_CLASSIFIED_NAME_CHARS = 1024
+MAX_CLASSIFIED_COMPONENT_CHARS = 255
+# Reported marker and subtree strings come from evidence; keep them short.
+MAX_REPORTED_NAME_CHARS = 200
+
+
+def _reported(name: str) -> str:
+    if len(name) <= MAX_REPORTED_NAME_CHARS:
+        return name
+    return name[:MAX_REPORTED_NAME_CHARS] + f"... ({len(name)} characters)"
+
+
+def is_classifiable(relative: str) -> bool:
+    """Whether a name is small enough to classify; others are counted as omitted."""
+    if len(relative) > MAX_CLASSIFIED_NAME_CHARS:
+        return False
+    parts = relative.split("/")
+    return len(parts) <= MAX_CLASSIFIED_DEPTH + 1 and all(
+        len(part) <= MAX_CLASSIFIED_COMPONENT_CHARS for part in parts
+    )
+
+
+def _classify_names(
+    relatives: list[str], truncated: bool, scan_errors: list[str], omitted: int = 0
+) -> dict[str, Any]:
+    kept = [relative for relative in relatives if is_classifiable(relative)]
+    omitted += len(relatives) - len(kept)
+    relatives = kept
     ir_markers: list[str] = []
     uac_markers: list[str] = []
     marker_dirs: set[tuple[str, ...]] = set()
@@ -117,18 +151,19 @@ def _classify_names(relatives: list[str], truncated: bool, scan_errors: list[str
         kind = LAYOUT_IR_COLLECT
     elif uac_markers:
         kind = LAYOUT_UAC
-    elif truncated or scan_errors:
+    elif truncated or scan_errors or omitted:
         kind = LAYOUT_UNDETERMINED
     else:
         kind = LAYOUT_UNRECOGNIZED
     return {
         "kind": kind,
-        "ir_collect_markers": sorted(ir_markers),
-        "uac_markers": sorted(uac_markers),
-        "unmarked_subtrees": subtrees[:MAX_REPORTED_MARKERS],
+        "ir_collect_markers": [_reported(name) for name in sorted(ir_markers)],
+        "uac_markers": [_reported(name) for name in sorted(uac_markers)],
+        "unmarked_subtrees": [_reported(name) for name in subtrees[:MAX_REPORTED_MARKERS]],
         "unmarked_file_count": uncovered,
         "scanned_file_count": len(relatives),
         "truncated": truncated,
+        "omitted_name_count": omitted,
         "scan_errors": scan_errors,
         "basis": "file names only; file contents were not read",
         "note": _NOTES[kind],
@@ -187,3 +222,43 @@ def classify_zip_layout(zip_path: Path, max_files: int = MAX_LAYOUT_SCAN_FILES) 
     truncated = len(names) > max_files
     return _classify_names(names[:max_files], truncated, [])
 
+
+TAR_MEMBER_TOOLS_NOTE = (
+    "artifact-forensic archive-member tools read ZIP archives only. For raw artifacts in a "
+    "TAR, the analyst extracts it under the evidence roots and the extracted folder goes to "
+    "artifact-forensic as a folder."
+)
+
+
+@dataclass
+class NameLog:
+    """Bounded member names collected while an archive streams, for classification."""
+
+    limit: int
+    names: list[str] = field(default_factory=list)
+    omitted: int = 0
+
+    def add(self, name: str) -> None:
+        if len(self.names) >= self.limit:
+            return
+        cleaned = "/".join(part for part in name.split("/") if part not in {"", "."})
+        if not cleaned:
+            return
+        if is_classifiable(cleaned):
+            self.names.append(cleaned)
+        else:
+            self.omitted += 1
+
+
+def classify_member_names(
+    log: NameLog, max_files: int = MAX_LAYOUT_SCAN_FILES, scan_errors: list[str] | None = None
+) -> dict[str, Any]:
+    """Report the collector layout from archive member names read during a TAR stream.
+
+    The log holds file member names only; a caller sets its limit to
+    ``max_files + 1``, so an extra name marks the scan as truncated.
+    """
+    truncated = len(log.names) > max_files
+    result = _classify_names(log.names[:max_files], truncated, list(scan_errors or []), log.omitted)
+    result["member_tools_note"] = TAR_MEMBER_TOOLS_NOTE
+    return result

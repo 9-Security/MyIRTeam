@@ -10,6 +10,51 @@ incompatible tool, workflow, or schema field is a major change. See
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Added
+
+- `analyze_triage_zip` accepts `.tar`, `.tar.gz` and `.tgz` archives, such as the UAC
+  collections that Linux and macOS hosts produce, besides `.zip`. A TAR is read once as a
+  stream under the existing `IRCOLLECT_MAX_ZIP_*` size, member-count and compression-ratio
+  limits. Headers are parsed by the server itself rather than by Python's `tarfile`, whose
+  buffering and recursion differ between patch releases: a pax or GNU long-name record is
+  at most 64 KiB, at most 8 extension headers precede one member, each member's data is read
+  only up to its checked declared size, and every decompressed byte counts against a total
+  cap, so an oversized header or a gzip bomb is refused before it is buffered or written. A
+  negative or malformed size, a header that fails its checksum, a truncated archive or gzip
+  stream, an archive without its end-of-archive block, and a global pax header that would
+  rename or resize members (tar readers disagree on it), and a gzip stream whose CRC or
+  length trailer does not match
+  refuse the archive instead of ending it early without notice. Links, devices, FIFOs and
+  sparse files are skipped and counted in `archive_extraction.skipped_members_by_kind`, never
+  created; data after the end-of-archive marker, which tar never extracts, is reported in
+  `trailing_data_warning`. `input_layout` for a TAR comes from the member names read during
+  extraction and carries `member_tools_note`, since the artifact-forensic archive-member
+  tools read ZIPs only.
+
+### Changed
+
+- Archive member names that Windows cannot store no longer refuse the whole archive, in a
+  ZIP or a TAR. A reserved or control character, a Unicode format character (bidi or
+  zero-width), `%`, a `~` before a digit (the shape of an 8.3 short name), or a trailing dot
+  or space becomes `%XXXX`; a device name such as `aux` gets the prefix `%005F`; an
+  over-long name or path is shortened with a hash (lengths counted in UTF-16 units, as
+  Windows counts them), matching the engine's own archive intake. Each original folder gets
+  its own target folder: a file or folder whose name collides with another (by case, a
+  repeated TAR member, a file and a folder of one name, or a copy of a shortened name) gets
+  a `~dup-` suffix instead of overwriting or merging. `archive_extraction` reports
+  `renamed_member_count` and up to 20 `renamed_members`, each original shown as a quoted,
+  escaped string; it is evidence data, not a path. Absolute and `..` member paths still
+  refuse the archive.
+- `input_layout` leaves out of classification, and counts in the new `omitted_name_count`
+  field, any member name deeper than 64 folders, longer than 1,024 characters, or with a
+  component longer than 255 characters, and reports markers and subtrees cut to 200
+  characters. A crafted deep or long name in a ZIP or TAR can no longer make classification
+  use quadratic memory, flood the response, or, by being cut, invent a marker or change
+  which files a marker covers. A layout with no marker and an omitted name is
+  `undetermined`, not `unrecognized`.
+
 ## 1.8.5 — 2026-12-09
 
 ### Security

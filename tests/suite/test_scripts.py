@@ -51,6 +51,7 @@ SOURCE_SCRIPTS = (
     "tests/test_evtx_demo.py",
     "tests/test_listing_files.py",
     "tests/test_zip_central_directory.py",
+    "tests/test_tar_intake.py",
     "tests/test_community_files.py",
     "tests/test_ioc_export.py",
     "tests/test_translations.py",
