@@ -188,6 +188,27 @@ after the core workflow, and keep the two in step.
 
 ## Releases (maintainers)
 
+### Choosing the version number
+
+MyIRTeam follows [Semantic Versioning](https://semver.org/). The kind of change
+decides which part of `X.Y.Z` goes up:
+
+| Change | Part | Example |
+|---|---|---|
+| A security fix or a bug fix that keeps every tool, workflow, and schema field compatible | patch (`Z`) | 1.8.4 → 1.8.5 |
+| A new tool, workflow, input kind, schema field, or supported evidence format | minor (`Y`) | 1.8.5 → 1.9.0 |
+| A removed or renamed tool, workflow, or schema field, or any other change an existing client must adapt to | major (`X`) | 1.9.0 → 2.0.0 |
+
+- Release security fixes on their own as patch releases, so users can take them
+  without new features. Do not hold a security fix for the next minor release.
+- A release that mixes kinds takes the highest part: a feature with a bug fix is
+  a minor release.
+- A renamed tool that keeps its old name as an alias is a minor change; removing
+  the alias later is a major change.
+- Changes to documentation, tests, or CI alone do not need a release.
+
+### Release steps
+
 1. Set the version in `pyproject.toml`, `agent-manifest.json`
    (`project.core_version`), `core-mcp/server.py` (`CORE_VERSION`), and
    `server.json` (`version`), and rename `## Unreleased` in `CHANGELOG.md` to the

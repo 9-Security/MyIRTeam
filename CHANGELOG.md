@@ -2,9 +2,10 @@
 
 Notable changes to MyIRTeam. The version is the core contract version
 (`project.core_version` in `agent-manifest.json`); it follows
-[Semantic Versioning](https://semver.org/): a new tool, workflow, or field is a
-minor change, and a removed or incompatible tool, workflow, or schema field is a
-major change.
+[Semantic Versioning](https://semver.org/): a security or bug fix is a patch
+change, a new tool, workflow, or field is a minor change, and a removed or
+incompatible tool, workflow, or schema field is a major change. See
+[Choosing the version number](CONTRIBUTING.md#choosing-the-version-number).
 
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
