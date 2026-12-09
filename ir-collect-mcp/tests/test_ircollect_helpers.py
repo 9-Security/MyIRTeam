@@ -736,12 +736,12 @@ def main() -> None:
         with zipfile.ZipFile(collision, "w") as z:
             z.writestr("Case/File.txt", "one")
             z.writestr("case/file.TXT", "two")
-        try:
-            m._safe_extract_zip(collision, root / "out_collision")
-        except ValueError as exc:
-            assert "case-colliding" in str(exc)
-        else:
-            raise AssertionError("case-colliding ZIP members were not rejected")
+        # Case-colliding members both survive: the second gets a ~dup- suffix
+        # instead of overwriting the first or refusing the ZIP.
+        collided = m._safe_extract_zip(collision, root / "out_collision")
+        assert collided["extracted_file_count"] == 2
+        assert (root / "out_collision" / "Case" / "File.txt").read_text() == "one"
+        assert collided["renamed_member_count"] == 1
 
         symlink = root / "symlink.zip"
         with zipfile.ZipFile(symlink, "w") as z:

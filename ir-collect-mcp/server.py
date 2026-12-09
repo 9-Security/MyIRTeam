@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
+import zlib
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -118,13 +119,17 @@ from ir_collect.integrity import (  # noqa: F401
     ircollect_integrity_status,
     verified_engine,
 )
+from ir_collect.tarintake import safe_extract_tar, tar_kind  # noqa: F401
 from ir_collect.layout import (  # noqa: F401
     LAYOUT_IR_COLLECT,
     LAYOUT_MIXED,
     LAYOUT_UAC,
     LAYOUT_UNDETERMINED,
     LAYOUT_UNRECOGNIZED,
+    MAX_LAYOUT_SCAN_FILES,
+    NameLog,
     classify_input_layout,
+    classify_member_names,
     classify_zip_layout,
 )
 from ir_collect.shaping import (  # noqa: F401
@@ -378,8 +383,9 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
         p = validate_evidence_file(zip_path, cfg)
     except ValueError as exc:
         return {"error": str(exc)}
-    if p.suffix.lower() != ".zip":
-        return {"error": f"not a .zip file: {p}"}
+    archive_kind = "zip" if p.suffix.lower() == ".zip" else tar_kind(p)
+    if archive_kind is None:
+        return {"error": f"not a .zip, .tar, .tar.gz, or .tgz file: {p}"}
     try:
         source_zip_size = p.stat().st_size
         source_zip_digest_before = sha256_file(p)
@@ -388,20 +394,40 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
 
     # Member names alone: available even when extraction fails its limits, so a
     # ZIP the engine path cannot take can still go to member-level analysis.
-    input_layout = classify_zip_layout(p)
+    # For a TAR, names are read during the single extraction pass instead.
+    input_layout = classify_zip_layout(p) if archive_kind == "zip" else None
+    tar_names = NameLog(limit=MAX_LAYOUT_SCAN_FILES + 1)
     work = _new_work_dir(cfg)
     try:
         extract_dir = work / "extracted"
         try:
-            extraction = _safe_extract_zip(
-                p,
-                extract_dir,
-                max_zip_bytes=cfg.max_zip_bytes,
-                max_member_bytes=cfg.max_zip_member_bytes,
-                max_total_bytes=cfg.max_zip_total_bytes,
-            )
-        except (zipfile.BadZipFile, ValueError, OSError) as exc:
-            return {"error": f"could not extract ZIP: {exc}", "input_layout": input_layout}
+            if archive_kind == "zip":
+                extraction = _safe_extract_zip(
+                    p,
+                    extract_dir,
+                    max_zip_bytes=cfg.max_zip_bytes,
+                    max_member_bytes=cfg.max_zip_member_bytes,
+                    max_total_bytes=cfg.max_zip_total_bytes,
+                )
+            else:
+                extraction = safe_extract_tar(
+                    p,
+                    extract_dir,
+                    gzip_stream=archive_kind == "tar.gz",
+                    name_log=tar_names,
+                    max_archive_bytes=cfg.max_zip_bytes,
+                    max_member_bytes=cfg.max_zip_member_bytes,
+                    max_total_bytes=cfg.max_zip_total_bytes,
+                )
+        except (zipfile.BadZipFile, ValueError, OSError, EOFError, zlib.error) as exc:
+            if input_layout is None:
+                input_layout = classify_member_names(
+                    tar_names, scan_errors=[f"extraction stopped: {type(exc).__name__}"]
+                )
+            label = "ZIP" if archive_kind == "zip" else "TAR"
+            return {"error": f"could not extract {label}: {exc}", "input_layout": input_layout}
+        if input_layout is None:
+            input_layout = classify_member_names(tar_names)
         out_path = work / "summary.json"
         try:
             rc, out_txt, err_txt = run_ircollect(cfg, ["-analyze", str(extract_dir), str(out_path)])
@@ -801,15 +827,19 @@ def analyze_triage_zip(
     zip_path: str,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
-    """Analyze a collected triage ZIP (e.g. produced by IR_Collect `-c` on the USB
-    collection kit) end-to-end: preflight traversal, Windows names, case collisions,
-    symlinks, encryption, count, size, and compression ratio; stream validated members
-    to a private work dir; run IR_Collect offline analysis; and record source ZIP SHA-256
-    before and after. This is the convenience path for the collect-on-endpoint /
-    analyze-at-lab workflow — no manual unzip step. The ZIP must resolve under the
-    configured evidence roots and is never modified. input_layout reports, from member
-    names only and before extraction, whether IR_Collect or UAC markers were found, and
-    is returned with errors too (for example a ZIP over the extraction limits). For an
+    """Analyze a collected triage archive end-to-end: a ZIP (e.g. produced by IR_Collect
+    `-c` on the USB collection kit) or a .tar, .tar.gz, or .tgz (e.g. a UAC collection
+    from Linux or macOS). Refuse traversal and absolute member paths; enforce count, size,
+    and compression-ratio limits; refuse symlinks and encryption in a ZIP and skip links
+    and devices in a TAR; encode member names Windows cannot store and report them with
+    their original names (evidence data, not paths) in archive_extraction.renamed_members;
+    stream members to a private work dir; run IR_Collect offline analysis; and record the
+    source archive SHA-256 before and after (source_zip_* fields). This is the
+    convenience path for the collect-on-endpoint / analyze-at-lab workflow — no manual
+    extraction step. The archive must resolve under the configured evidence roots and is never modified. input_layout reports, from member
+    names only (for a TAR, the names read during extraction), whether IR_Collect or UAC
+    markers were found, and is returned with errors too (for example an archive over the
+    extraction limits). artifact-forensic archive-member tools read ZIPs only. For an
     unrecognized, undetermined, or mixed layout, inventory and parse the members with
     artifact-forensic. Guided Hunt matches are explicitly
     UNCONFIRMED LEADS that require correlation, not verdicts. Set

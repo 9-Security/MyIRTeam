@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import uuid
 import zipfile
@@ -11,6 +10,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ir_collect.config import Config, is_link_or_junction, resolve_untrusted
+from ir_collect.members import MemberNamer, split_member_name, utf16_units
+from ir_collect.members import shown_name as _shown
 from ir_collect.zipguard import open_bounded_zip
 from ir_collect.limits import (
     DEFAULT_MAX_ZIP_BYTES,
@@ -61,45 +62,16 @@ def validate_evidence_file(path_str: str, cfg: Config) -> Path:
     return p
 
 
-MAX_SHOWN_MEMBER_NAME = 160
-# Windows matches device names ignoring the extension and spaces before it.
-WINDOWS_RESERVED_NAMES = frozenset(
-    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
-    | {f"{prefix}{suffix}" for prefix in ("COM", "LPT") for suffix in (*"0123456789", "\u00b9", "\u00b2", "\u00b3")}
-)
-
-
-def _shown(name: str) -> str:
-    """A ZIP member name for an error message: quoted, escaped, and bounded."""
-    text = str(name)
-    if len(text) > MAX_SHOWN_MEMBER_NAME:
-        text = text[:MAX_SHOWN_MEMBER_NAME] + f"... ({len(str(name))} characters)"
-    return repr(text)
-
-
 def _normalize_zip_member(name: str, *, directory: bool = False) -> str:
-    """Normalize a ZIP path for a private Windows work directory."""
-    candidate = str(name or "").replace("\\", "/")
-    if directory:
-        candidate = candidate.rstrip("/")
-    if not candidate or "\x00" in candidate:
-        raise ValueError("ZIP member path is empty or contains a NUL byte.")
-    if candidate.startswith("/") or re.match(r"^[A-Za-z]:", candidate):
-        raise ValueError(f"unsafe ZIP member path (absolute): {_shown(name)}")
-    parts = candidate.split("/")
-    if any(part in {"", ".", ".."} for part in parts):
-        raise ValueError(f"unsafe ZIP member path (traversal): {_shown(name)}")
-    for part in parts:
-        if (
-            any(character in part for character in '<>:"|?*')
-            or any(ord(character) < 32 for character in part)
-            or part.endswith((" ", "."))
-        ):
-            raise ValueError(f"unsafe ZIP member path (Windows name): {_shown(name)}")
-        stem = part.split(".", 1)[0].rstrip(" ")
-        if stem.upper() in WINDOWS_RESERVED_NAMES:
-            raise ValueError(f"unsafe ZIP member path (reserved name): {_shown(name)}")
-    return PurePosixPath(candidate).as_posix()
+    """Split a ZIP path and refuse absolute or traversal names.
+
+    Kept for callers that only need the refusal; extraction itself maps names
+    through ``MemberNamer``, which also encodes names Windows cannot store.
+    """
+    parts = split_member_name(name)
+    if not parts:
+        raise ValueError(f"ZIP member path is empty: {_shown(name)}")
+    return "/".join(parts)
 
 
 def _zip_info_is_symlink(info: zipfile.ZipInfo) -> bool:
@@ -167,15 +139,11 @@ def _safe_extract_zip(
         infos = archive.infolist()
         if len(infos) > max_members:
             raise ValueError(f"ZIP contains {len(infos)} members; maximum is {max_members}.")
-        prepared: list[tuple[zipfile.ZipInfo, str]] = []
-        seen: set[str] = set()
+        prepared: list[tuple[zipfile.ZipInfo, str | None]] = []
+        namer = MemberNamer(utf16_units(str(dest)))
         declared_total = 0
         for info in infos:
-            normalized = _normalize_zip_member(info.filename, directory=info.is_dir())
-            folded = normalized.casefold()
-            if folded in seen:
-                raise ValueError(f"duplicate or case-colliding ZIP member: {_shown(normalized)}")
-            seen.add(folded)
+            normalized = info.filename
             if _zip_info_is_symlink(info):
                 raise ValueError(f"symbolic-link ZIP members are not accepted: {_shown(normalized)}")
             unix_type = (info.external_attr >> 16) & 0o170000
@@ -202,13 +170,18 @@ def _safe_extract_zip(
                     f"ZIP declared extraction size exceeds IRCOLLECT_MAX_ZIP_TOTAL_BYTES="
                     f"{max_total_bytes}."
                 )
-            prepared.append((info, normalized))
+            prepared.append((info, namer.directory(info.filename) if info.is_dir() else namer.file(info.filename)))
 
         dest.mkdir(parents=True, exist_ok=True)
         actual_total = 0
         extracted_files = 0
-        for info, normalized in prepared:
-            target = dest.joinpath(*PurePosixPath(normalized).parts)
+        for info, relative in prepared:
+            normalized = info.filename
+            if relative is None:
+                continue
+            target = dest.joinpath(*PurePosixPath(relative).parts)
+            if not target.resolve().is_relative_to(dest):
+                raise ValueError(f"ZIP member resolved outside the work folder: {_shown(normalized)}")
             if info.is_dir():
                 target.mkdir(parents=True, exist_ok=True)
                 continue
@@ -237,11 +210,13 @@ def _safe_extract_zip(
                 )
             extracted_files += 1
     return {
+        "archive_format": "zip",
         "archive_size_bytes": archive_size,
         "member_count": len(infos),
         "extracted_file_count": extracted_files,
         "declared_uncompressed_bytes": declared_total,
         "extracted_bytes": actual_total,
+        **namer.report(),
         "safety_limits": {
             "max_zip_bytes": max_zip_bytes,
             "max_member_bytes": max_member_bytes,

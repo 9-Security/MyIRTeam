@@ -17,11 +17,13 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import types
 from typing import Any
@@ -187,6 +189,43 @@ def check_offline_tools(m: types.ModuleType, temp: Path) -> None:
         assert zipped["data"]["archive_extraction"]["extracted_bytes"] == len("name\nx.exe\n")
         assert "changed during offline analysis" not in json.dumps(zipped["data"].get("load_warnings", []))
         assert zipped["data"]["input_layout"]["kind"] == "unrecognized"
+
+        # --- a UAC .tar.gz goes through the same tool: names Windows cannot
+        # store are encoded, links are skipped, and the layout comes from the
+        # member names read during the single extraction pass.
+        uac_tar = evidence / "uac-web01-linux-20261210.tar.gz"
+        with tarfile.open(uac_tar, "w:gz") as tar:
+            for name, payload in (("uac.log", b"UAC"), ("[root]/home/u/a:b.txt", b"colon")):
+                info = tarfile.TarInfo(name)
+                info.size = len(payload)
+                tar.addfile(info, io.BytesIO(payload))
+            link = tarfile.TarInfo("[root]/etc/localtime")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "/usr/share/zoneinfo/UTC"
+            tar.addfile(link)
+        calls_before = len(engine.calls)
+        tarred = assert_envelope(m.analyze_triage_zip(str(uac_tar)), "analyze_triage_zip", "triage_zip", "SUCCESS")
+        assert len(engine.calls) == calls_before + 1 and engine.calls[-1][0] == "-analyze"
+        extraction = tarred["data"]["archive_extraction"]
+        assert extraction["archive_format"] == "tar.gz"
+        assert extraction["renamed_member_count"] == 1
+        assert extraction["skipped_members_by_kind"] == {"symbolic_link": 1}
+        assert tarred["data"]["input_layout"]["kind"] == "uac"
+        assert "ZIP archives only" in tarred["data"]["input_layout"]["member_tools_note"]
+        tar_provenance = tarred["data"]["provenance"]
+        assert tar_provenance["source_zip_sha256_before"] == hashlib.sha256(uac_tar.read_bytes()).hexdigest()
+        bad_tar = evidence / "broken.tgz"
+        bad_tar.write_bytes(b"not gzip")
+        broken_tar = m.analyze_triage_zip(str(bad_tar))["data"]
+        assert "could not extract TAR" in broken_tar["error"]
+        assert broken_tar["input_layout"]["kind"] == "undetermined", broken_tar
+        # A truncated gzip stream is an extraction error with a layout, not an exception.
+        bad_tar.write_bytes(uac_tar.read_bytes()[:3])
+        truncated = m.analyze_triage_zip(str(bad_tar))["data"]
+        assert "could not extract TAR" in truncated["error"], truncated
+        assert truncated["input_layout"]["kind"] == "undetermined", truncated
+        bad_tar.unlink()
+        uac_tar.unlink()
 
         # --- correlate_hosts / expand_investigation_graph
         correlated = assert_envelope(
