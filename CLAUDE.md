@@ -8,13 +8,21 @@ The authoritative rules are `AGENTS.md`, `BOOTSTRAP.md`, `AI_AGENT_GUIDE.md`,
 At the start of every investigation chat:
 
 1. Call `myirteam-core/resolve_investigation_intent` with the complete user
-   request. Pass `input_kind` and the presence-only path fields when the user has
-   supplied an explicit target.
+   request. Pass `input_kind` (such as `live_host`, `artifact_folder`, `triage_zip`,
+   `unix_collection`, or `analysis_report`) and the presence-only path fields when
+   the user has supplied an explicit target.
 2. If the resolver returns a workflow without missing inputs, do not ask for
    confirmation. Call `myirteam-core/get_workflow`, then execute that workflow.
 3. A generic request such as "幫我分析電腦有沒有異常" targets the Windows host
    running `local-forensic` and uses `infection-investigation` without asking for
-   an evidence upload or target clarification.
+   an evidence upload or target clarification. Requests that name a Linux, macOS, or
+   other Unix host (or pass `input_kind="unix_collection"`) route to `deep-analysis`
+   and require an explicit `input_path`. If the user's request is about a Linux,
+   macOS, or other non-Windows host, never run live triage or collection on this
+   Windows host: if the resolver returns a live-host workflow for such a request, do
+   not execute it; ask for the collection path and call
+   `myirteam-core/resolve_investigation_intent` again with
+   `input_kind="unix_collection"`.
 4. Use `response_format="evidence_v1"` for every evidence-server call.
 5. Workflow prompts such as `/mcp__myirteam-core__infection-investigation` are
    only shortcuts: they still start with step 1, and the resolver result wins.

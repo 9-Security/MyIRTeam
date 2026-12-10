@@ -24,6 +24,7 @@ DIALOG_REPORT_COMPLETE
 
 ## 規則
 
+- 此流程僅適用於這台 live Windows 主機。若使用者的請求針對 Linux、macOS 或其他非 Windows 主機，不得執行此流程或在這台 Windows 主機上執行現場採集；請詢問收集結果路徑，並以 `input_kind="unix_collection"` 重新呼叫 `myirteam-core/resolve_investigation_intent`。
 - `<path>` 必須是明確單一檔案。
 - 不執行、刪除、隔離、上傳或修改檔案。
 - 不做全磁碟搜尋。

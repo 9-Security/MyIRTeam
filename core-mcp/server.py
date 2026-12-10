@@ -130,6 +130,24 @@ def resolve_input_kind(
     return None, "unresolved"
 
 
+def _mask_ignore_phrases(text: str, ignore_phrases: Any) -> str:
+    """Remove a route's ignore_phrases from casefolded text, longest first."""
+    if not isinstance(ignore_phrases, list) or not ignore_phrases:
+        return text
+    normalized_phrases = list(
+        dict.fromkeys(
+            phrase
+            for item in ignore_phrases
+            if (phrase := str(item or "").casefold())
+        )
+    )
+    normalized_phrases.sort(key=len, reverse=True)
+    masked = text
+    for phrase in normalized_phrases:
+        masked = masked.replace(phrase, " \x00 ")
+    return masked
+
+
 def resolve_investigation_intent_impl(
     user_request: str,
     input_kind: str = "auto",
@@ -179,9 +197,10 @@ def resolve_investigation_intent_impl(
         # end of a request while still refusing "a virustotal".
         request_text = str(user_request or "").casefold() + " "
         for route in route_rows:
+            route_text = _mask_ignore_phrases(request_text, route.get("ignore_phrases"))
             for keyword in route.get("keywords", []):
                 normalized_keyword = str(keyword or "").casefold()
-                if normalized_keyword and normalized_keyword in request_text:
+                if normalized_keyword and normalized_keyword in route_text:
                     selected = route
                     matched_by = "keyword"
                     matched_signal = str(keyword)
@@ -451,8 +470,10 @@ def resolve_investigation_intent(
 
     Call this at the start of every investigation chat. input_kind can explicitly
     identify live_host, event, live_file, artifact_folder, triage_zip,
-    analysis_report, offline_artifact, archive_member, or offline_file; auto uses
-    ordered multilingual keyword rules. Paths are checked only for presence and are
+    unix_collection, analysis_report, offline_artifact, archive_member, or
+    offline_file; auto uses ordered multilingual keyword rules (masking each
+    route's ignore_phrases longest-first with a separator no keyword can span before matching
+    that route's keywords). Paths are checked only for presence and are
     never opened. resolved_input_kind is the explicit kind, or the only kind the
     matched route declares; otherwise it is null with input_kind_resolution
     "unresolved", and the agent settles the kind from the supplied input. It is
@@ -690,7 +711,7 @@ def infer_prompt_input_kind(spec: dict[str, Any], arguments: dict[str, Any]) -> 
     if len(kinds) == 1:
         return kinds[0]
     path = str(arguments.get("input_path") or "").strip().lower()
-    if "triage_zip" in kinds and path.endswith(".zip"):
+    if "triage_zip" in kinds and path.endswith((".zip", ".tar", ".tar.gz", ".tgz")):
         return "triage_zip"
     if "analysis_report" in kinds and path.endswith(".json"):
         return "analysis_report"

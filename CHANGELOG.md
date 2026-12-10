@@ -41,6 +41,39 @@ Changes to the standalone ledger package are listed in
   and size), and `not_parsed_by_engine`, the content the pinned engine indexes without
   parsing (systemd journal entries, binary wtmp/btmp/lastlog, macOS unified logs, FSEvents,
   TCC, KnowledgeC, browser history). A summary without UAC has `uac: null`.
+- `unix_collection` `input_kind` on the `deep-analysis` route in `agent-manifest.json`
+  (accepted explicitly by `resolve_investigation_intent`; the `deep-analysis` MCP prompt
+  maps `.zip`, `.tar`, `.tar.gz`, and `.tgz` paths to `triage_zip` so Windows TAR
+  collections are not assumed to be Unix, and `input_layout.kind` decides whether an archive
+  is UAC), plus targeted routing keywords for Unix hosts (including `my mac`, `this mac`,
+  `freebsd`, `openbsd`, `netbsd`, `dragonfly bsd`, `solaris`, `aix server`, and zh-TW Mac
+  phrases), UAC packages, systemd journal / `var/log/journal`, `auth.log`, `bash_history`,
+  `wtmp`/`btmp`, and Traditional Chinese UAC and journal wording, paired with per-route
+  `ignore_phrases` masking (longest phrase first, replaced with a separator that no keyword can span, only before
+  matching that route's `keywords`) so benign phrases such as `mac address`, `hmac`,
+  `this machine`, `wsl ubuntu`, `docker desktop`, `docker debian image`, and `red team` do
+  not trigger false matches or suppress strong signals in the same request. Requests with
+  `unix_collection` or Unix wording route to `deep-analysis` and require `input_path`; live
+  Windows workflows also carry an explicit precondition forbidding live collection on this
+  Windows host when the user's request is about a Linux, macOS, or other non-Windows host.
+- UAC analysis branch and TAR integrity gates in `workflows/deep-analysis.json` and its
+  workflow/guide docs (`workflows/README.md`, `AI_AGENT_GUIDE*.md`, `AGENTS*.md`, and the
+  AGY adapter): `.tar`, `.tar.gz`, and `.tgz` triage archives (including `unix_collection`
+  inputs) pass the same `<archive>.sha256` sidecar gate and `analyze_triage_zip` dispatch as
+  ZIPs; when `input_layout.kind` is `uac` and the engine returns facts, keep the engine
+  result (facts, cross-host correlation, attack-path graph, and Guided Hunt apply as for an
+  IR_Collect case), report the `uac` block (`collection_claims` as unverified claims from
+  `uac.log`, plus `parse_coverage`), list `not_parsed_by_engine` as a coverage limitation
+  (never as evidence that activity did not occur), never route UAC collections to
+  Windows-only `artifact-forensic` (keeping a UAC collection with no engine or no engine
+  facts as a coverage limitation before any raw-artifact fallback, and following the UAC
+  branch for the UAC part of `mixed` layouts), and guide the calling AI on Unix fact sources
+  (`UacAuth`, `UacJournalEvent`, account, shell history, persistence, process, network) and
+  auth `Origin` values (`verified`, `unverified`, or empty for text `auth.log`/`syslog`
+  rows; read `Origin` from its column, never from `Details`; any non-`verified` row or row
+  flagged `user_suspicious` or `remote_ambiguous` is a lead only because local users can
+  forge rows with `logger` and remote clients can forge user names; even `verified` rows are
+  facts to corroborate, not verdicts).
 
 ### Fixed
 
@@ -70,6 +103,14 @@ Changes to the standalone ledger package are listed in
   use quadratic memory, flood the response, or, by being cut, invent a marker or change
   which files a marker covers. A layout with no marker and an omitted name is
   `undetermined`, not `unrecognized`.
+- Updated `agent-manifest.json`, `server.json`, MCP server instructions, `README.md`,
+  `README.zh-TW.md`, `AI_AGENT_GUIDE*.md`, `AGENTS*.md`, `BOOTSTRAP.md`, `CLAUDE.md`,
+  `ir-collect-mcp/DESIGN*.md`, and server READMEs to reflect actual platform coverage:
+  live triage is Windows only; offline analysis covers Windows artifacts plus Linux/macOS
+  UAC collections through the IR_Collect engine (not claiming macOS unified logs, disk
+  images, or memory analysis); and `9SEC_EvidW.exe`'s Windows-only requirement applies to
+  the host running the executable while analyzed evidence may come from Windows or
+  Linux/macOS.
 
 ## 1.8.5 — 2026-12-09
 

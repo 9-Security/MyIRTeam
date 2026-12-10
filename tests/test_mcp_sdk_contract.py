@@ -125,6 +125,10 @@ async def check_core(core, mode: str) -> None:
 
         zip_prompt = await client.get_prompt("deep-analysis", {"input_path": "evidence/x.ZIP"})
         assert 'input_kind="triage_zip"' in zip_prompt.messages[0].content.text
+        tar_prompt = await client.get_prompt("deep-analysis", {"input_path": "evidence/uac-web01-linux.tar.gz"})
+        assert 'input_kind="triage_zip"' in tar_prompt.messages[0].content.text
+        win_tar_prompt = await client.get_prompt("deep-analysis", {"input_path": "evidence/windows-ircollect.tar.gz"})
+        assert 'input_kind="triage_zip"' in win_tar_prompt.messages[0].content.text
         folder_prompt = await client.get_prompt("deep-analysis", {"input_path": "evidence/case1"})
         assert 'input_kind="artifact_folder"' in folder_prompt.messages[0].content.text
 

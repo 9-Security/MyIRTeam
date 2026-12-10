@@ -28,6 +28,7 @@ DIALOG_REPORT_COMPLETE
 
 ## 不可變限制
 
+- 此流程僅適用於這台 live Windows 主機。若使用者的請求針對 Linux、macOS 或其他非 Windows 主機，不得執行此流程或在這台 Windows 主機上執行現場採集；請詢問收集結果路徑，並以 `input_kind="unix_collection"` 重新呼叫 `myirteam-core/resolve_investigation_intent`。
 - 只能使用目前對話中的 `local-forensic` MCP 證據。
 - 不建立 Subagent、不使用 Shell、不讀取舊報告或 AGY 內部檔案。
 - 不得因 Event ID 命中直接宣告入侵。

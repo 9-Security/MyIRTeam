@@ -267,13 +267,178 @@ def test_unverified_engine_falls_back_to_raw_artifacts() -> None:
     assert "all_inputs_routed_without_engine" in layout["description"]
 
 
+def test_tar_archives_go_through_sidecar_gate_and_dispatch() -> None:
+    states = load_states("deep-analysis")
+    archive_phrase = "triage archive (ZIP, TAR, TAR.GZ or TGZ, including a `unix_collection` input)"
+
+    gate_desc = states["engine-gate-decision"]["description"]
+    assert archive_phrase in gate_desc
+    assert "<archive>.sha256" in gate_desc
+    assert "never take verified_without_zip for a TAR" in gate_desc
+    assert "triage ZIP" not in gate_desc
+
+    unavailable_desc = states["engine-unavailable-decision"]["description"]
+    assert archive_phrase in unavailable_desc
+    assert "triage ZIP" not in unavailable_desc
+
+    sidecar_states = (
+        "artifact-preflight",
+        "sidecar-discovery",
+        "sidecar-presence-decision",
+        "verify-sidecar",
+        "sidecar-integrity-decision",
+        "engine-free-preflight",
+        "engine-free-sidecar-discovery",
+        "engine-free-sidecar-presence-decision",
+        "engine-free-verify-sidecar",
+        "engine-free-sidecar-integrity-decision",
+    )
+    for state_id in sidecar_states:
+        desc = states[state_id]["description"]
+        assert archive_phrase in desc, state_id
+        assert "triage ZIP" not in desc, state_id
+
+    for state_id in (
+        "sidecar-discovery",
+        "sidecar-presence-decision",
+        "verify-sidecar",
+        "engine-free-sidecar-discovery",
+        "engine-free-sidecar-presence-decision",
+        "engine-free-verify-sidecar",
+    ):
+        assert "<archive>.sha256" in states[state_id]["description"], state_id
+
+    dispatch_condition = states["offline-analysis"]["condition"]
+    for marker in (".zip", ".tar", ".tar.gz", ".tgz", "analyze_triage_zip", "sidecar gate"):
+        assert marker in dispatch_condition, marker
+
+
+def test_deep_analysis_uac_branch() -> None:
+    states = load_states("deep-analysis")
+    unavailable_desc = states["engine-unavailable-decision"]["description"]
+    assert unavailable_desc.index("A UAC collection") < unavailable_desc.index("Non-UAC folders and ZIPs")
+    assert "never sent to artifact-forensic" in unavailable_desc
+    assert "never as evidence that activity did not occur" in unavailable_desc
+
+    description = states["input-layout-decision"]["description"]
+    assert description.index("A UAC collection") < description.index("For non-UAC inputs")
+    assert description.index("with no engine, record it as a coverage limitation") < description.index(
+        "Route every non-UAC folder and ZIP"
+    )
+    for marker in (
+        "input_layout.kind is uac",
+        "attack-path",
+        "Guided Hunt",
+        "uac block",
+        "collection_claims",
+        "unverified claims from uac.log",
+        "parse_coverage",
+        "not_parsed_by_engine",
+        "never as evidence that activity did not occur",
+        "only Windows parsers",
+        "never send a UAC collection to the raw route",
+        "uac branch",
+        "UacAuth",
+        "UacJournalEvent",
+        "Origin",
+        "verified",
+        "unverified",
+        "empty (text auth.log/syslog rows)",
+        "read Origin from its column, never from Details",
+        "whose Origin is not verified (including unverified or empty rows)",
+        "logger",
+        "remote client can forge a user name",
+        "facts to corroborate, not verdicts",
+        "sshd/sudo/su/login",
+        "user_suspicious",
+        "remote_ambiguous",
+        "leads only",
+    ):
+        assert marker in description, marker
+
+
+def test_live_workflows_reject_non_windows_hosts() -> None:
+    for workflow_id in ("infection-investigation", "event-investigation", "file-investigation"):
+        workflow = json.loads((ROOT / "workflows" / f"{workflow_id}.json").read_text(encoding="utf-8"))
+        initial = next(state for state in workflow["states"] if state["id"] == workflow["initial_state"])
+        condition = str(initial.get("condition", ""))
+        prohibited_text = "\n".join(workflow.get("prohibited_actions", []))
+        for marker in (
+            "live Windows host",
+            "Linux, macOS, or other non-Windows host",
+            "do not execute this workflow",
+            "live collection on this Windows host",
+            "collection path",
+            "myirteam-core/resolve_investigation_intent",
+            'input_kind="unix_collection"',
+        ):
+            assert marker in condition, (workflow_id, "condition", marker)
+        for marker in (
+            "Linux, macOS, or other non-Windows host",
+            "live collection on this Windows host",
+            "collection path",
+            "myirteam-core/resolve_investigation_intent",
+            'input_kind="unix_collection"',
+        ):
+            assert marker in prohibited_text, (workflow_id, "prohibited_actions", marker)
+
+
+def test_deep_analysis_excludes_uac_and_tar_from_zip_enrichment() -> None:
+    states = load_states("deep-analysis")
+    enrichment = states["archive-enrichment-decision"]["description"]
+    for marker in (
+        "non-UAC ZIP",
+        "Never send a UAC collection or a TAR, TAR.GZ, or TGZ archive",
+        "ZIP-only artifact-forensic archive tools",
+    ):
+        assert marker in enrichment, marker
+    layout = states["input-layout-decision"]["description"]
+    assert "never send a UAC collection to the raw route or the engine ZIP enrichment check" in layout
+
+
+def test_deep_analysis_handles_non_uac_tar_without_engine_facts() -> None:
+    states = load_states("deep-analysis")
+    for state_id in ("engine-unavailable-decision", "input-layout-decision"):
+        desc = states[state_id]["description"]
+        for marker in (
+            "artifact-forensic reads only ZIP archives",
+            "non-UAC TAR, TAR.GZ, or TGZ archive without engine facts",
+            "coverage limitation",
+            "not sent to the raw route",
+        ):
+            assert marker in desc, (state_id, marker)
+
+
+def test_deep_analysis_handles_engine_free_uac_collections() -> None:
+    states = load_states("deep-analysis")
+    for state_id in ("engine-unavailable-decision", "input-layout-decision"):
+        desc = states[state_id]["description"]
+        for marker in (
+            "When the engine is unavailable there is no input_layout",
+            "uac.log at its top level",
+            "UAC, Linux, or macOS collection",
+            "Windows raw-folder route",
+            "coverage limitation",
+        ):
+            assert marker in desc, (state_id, marker)
+    folder_decision = states["raw-folder-artifact-decision"]["description"]
+    assert "uac.log at the folder's top level" in folder_decision
+    assert "treat the folder as a UAC collection" in folder_decision
+
+
 def main() -> None:
     test_engine_preflight_is_gated_on_a_matching_pin()
     test_zip_sidecar_path_fails_closed()
     test_analysis_is_reachable_only_through_the_gates()
     test_unparsed_layouts_route_to_artifact_forensic()
     test_unverified_engine_falls_back_to_raw_artifacts()
-    print("workflow gate tests passed (5 cases).")
+    test_tar_archives_go_through_sidecar_gate_and_dispatch()
+    test_deep_analysis_uac_branch()
+    test_live_workflows_reject_non_windows_hosts()
+    test_deep_analysis_excludes_uac_and_tar_from_zip_enrichment()
+    test_deep_analysis_handles_non_uac_tar_without_engine_facts()
+    test_deep_analysis_handles_engine_free_uac_collections()
+    print("workflow gate tests passed (11 cases).")
 
 
 if __name__ == "__main__":

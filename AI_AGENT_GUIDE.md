@@ -86,18 +86,24 @@ Shell, PowerShell, Python, or a tool's CLI.
 
 ### `ir-collect`
 
-- Target: collected artifact folders, triage ZIPs, or existing IR_Collect JSON
-  reports.
+- Target: collected Windows artifact folders, triage ZIPs, Linux/macOS UAC
+  collections (folders, `.tar`, `.tar.gz`, `.tgz`, or ZIP), or existing
+  IR_Collect JSON reports.
 - Entry point: `ir-collect-mcp/server.py` (implementation modules are in
   `ir-collect-mcp/ir_collect/`).
 - Nature: offline analysis. Input paths must be under
   `IRCOLLECT_EVIDENCE_ROOTS`, and the configured IR_Collect SHA-256 pin is
   re-verified before every engine-backed operation.
 - Capabilities: facts, ATT&CK Guided Hunt leads, cross-host correlation, and
-  multi-hop investigation graphs. ZIPs are first extracted with bounded, safe
-  streaming, recording the source SHA-256 before and after. When the source or
-  entity count maps are missing, the response is explicitly marked
-  `coverage_reporting=UNAVAILABLE`, which does not mean the artifact is absent.
+  multi-hop investigation graphs across IR_Collect Windows output and
+  Linux/macOS UAC collections (not macOS unified logs, disk images, or memory
+  analysis). Archives (ZIP and `.tar`/`.tar.gz`/`.tgz`) are first extracted with
+  bounded, safe streaming, recording the source SHA-256 before and after. UAC
+  summaries include a `uac` block (`collection_claims` as unverified claims from
+  `uac.log`, `parse_coverage`, and `not_parsed_by_engine`). When the source or
+  entity count maps are missing, the
+  response is explicitly marked `coverage_reporting=UNAVAILABLE`, which does not
+  mean the artifact is absent.
 - Responses: the shared Evidence Envelope `evidence_v1` by default, keeping
   IR_Collect provenance. Old clients can pass `response_format="legacy"`
   explicitly only after the operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`
@@ -117,12 +123,14 @@ Shell, PowerShell, Python, or a tool's CLI.
 
 ### `artifact-forensic`
 
-- Target: offline `.evtx`, executables, or other explicit files under
+- Target: offline Windows `.evtx`, executables, or other explicit files under
   `ARTIFACT_EVIDENCE_ROOTS`.
 - Entry point: `artifact-forensic-mcp/server.py` (implementation modules are in
   `artifact-forensic-mcp/artifact_forensic/`).
-- Nature: a read-only Windows Hayabusa/capa/YARA capability pack. It never
-  executes samples and offers no live analysis or rule updates.
+- Nature: a read-only Windows EZ Tools/Hayabusa/capa/YARA capability pack
+  (Windows parsers only; never used as a raw-artifact fallback for Linux/macOS
+  UAC collections). It never executes samples and offers no live analysis or
+  rule updates.
 - Capabilities: `get_artifact_forensic_info` verifies versions and SHA-256;
   `inventory_evidence_path` builds a bounded metadata/hash manifest;
   `inventory_archive_members` inventories ZIP members, candidate artifact types,
@@ -211,16 +219,33 @@ A natural-language request must first go to
 always routes to `infection-investigation` on the current `local-forensic` host
 and asks for no evidence upload; this does not authorize
 `collect_triage_package`. Ask the user only for the fields the resolver reports
-as missing inputs.
+as missing inputs. Requests naming a Linux, macOS, or other Unix host, UAC
+collection, or `input_kind="unix_collection"` route to `deep-analysis` and
+require `input_path`. If the user's request is about a Linux, macOS, or other
+non-Windows host, never run live triage or collection on this Windows host: if
+the resolver returns a live-host workflow (such as `infection-investigation`)
+for such a request, do not execute it; ask for the collection path and call
+`myirteam-core/resolve_investigation_intent` again with
+`input_kind="unix_collection"`.
 
 The resolver reports the input kind in `resolution.resolved_input_kind`, with
 `input_kind_resolution` saying where it came from: `explicit` (the caller passed
 `input_kind`), `single_route_kind` (the matched route declares only one kind,
 such as `live_host` or `event`), or `unresolved` (`null`; for example
-`deep-analysis`, which accepts a folder, a triage ZIP, or a report). The resolver
-never guesses a kind from a path suffix or a keyword. When it is unresolved, the
-agent decides the kind from the supplied input and still runs every
-input-specific gate, such as the ZIP sidecar check.
+`deep-analysis`, which accepts `artifact_folder`, `triage_zip`,
+`unix_collection`, or `analysis_report`). The resolver
+never guesses a kind from a path suffix or a keyword. In the MCP prompt layer,
+the `deep-analysis` prompt maps `.zip`, `.tar`, `.tar.gz`, and `.tgz` paths to
+`triage_zip` (the archive kind dispatched to `analyze_triage_zip`) and `.json`
+paths to `analysis_report`, leaving other paths as `artifact_folder`;
+`unix_collection` stays an explicit `input_kind` only, and whether an archive
+holds UAC or Windows content is decided from `input_layout.kind`. When it is
+unresolved, the agent decides the kind from the supplied input and still runs
+every input-specific gate, such as the triage-archive sidecar check. When
+matching with `input_kind="auto"`, a route's optional `ignore_phrases` are
+masked out (longest phrase first, replaced with a separator that no keyword can span) only before
+checking that route's `keywords`, so other keywords in the same request, other
+routes, and explicit `input_kind` routing are unaffected.
 
 ### `infection-investigation`
 
@@ -292,9 +317,11 @@ Use for: an explicit single Windows file path provided by the user.
 
 ### `deep-analysis`
 
-Use for: an extracted IR_Collect case, a UAC collection, a triage ZIP, or a
-package from another collector such as KAPE or Velociraptor. The engine builds
-facts only from IR_Collect output and UAC collections; step 5 routes other
+Use for: an extracted IR_Collect case, a Linux/macOS UAC collection (folder,
+`.tar`, `.tar.gz`, `.tgz`, or ZIP; `input_kind="unix_collection"`), a triage
+ZIP, or a package from another collector such as KAPE or Velociraptor. The
+engine builds facts only from IR_Collect output and UAC collections (not macOS
+unified logs, disk images, or memory analysis); step 5 routes other Windows
 packages to `artifact-forensic`.
 
 1. `get_ircollect_info` confirms the exe, version, SHA-256, schema, and evidence
@@ -303,61 +330,105 @@ packages to `artifact-forensic`.
    run. Ingest existing IR_Collect JSON reports with `ingest_analysis_report` only
    when the `ir-collect` server is loaded; otherwise record them as unanalyzed.
    Ingested reports keep their own engine facts, Guided Hunt leads, and
-   correlation. Folders and ZIPs analyzed from raw artifacts get no engine facts
-   or Guided Hunt; new cross-host correlation and graph expansion are unavailable.
-   On this path the run still does step 2 for every ZIP, skips the engine analysis
-   in step 3 but still uses `ingest_analysis_report` there when the `ir-collect`
-   server is loaded, skips step 6, and in step 5 routes every folder and ZIP
+   correlation. A UAC collection, or any input whose layout is `uac` (including
+   a `unix_collection` input), is never sent to `artifact-forensic`, which has
+   only Windows parsers; with no engine it is recorded as a coverage limitation,
+   never as evidence that activity did not occur. When the engine is unavailable
+   there is no `input_layout`: treat a folder or archive with `uac.log` at its
+   top level, or one the user calls a UAC, Linux, or macOS collection, as a UAC
+   collection (never sent to the Windows raw-folder route, recorded as a coverage
+   limitation). Because `artifact-forensic` reads only ZIP archives, a non-UAC
+   TAR, TAR.GZ, or TGZ archive without engine facts is likewise recorded as a
+   coverage limitation and not sent to the raw route. Non-UAC folders and ZIPs
+   analyzed from raw artifacts get no engine facts or Guided Hunt; new
+   cross-host correlation and graph expansion are unavailable. On this path the
+   run still does step 2 for every triage archive, skips the engine analysis in
+   step 3 but still uses `ingest_analysis_report` there when the `ir-collect`
+   server is loaded, skips step 6, and in step 5 routes non-UAC folders and ZIPs
    straight to raw-artifact analysis (no `input_layout`). State all four
    limitations. When the engine is verified, continue with steps 2–6 below.
-2. For a ZIP, first record the artifact-forensic versions, integrity, roots,
-   and limits with `get_artifact_forensic_info`, then inventory the ZIP's parent
+2. For a triage archive (ZIP, TAR, TAR.GZ, or TGZ, including a `unix_collection`
+   input), first record the artifact-forensic versions, integrity, roots, and
+   limits with `get_artifact_forensic_info`, then inventory the archive's parent
    directory with `inventory_evidence_path` (`recursive=false`) to find the
-   adjacent `<zip>.sha256` (name compared case-insensitively). When it exists,
-   verify it with `verify_sha256_manifest`. Stop when the inventory is incomplete
-   or the ZIP does not have one clean `MATCH`; never analyze a ZIP that failed
-   verification. With several ZIPs, check every one before analyzing any.
-3. Use `analyze_artifact_folder` for folders and `analyze_triage_zip` for ZIPs
-   (verified engine only). When the `ir-collect` server is loaded, use
-   `ingest_analysis_report` for an existing IR_Collect JSON report (ingestion does
-   not run the engine).
-4. When the bounded `analyze_triage_zip` response cannot confirm raw artifact
-   coverage or targeted verification is needed (verified engine only), use
-   `inventory_archive_members` to get each category's `PRESENT`/`NOT_OBSERVED`
-   status and the parseable and blocked counts, then find the exact member. For
-   engine-unavailable ZIPs and other ZIP raw-artifact analysis, use
-   `inventory_archive_members` and the ZIP-member tools the same way. Use
-   `parse_archive_member_with_eztools` for structured artifacts,
-   `analyze_evtx_archive_member_with_hayabusa` for EVTX rule corroboration, and
-   `inspect_archive_member_binary`, `analyze_archive_member_with_capa`, and
-   `scan_archive_member_with_yara` for executables as needed. Never send a ZIP
-   member to a standalone tool, and never extract with Shell instead.
-5. Route the inputs one at a time on the `input_layout` of each folder or ZIP
-   result, which error results also carry, and finish every input before step 6.
-   When the engine is unavailable, route every folder and ZIP straight to
-   raw-artifact analysis here (no `input_layout`). When its `kind` is
-   `unrecognized` or `undetermined`, `fact_count` is 0, or the engine or ZIP
-   extraction failed, the engine cannot parse the package: state that engine
+   adjacent `<archive>.sha256` (name compared case-insensitively). When it
+   exists, verify it with `verify_sha256_manifest`. Stop when the inventory is
+   incomplete or the archive does not have one clean `MATCH`; never analyze an
+   archive that failed verification. With several archives, check every one
+   before analyzing any.
+3. Use `analyze_artifact_folder` for folders and `analyze_triage_zip` for triage
+   archives (`.zip`, `.tar`, `.tar.gz`, and `.tgz`, verified engine only, after
+   step 2). When the `ir-collect` server is loaded, use `ingest_analysis_report`
+   for an existing IR_Collect JSON report (ingestion does not run the engine).
+4. For a non-UAC ZIP archive only, when the bounded `analyze_triage_zip`
+   response cannot confirm raw artifact coverage or targeted verification is
+   needed (verified engine only), use `inventory_archive_members` to get each
+   category's `PRESENT`/`NOT_OBSERVED` status and the parseable and blocked
+   counts, then find the exact member. Never send a UAC collection or a TAR
+   archive (`.tar`, `.tar.gz`, or `.tgz`) to these ZIP-only `artifact-forensic`
+   archive tools. For non-UAC engine-unavailable ZIPs and other non-UAC ZIP
+   raw-artifact analysis, use `inventory_archive_members` and the ZIP-member
+   tools the same way. Use `parse_archive_member_with_eztools` for structured
+   artifacts, `analyze_evtx_archive_member_with_hayabusa` for EVTX rule
+   corroboration, and `inspect_archive_member_binary`,
+   `analyze_archive_member_with_capa`, and `scan_archive_member_with_yara` for
+   executables as needed. Never send a ZIP member to a standalone tool, and
+   never extract with Shell instead.
+5. Route the inputs one at a time on the `input_layout` of each folder or
+   archive result, which error results also carry, and finish every input before
+   step 6. A UAC collection, or any input whose `input_layout.kind` is `uac`
+   (including a `unix_collection` input), is never sent to `artifact-forensic`,
+   which has only Windows parsers: with no engine, or when the engine returned
+   no facts (`fact_count` 0 or an engine or extraction failure), record it as a
+   coverage limitation, never as evidence that activity did not occur. When
+   `input_layout.kind` is `uac` and the engine returned facts, keep the engine
+   result (facts, correlation, the attack-path graph, and Guided Hunt apply as
+   for an IR_Collect case), report the `uac` block (OS, host name, and
+   collection time from `collection_claims` as unverified claims from `uac.log`,
+   plus `parse_coverage`), and list `not_parsed_by_engine` as a coverage
+   limitation, never as evidence that activity did not occur. When correlating
+   UAC results, use the Unix fact sources (`UacAuth`, `UacJournalEvent`,
+   account, shell history, persistence, process, and network). In auth rows,
+   `Origin` is `verified`, `unverified`, or empty (text `auth.log`/`syslog`
+   rows); read `Origin` from its column, never from `Details`. Any row whose
+   `Origin` is not `verified`, and any row flagged `user_suspicious` or
+   `remote_ambiguous`, is a lead only: any local user can forge such rows with
+   `logger`, and a remote client can forge a user name. Even `verified` rows are
+   facts to corroborate, not verdicts. When the engine is unavailable there is
+   no `input_layout`: a folder or archive with `uac.log` at its top level, or
+   one the user calls a UAC, Linux, or macOS collection, is treated as a UAC
+   collection, is never sent to the Windows raw-folder route, and is recorded as
+   a coverage limitation. For non-UAC inputs, when the engine is unavailable,
+   route every non-UAC folder and ZIP straight to raw-artifact analysis here (no
+   `input_layout`). For a non-UAC input whose `kind` is `unrecognized` or
+   `undetermined`, or a non-UAC input where `fact_count` is 0 or the engine or
+   ZIP extraction failed, the engine cannot parse the package: state that engine
    facts, Guided Hunt, cross-host correlation, and graph expansion do not cover
-   it, never read the empty result as absence, and analyze the raw artifacts. For
-   a ZIP with engine facts, use `inventory_archive_members` and the ZIP-member
-   tools from step 4 only when step 4's gap trigger applies. For a ZIP whose
-   package the engine cannot parse, or any ZIP on an engine-unavailable run, use
-   `inventory_archive_members` and the ZIP-member tools from step 4. A folder gets
-   `get_artifact_forensic_info`, a recursive `inventory_evidence_path`, and one
-   exact file at a time through `parse_windows_artifact_with_eztools`,
-   `analyze_evtx_with_hayabusa`, or `inspect_binary_file`,
-   `analyze_file_with_capa`, and `scan_file_with_yara`. Analyze at most 12 items
-   per input and report the rest as a gap. Narrow a large result with
-   `contains_any` and `fields` first; up to 5 follow-up calls per item may
-   change `contains_any` or page with `record_offset`, do not count as a new
-   item, and rows still left (`next_record_offset` not null) are a gap. A
-   response trimmed to fit the client's result size also continues from
+   it, never read the empty result as absence, and analyze the raw artifacts.
+   For `mixed`, keep the engine result (with any UAC part following the UAC
+   branch above) and analyze `unmarked_subtrees` with `artifact-forensic`. For a
+   non-UAC ZIP with engine facts, use `inventory_archive_members` and the
+   ZIP-member tools from step 4 only when step 4's gap trigger applies. For a
+   non-UAC ZIP whose package the engine cannot parse, or any non-UAC ZIP on an
+   engine-unavailable run, use `inventory_archive_members` and the ZIP-member
+   tools from step 4. Because `artifact-forensic` reads only ZIP archives, a
+   non-UAC TAR, TAR.GZ, or TGZ archive without engine facts is never sent to the
+   raw route and is recorded as a coverage limitation, never as evidence that
+   activity did not occur. A non-UAC folder gets `get_artifact_forensic_info`, a recursive
+   `inventory_evidence_path`, and one exact file at a time through
+   `parse_windows_artifact_with_eztools`, `analyze_evtx_with_hayabusa`, or
+   `inspect_binary_file`, `analyze_file_with_capa`, and `scan_file_with_yara`.
+   Analyze at most 12 items per input and report the rest as a gap. Narrow a
+   large result with `contains_any` and `fields` first; up to 5 follow-up calls
+   per item may change `contains_any` or page with `record_offset`, do not count
+   as a new item, and rows still left (`next_record_offset` not null) are a gap.
+   A response trimmed to fit the client's result size also continues from
    `next_record_offset`. For Security and other logon logs, run Hayabusa with
    `min_level="low"` (failed-logon bursts are low-level rules) and read
-   `rule_title_counts`, which covers every matching row, before paging records; when `rule_title_count_complete` is false it lists the busiest titles plus high and critical ones, and `severe_rule_titles_complete` says whether any high or critical title was left out. For `mixed`, keep the engine result
-   and do this for its `unmarked_subtrees`; record a `uac` collection without
-   facts as a limitation, because these parsers are for Windows.
+   `rule_title_counts`, which covers every matching row, before paging records;
+   when `rule_title_count_complete` is false it lists the busiest titles plus
+   high and critical ones, and `severe_rule_titles_complete` says whether any
+   high or critical title was left out.
 6. (Verified engine only.) Use `correlate_hosts` for two or more hosts, and
    `expand_investigation_graph` when there is an explicit seed entity.
 7. Hand facts, Guided Hunt leads, shared entities, and graph relationships to the

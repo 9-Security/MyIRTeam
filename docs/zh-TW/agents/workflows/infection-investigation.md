@@ -20,6 +20,7 @@ description: 以狀態機依序完成 Windows Autoruns 持久化基準、定向�
 
 ## 不可變限制
 
+- 此流程僅適用於這台 live Windows 主機。若使用者的請求針對 Linux、macOS 或其他非 Windows 主機，不得執行此流程或在這台 Windows 主機上執行現場採集；請詢問收集結果路徑，並以 `input_kind="unix_collection"` 重新呼叫 `myirteam-core/resolve_investigation_intent`。
 - 同一個 AGY 主代理依序切換角色，不建立 Subagent。
 - 只能直接調用 `local-forensic` MCP。
 - 不得使用 Shell、臨時腳本、內部步驟輸出檔、brain、scratch 或舊報告。

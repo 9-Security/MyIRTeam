@@ -339,8 +339,10 @@ evidence boundary（「只能用 MCP 工具」）自動涵蓋新 server，不需
 1. **server 程式碼落腳**（建議:自己的資料夾 `ir-collect-mcp/`，未來可抽成獨立 repo；與 MyIRTeam、IR_Collect 皆解耦）。
 2. **9SEC_EvidW.exe 散佈**:build artifact 放固定路徑 + SHA-256（External Tools 流程）。**版本／schema 對齊**:
    server 記錄自己理解的 schema 版本，若 exe 吐出更新 schema 版本 → 警告而非崩潰。
-3. **Windows-only exe**:v1 僅 Windows。緩解方向:未來 IR_Collect 出 self-contained .NET build，或 server 於
-   非 Windows 上僅提供 `ingest_analysis_report`（純讀 JSON，不需 exe）。
+3. **Windows-only exe（執行主機需求）**：v1 引擎執行檔僅在 Windows 上執行，但其分析的離線證據可以來自
+   Windows 主機或 Linux／macOS 的 UAC 收集結果（不含 macOS unified logs、磁碟映像或記憶體分析）。
+   非 Windows 分析主機的緩解方向：未來 IR_Collect 出 self-contained .NET build，或 server 於非 Windows
+   上僅提供 `ingest_analysis_report`（純讀 JSON，不需 exe）。
 4. **大型資料夾 `work_on_copy` 複製成本**（$MFT 可達 GB 級）:提供 `work_on_copy=False` 逃生門並警示。
 
 ---

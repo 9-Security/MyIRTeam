@@ -20,6 +20,7 @@ I will first check the local forensic tools and privileges, build a persistence 
 
 ## Immutable constraints
 
+- This workflow applies only to this live Windows host. If the user's request is about a Linux, macOS, or other non-Windows host, do not execute this workflow or run live collection on this Windows host; ask for the collection path and call `myirteam-core/resolve_investigation_intent` again with `input_kind="unix_collection"`.
 - The same AGY main agent switches roles in order; do not create subagents.
 - Call only the `local-forensic` MCP directly.
 - Do not use a shell, ad-hoc scripts, internal step output files, brain, scratch, or earlier reports.
