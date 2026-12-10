@@ -13,7 +13,7 @@ import time
 from typing import Any
 
 SERVER_INSTRUCTIONS = (
-    "MyIRTeam local-forensic provides bounded live-host evidence, not verdicts. "
+    "MyIRTeam local-forensic provides bounded live Windows host evidence, not verdicts. "
     "Use it only after myirteam-core resolves a workflow. Evidence Envelope v1 is "
     "the default. Never replace a failed call with Shell, PowerShell, Python, or "
     "a direct forensic CLI."

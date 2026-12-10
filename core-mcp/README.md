@@ -31,3 +31,8 @@ For example, `幫我分析電腦有沒有異常` resolves to
 `infection-investigation` on the `local-forensic` host without clarification and
 without authorizing the gated live-collection tool. The resolver never opens a
 path or reads evidence; it only checks whether required path fields were supplied.
+When routing with `input_kind="auto"`, any route-local `ignore_phrases` in
+`agent-manifest.json` are masked out (longest phrase first, replaced with a
+separator that no keyword can span) only before matching that route's `keywords`, leaving other
+keywords in the same request, other routes, and explicit `input_kind` routing
+unaffected.

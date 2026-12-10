@@ -479,6 +479,29 @@ def main() -> int:
             fail(f"Intent route {route.get('id')} requires input_kinds.")
         if not keywords or not all(isinstance(value, str) and value for value in keywords):
             fail(f"Intent route {route.get('id')} requires keywords.")
+        if "exclude_keywords" in route:
+            fail(
+                f"Intent route {route.get('id')} uses retired exclude_keywords; "
+                "use ignore_phrases instead."
+            )
+        if "ignore_phrases" in route:
+            ignore_phrases = route.get("ignore_phrases")
+            if not isinstance(ignore_phrases, list) or not all(
+                isinstance(value, str) and value.strip() and value == value.lower()
+                for value in ignore_phrases
+            ):
+                fail(
+                    f"Intent route {route.get('id')} ignore_phrases must be a list of "
+                    "non-empty lowercase strings."
+                )
+            for phrase in ignore_phrases:
+                folded_phrase = phrase.casefold()
+                for keyword in keywords:
+                    if folded_phrase in keyword.casefold():
+                        fail(
+                            f"Intent route {route.get('id')} ignore_phrases entry {phrase!r} "
+                            f"masks its own keyword {keyword!r}."
+                        )
         for input_kind in input_kinds:
             if input_kind in input_kind_owners:
                 fail(
@@ -503,6 +526,22 @@ def main() -> int:
         fail("Generic endpoint anomaly must start without additional inputs.")
     if set(generic_route.get("input_kinds", [])) != {"auto", "live_host"}:
         fail("Generic endpoint anomaly must own auto and live_host input kinds.")
+    deep_route = next(
+        (route for route in routes if route.get("id") == "deep-analysis"),
+        None,
+    )
+    if not deep_route:
+        fail("intent_routing must declare deep-analysis.")
+    if deep_route.get("workflow_id") != "deep-analysis":
+        fail("deep-analysis route must target the deep-analysis workflow.")
+    if deep_route.get("required_inputs") != ["input_path"]:
+        fail("deep-analysis route must require input_path.")
+    required_deep_kinds = {"artifact_folder", "triage_zip", "unix_collection", "analysis_report"}
+    if not required_deep_kinds.issubset(set(deep_route.get("input_kinds", []))):
+        fail(
+            "deep-analysis route must declare artifact_folder, triage_zip, "
+            "unix_collection, and analysis_report input kinds."
+        )
     fallback = routing.get("fallback", {})
     if fallback.get("workflow_id") is not None or fallback.get("clarification_required") is not True:
         fail("Unresolved intent fallback must require clarification and select no workflow.")
@@ -710,6 +749,51 @@ def main() -> int:
             fail(f"Workflow {workflow_id} must define chat-only dialog-report delivery.")
         if "myirteam-core/get_report_template" not in dialog_states[0].get("description", ""):
             fail(f"Workflow {workflow_id} dialog-report must reference the report template.")
+        if workflow_id in {"infection-investigation", "event-investigation", "file-investigation"}:
+            initial_state = next(state for state in states if state.get("id") == document.get("initial_state"))
+            initial_condition = str(initial_state.get("condition", ""))
+            for marker in (
+                "Linux, macOS, or other non-Windows host",
+                "do not execute this workflow",
+                "myirteam-core/resolve_investigation_intent",
+                'input_kind="unix_collection"',
+            ):
+                if marker not in initial_condition:
+                    fail(
+                        f"Live workflow {workflow_id} initial state is missing non-Windows "
+                        f"precondition marker: {marker}"
+                    )
+            for marker in (
+                "Linux, macOS, or other non-Windows host",
+                "myirteam-core/resolve_investigation_intent",
+                'input_kind="unix_collection"',
+            ):
+                if marker not in prohibited_text:
+                    fail(
+                        f"Live workflow {workflow_id} prohibited_actions is missing non-Windows "
+                        f"invariant marker: {marker}"
+                    )
+        if workflow_id == "deep-analysis":
+            router_state = next((state for state in states if state.get("id") == "input-layout-decision"), None)
+            if router_state is None:
+                fail("Workflow deep-analysis must define input-layout-decision.")
+            router_desc = str(router_state.get("description", ""))
+            for marker in (
+                "input_layout.kind is uac",
+                "parse_coverage",
+                "not_parsed_by_engine",
+                "never as evidence that activity did not occur",
+                "only Windows parsers",
+                "UacAuth",
+                "UacJournalEvent",
+                "Origin",
+                "verified",
+                "unverified",
+                "user_suspicious",
+                "remote_ambiguous",
+            ):
+                if marker not in router_desc:
+                    fail(f"Workflow deep-analysis input-layout-decision is missing UAC guidance: {marker}")
         for state in states:
             kind = state.get("kind")
             if kind == "mcp_call" and not state.get("tool"):

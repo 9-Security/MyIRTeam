@@ -339,8 +339,11 @@ semantics (read-only, leads-not-verdicts, schema meaning, argument limits). Resp
 1. **Where the server code lives** (recommended: its own folder `ir-collect-mcp/`, which can later become a separate repository; decoupled from both MyIRTeam and IR_Collect).
 2. **Distributing 9SEC_EvidW.exe**: a build artifact at a fixed path + SHA-256 (the External Tools process). **Version / schema alignment**:
    the server records the schema versions it understands; if the exe emits a newer schema version → warn rather than crash.
-3. **Windows-only exe**: v1 is Windows only. Mitigation: a future self-contained .NET build of IR_Collect, or on
-   non-Windows the server offers only `ingest_analysis_report` (pure JSON reading, no exe needed).
+3. **Windows-only exe (host requirement)**: the v1 engine executable runs on Windows only, although the offline
+   evidence it analyzes can come from Windows hosts or Linux/macOS UAC collections (not macOS unified logs,
+   disk images, or memory analysis). Mitigation for non-Windows analysis hosts: a future self-contained .NET
+   build of IR_Collect, or on non-Windows the server offers only `ingest_analysis_report` (pure JSON reading,
+   no exe needed).
 4. **The cost of `work_on_copy` for large folders** ($MFT can reach GBs): the `work_on_copy=False` escape hatch, with a warning.
 
 ---

@@ -21,6 +21,7 @@
       "kind": "mcp_call",
       "owner": "mcp_server",
       "description": "Establish host, privilege, timezone, and bundled-tool context.",
+      "condition": "Precondition: this workflow applies only to this live Windows host. If the user's request is about a Linux, macOS, or other non-Windows host, do not execute this workflow or run live collection on this Windows host; ask for the collection path and call myirteam-core/resolve_investigation_intent again with input_kind=\"unix_collection\".",
       "tool": "local-forensic/get_forensic_context",
       "arguments": {},
       "outputs": [
@@ -166,6 +167,7 @@
     "File risk, conclusion, confidence, counter-evidence, and limitations are reported."
   ],
   "prohibited_actions": [
+    "Do not execute this live Windows workflow or run live collection on this Windows host when the user's request is about a Linux, macOS, or other non-Windows host; ask for the collection path and call myirteam-core/resolve_investigation_intent again with input_kind=\"unix_collection\".",
     "Do not execute, delete, quarantine, upload, or modify the file.",
     "Do not expand into an unbounded full-disk search.",
     "Do not use Shell or direct forensic CLIs to bypass MCP.",

@@ -24,6 +24,7 @@ DIALOG_REPORT_COMPLETE
 
 ## Rules
 
+- This workflow applies only to this live Windows host. If the user's request is about a Linux, macOS, or other non-Windows host, do not execute this workflow or run live collection on this Windows host; ask for the collection path and call `myirteam-core/resolve_investigation_intent` again with `input_kind="unix_collection"`.
 - `<path>` must be one explicit file.
 - Do not execute, delete, quarantine, upload, or modify the file.
 - Do not search the whole disk.

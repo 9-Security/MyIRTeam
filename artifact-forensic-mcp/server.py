@@ -191,9 +191,9 @@ LEDGER = EvidenceLedger("artifact-forensic")
 
 
 SERVER_INSTRUCTIONS = (
-    "MyIRTeam artifact-forensic reads only allowlisted offline artifacts and safe ZIP "
-    "members; it never executes samples and returns leads rather than verdicts. Use "
-    "it after myirteam-core resolves a workflow. Evidence Envelope v1 is the default. "
+    "MyIRTeam artifact-forensic reads only allowlisted offline Windows artifacts and "
+    "safe ZIP members; it never executes samples and returns leads rather than verdicts. "
+    "Use it after myirteam-core resolves a workflow. Evidence Envelope v1 is the default. "
     "Never bypass MCP with Shell, PowerShell, Python, extraction scripts, or direct CLIs."
 )
 mcp = create_myirteam_server(

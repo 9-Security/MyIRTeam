@@ -147,10 +147,11 @@ LEDGER = EvidenceLedger("ir-collect")
 
 
 SERVER_INSTRUCTIONS = (
-    "MyIRTeam ir-collect analyzes only already-collected allowlisted artifacts unless "
-    "the separately gated collection tool is explicitly authorized. Use it after "
-    "myirteam-core resolves a workflow. Evidence Envelope v1 is the default; facts "
-    "and Guided Hunt matches are not verdicts. Never bypass MCP with a CLI or script."
+    "MyIRTeam ir-collect analyzes only already-collected allowlisted Windows artifacts "
+    "and Linux/macOS UAC collections (not macOS unified logs, disk images, or memory) "
+    "unless the separately gated live Windows collection tool is explicitly authorized. "
+    "Use it after myirteam-core resolves a workflow. Evidence Envelope v1 is the default; "
+    "facts and Guided Hunt matches are not verdicts. Never bypass MCP with a CLI or script."
 )
 mcp = create_myirteam_server(
     "ir-collect",

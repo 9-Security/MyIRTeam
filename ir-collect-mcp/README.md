@@ -1,8 +1,9 @@
 # ir-collect MCP server
 
 A standalone, **AI-agent-agnostic** MCP server that wraps IR_Collect's *offline* analysis
-engine and exposes it as read-only MCP tools any client can use (Claude Code, Codex,
-Cursor, MyIRTeam/AGY, ...). Full design: [`DESIGN.md`](DESIGN.md).
+engine (covering Windows IR_Collect cases and Linux/macOS UAC collections; not macOS
+unified logs, disk images, or memory analysis) and exposes it as read-only MCP tools any
+client can use (Claude Code, Codex, Cursor, MyIRTeam/AGY, ...). Full design: [`DESIGN.md`](DESIGN.md).
 
 No AGY files or role system are required. Generic workflow and machine-readable
 capability discovery are available in [`../AI_AGENT_GUIDE.md`](../AI_AGENT_GUIDE.md)

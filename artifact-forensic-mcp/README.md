@@ -5,8 +5,9 @@ English | [繁體中文](README.zh-TW.md)
 > This English version is authoritative. Update both versions together
 > (`tests/test_translations.py` checks that they agree).
 
-`artifact-forensic` is an agent-neutral, read-only server for offline artifact
-analysis. It wraps Hayabusa, capa, YARA-X, and five EZ Tools parsers; it accepts
+`artifact-forensic` is an agent-neutral, read-only server for offline Windows
+artifact analysis (Windows parsers only; not for Linux/macOS UAC collections).
+It wraps Hayabusa, capa, YARA-X, and five EZ Tools parsers; it accepts
 only allowlisted evidence and rule paths, never executes samples, offers no live
 analysis, and never updates rules or parser maps.
 

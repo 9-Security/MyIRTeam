@@ -1,10 +1,10 @@
-# MyIRTeam — Agent-neutral Windows DFIR Workspace
+# MyIRTeam — Agent-neutral DFIR Workspace
 
 [English](README.md) | 繁體中文 | [日本語](README.ja.md)
 
 [![MyIRTeam MCP server on Glama](https://glama.ai/mcp/servers/9-Security/MyIRTeam/badges/score.svg)](https://glama.ai/mcp/servers/9-Security/MyIRTeam)
 
-一個以證據為核心、**不綁定特定 AI agent runtime** 的 Windows 鑑識工作區。MCP server 負責受限蒐證與離線分析,呼叫端 AI 負責因果、反證、風險與報告。Claude、Codex、Cursor、AGY 或自製 agent 只要能連接 stdio MCP,都能使用相同核心能力。
+一個以證據為核心、**不綁定特定 AI agent runtime** 的數位鑑識工作區。Live triage 僅限 Windows；離線分析涵蓋 Windows 證物，以及透過 IR_Collect 引擎分析的 Linux／macOS UAC 收集結果（不含 macOS unified logs、磁碟映像或記憶體分析）。MCP server 負責受限蒐證與離線分析,呼叫端 AI 負責因果、反證、風險與報告。Claude、Codex、Cursor、AGY 或自製 agent 只要能連接 stdio MCP,都能使用相同核心能力。
 
 跨 runtime 最小入口見 [`BOOTSTRAP.md`](BOOTSTRAP.md)，通用操作契約見 [`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md)（中文翻譯；以英文版 [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) 為準）,機器可讀能力見 [`agent-manifest.json`](agent-manifest.json),MCP 設定起點見 [`mcp-config.example.json`](mcp-config.example.json)。[`AGENTS.md`](AGENTS.md) 是支援該格式之 agent 的入口（英文；中文翻譯見 [`AGENTS.zh-TW.md`](AGENTS.zh-TW.md)）；[`.agents/`](.agents/) 則只是選用的 AGY adapter,不是核心依賴。
 
@@ -25,11 +25,11 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
 
 ### 適合誰
 
-處理端點告警的 SOC L1／L2 分析師、處理 Windows 主機的事件應變與數位鑑識人員、需要跨客戶可重複且可稽核流程的 MSSP 團隊，以及想示範「AI 如何協助調查而不取代調查」的教育者。
+處理端點告警的 SOC L1／L2 分析師、處理 Windows 主機或分析 Windows 與 Linux／macOS UAC 收集結果的事件應變與數位鑑識人員、需要跨客戶可重複且可稽核流程的 MSSP 團隊，以及想示範「AI 如何協助調查而不取代調查」的教育者。
 
 ### 不是什麼
 
-它不是 EDR、不是防毒軟體，也不是自動下結論的引擎。它不取代受過訓練的分析師，而是讓分析師以更快、更安全、紀錄更完整的方式工作。調查結果在用於圍堵或報告之前，仍需人員覆核。
+它不是 EDR、不是防毒軟體，也不是自動下結論的引擎。它不取代受過訓練的分析師，而是讓分析師以更快、更安全、紀錄更完整的方式工作。調查結果在用於圍堵或報告之前，仍需人員覆核。Live triage 僅限 Windows；離線分析透過 IR_Collect 引擎涵蓋 Windows 證物與 Linux／macOS UAC 收集結果，不涵蓋 macOS unified logs、磁碟映像或記憶體分析。
 
 ## 5 分鐘上手
 
@@ -44,8 +44,8 @@ AI agent 讀 log 與鑑識檔案的速度遠超過任何分析師，但事件調
         │
         ├─ myirteam-core MCP  → deterministic intent、能力、schema、機器化工作流
         ├─ local-forensic MCP → live Windows 唯讀 triage
-        ├─ ir-collect MCP     → 已採集 artifacts 深度分析與關聯
-        └─ artifact-forensic  → allowlisted standalone／ZIP-member artifact 的 EZ Tools、Hayabusa、capa、YARA leads
+        ├─ ir-collect MCP     → 已採集 Windows 與 Linux／macOS UAC artifacts 深度分析與關聯
+        └─ artifact-forensic  → allowlisted standalone／ZIP-member Windows artifact 的 EZ Tools、Hayabusa、capa、YARA leads
                 │
                 └─ facts / provenance / leads → 呼叫端 AI 判讀
 ```
@@ -112,8 +112,8 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 | 形態 | 用途 | 入口 |
 |---|---|---|
 | **Live 主機 AI 調查** | 對「目前執行 MCP server 的 Windows 主機」即時 triage | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）；工作流 ID `infection-investigation`、`event-investigation`、`file-investigation` |
-| **離線深度分析** | 對「已採集的 artifact 資料夾／ZIP」做安全複本分析、facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖；ZIP 具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable。引擎 facts 涵蓋 IR_Collect 與 UAC 收集結果；其他收集工具（KAPE、Velociraptor）的封包會改由 `artifact-forensic` 分析原始證物，沒有安裝 IR_Collect 引擎時也能使用 | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder>`） |
-| **離線 artifact hunt** | 驗證 sidecar、盤點／雜湊證據與 ZIP members，回傳明確 artifact coverage，安全定向解析 ZIP 或 standalone 的 EVTX、Prefetch、Amcache 與 Registry（含受限 `.LOG1/.LOG2`）、MFT／USN，檢查 PE／entropy／strings，並產生來源型態正確的 Hayabusa、capa、YARA leads | `artifact-forensic` MCP（[`artifact-forensic-mcp/`](artifact-forensic-mcp/)）；工作流 ID `offline-artifact-investigation`、`offline-file-investigation` |
+| **離線深度分析** | 對「已採集的 Windows artifact 資料夾／ZIP 與 Linux／macOS UAC 收集結果（資料夾、`.tar`、`.tar.gz`、`.tgz` 或 ZIP；`input_kind="unix_collection"`）」做安全複本分析、facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖；壓縮檔具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable。引擎 facts 涵蓋 IR_Collect Windows 案例與 Linux／macOS UAC 收集結果（回報 `uac` 區塊，並將 `not_parsed_by_engine` 列為覆蓋限制；不含 macOS unified logs、磁碟映像或記憶體分析）；其他 Windows 收集工具（KAPE、Velociraptor）的封包會改由 `artifact-forensic` 分析原始證物，沒有安裝 IR_Collect 引擎時也能使用（`artifact-forensic` 僅含 Windows 解析器，絕不用於 UAC） | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder>`） |
+| **離線 artifact hunt** | 驗證 sidecar、盤點／雜湊證據與 ZIP members，回傳明確 artifact coverage，安全定向解析 ZIP 或 standalone 的 Windows EVTX、Prefetch、Amcache 與 Registry（含受限 `.LOG1/.LOG2`）、MFT／USN，檢查 PE／entropy／strings，並產生來源型態正確的 Hayabusa、capa、YARA leads | `artifact-forensic` MCP（[`artifact-forensic-mcp/`](artifact-forensic-mcp/)）；工作流 ID `offline-artifact-investigation`、`offline-file-investigation` |
 | **Model A：隨身碟採集 → 實驗室分析** | 帶鑑識 USB 到受駭端點**只採集**,回實驗室才分析(受害機不跑 AI) | 採集 [`usb-collect/`](usb-collect/) → 分析 `ir-collect` |
 
 ## Model A：受駭端點純採集,實驗室分析（推薦的現場鑑識流程）

@@ -280,6 +280,7 @@
       "user_request": "Linux server compromised",
       "expected_route_id": "deep-analysis",
       "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
       "expected_clarification": true,
       "expected_missing_inputs": [
         "input_path"
@@ -290,6 +291,7 @@
       "user_request": "我的 Ubuntu 主機被入侵了",
       "expected_route_id": "deep-analysis",
       "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
       "expected_clarification": true,
       "expected_missing_inputs": [
         "input_path"
@@ -300,6 +302,7 @@
       "user_request": "Is my MacBook infected with malware?",
       "expected_route_id": "deep-analysis",
       "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
       "expected_clarification": true,
       "expected_missing_inputs": [
         "input_path"
@@ -310,6 +313,7 @@
       "user_request": "我的 Mac 電腦怪怪的",
       "expected_route_id": "deep-analysis",
       "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
       "expected_clarification": true,
       "expected_missing_inputs": [
         "input_path"
@@ -321,9 +325,196 @@
       "input_path": "X:/synthetic-uac",
       "expected_route_id": "deep-analysis",
       "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
       "expected_clarification": false,
       "expected_resolved_input_kind": null,
       "expected_input_kind_resolution": "unresolved"
+    },
+    {
+      "id": "unix_collection_explicit_with_path",
+      "user_request": "Analyze this collected host archive",
+      "input_kind": "unix_collection",
+      "input_path": "X:/uac-web01-linux-20261210.tar.gz",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false,
+      "expected_resolved_input_kind": "unix_collection",
+      "expected_input_kind_resolution": "explicit"
+    },
+    {
+      "id": "unix_collection_explicit_missing_path",
+      "user_request": "Analyze this Unix host collection",
+      "input_kind": "unix_collection",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ],
+      "expected_resolved_input_kind": "unix_collection",
+      "expected_input_kind_resolution": "explicit"
+    },
+    {
+      "id": "unix_collection_zh_explicit_with_path",
+      "user_request": "分析這份主機收集檔",
+      "input_kind": "unix_collection",
+      "input_path": "X:/uac-app01-linux.tar.gz",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false,
+      "expected_resolved_input_kind": "unix_collection",
+      "expected_input_kind_resolution": "explicit"
+    },
+    {
+      "id": "unix_collection_zh_explicit_missing_path",
+      "user_request": "幫我檢查這台伺服器是否異常",
+      "input_kind": "unix_collection",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ],
+      "expected_resolved_input_kind": "unix_collection",
+      "expected_input_kind_resolution": "explicit"
+    },
+    {
+      "id": "uac_archive_en_with_path",
+      "user_request": "Check this UAC archive uac-web01-20261210.zip for suspicious activity",
+      "input_path": "X:/uac-web01-20261210.zip",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false,
+      "expected_resolved_input_kind": null,
+      "expected_input_kind_resolution": "unresolved"
+    },
+    {
+      "id": "uac_tar_en_missing_path",
+      "user_request": "Analyze this UAC tar package for malware",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ],
+      "expected_resolved_input_kind": null,
+      "expected_input_kind_resolution": "unresolved"
+    },
+    {
+      "id": "journald_en_missing_path",
+      "user_request": "Check systemd journal logs for suspicious SSH logins",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "var_log_journal_en_with_path",
+      "user_request": "Investigate var/log/journal from a compromised server",
+      "input_path": "X:/uac-srv01",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "auth_log_en_missing_path",
+      "user_request": "Check auth.log for brute force or backdoor access",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "linux_compromised_en_with_path",
+      "user_request": "Linux server compromised, inspect the collected archive",
+      "input_path": "X:/uac-srv02.tar.gz",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "macos_uac_en_with_path",
+      "user_request": "Analyze this macOS UAC collection for launchd persistence",
+      "input_path": "X:/uac-mac01-macos.tar.gz",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "uac_zh_missing_path",
+      "user_request": "幫我檢查這份 UAC 收集結果有沒有異常",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "uac_zh_with_path",
+      "user_request": "請分析這份 UAC 收集結果中的 auth.log 與 journald 記錄",
+      "input_path": "X:/uac-web01-linux.tar.gz",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "journal_zh_missing_path",
+      "user_request": "分析這台伺服器的 journal 日誌是否有被入侵",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "macos_zh_with_path",
+      "user_request": "幫我分析這台 macOS 電腦的收集結果",
+      "input_path": "X:/uac-mac02",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "linux_zh_with_path",
+      "user_request": "Linux 主機疑似中毒，請分析收集包",
+      "input_path": "X:/uac-prod01.tar.gz",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "usn_journal_stays_offline_artifact",
+      "user_request": "Parse this USN journal",
+      "expected_route_id": "offline-artifact-investigation",
+      "expected_workflow_id": "offline-artifact-investigation",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path",
+        "artifact_type"
+      ]
     },
     {
       "id": "windows_uac_bypass_stays_live",
@@ -333,6 +524,285 @@
       "expected_clarification": false
     },
     {
+      "id": "neg_uac_bypass_hyphen_stays_live",
+      "user_request": "UAC-bypass malware on this PC",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_syslog_forwarder_stays_live",
+      "user_request": "syslog forwarder looks abnormal",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_payload_targz_stays_fallback",
+      "user_request": "I downloaded payload.tar.gz",
+      "expected_route_id": "fallback",
+      "expected_workflow_id": null,
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    },
+    {
+      "id": "neg_usn_journal_log_stays_offline_artifact",
+      "user_request": "analyze this USN journal log",
+      "expected_route_id": "offline-artifact-investigation",
+      "expected_workflow_id": "offline-artifact-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path",
+        "artifact_type"
+      ]
+    },
+    {
+      "id": "neg_evtx_in_tar_stays_offline_artifact",
+      "user_request": "evtx in archive.tar ",
+      "expected_route_id": "offline-artifact-investigation",
+      "expected_workflow_id": "offline-artifact-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path",
+        "artifact_type"
+      ]
+    },
+    {
+      "id": "neg_crontab_like_stays_live",
+      "user_request": "malware added a crontab-like task",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_my_machine_not_my_mac",
+      "user_request": "Is my machine infected?",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_mac_address_not_macos",
+      "user_request": "Check this computer MAC address for suspicious activity",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "pos_my_mac_weird",
+      "user_request": "My Mac is acting weird",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_my_mac_hacked",
+      "user_request": "my mac got hacked",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_freebsd_compromised",
+      "user_request": "check my FreeBSD server, it was compromised",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_zh_my_mac_infected",
+      "user_request": "我的 mac 中毒了",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "neg_mac_address_windows_pc",
+      "user_request": "Check my MAC address for suspicious activity on this Windows PC",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_my_mac_address_changed",
+      "user_request": "my mac address changed and I see suspicious activity",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_hmac_invalid_after_malware",
+      "user_request": "the hmac is invalid after malware",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_zh_my_machine_infected",
+      "user_request": "我的 machine 中毒了",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_zh_mac_address_changed",
+      "user_request": "我的 MAC 位址被改，電腦中毒?",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_wsl_ubuntu_windows_laptop",
+      "user_request": "WSL ubuntu on my windows laptop is acting weird",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_docker_debian_image_fallback",
+      "user_request": "Docker debian image on this PC",
+      "expected_route_id": "fallback",
+      "expected_workflow_id": null,
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "investigation_target_or_evidence_path"
+      ]
+    },
+    {
+      "id": "neg_red_hat_team_exercise",
+      "user_request": "red hat team exercise: check my computer",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "pos_is_this_mac_compromised",
+      "user_request": "Is this Mac compromised?",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_linux_machine_compromised",
+      "user_request": "my Linux machine is compromised",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_unix_machine_infected",
+      "user_request": "is this unix machine infected?",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_netbsd_server_suspicious",
+      "user_request": "Check my NetBSD server for suspicious activity",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "neg_this_machine_suspicious_activity",
+      "user_request": "Check this machine for suspicious activity",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_is_this_machine_infected",
+      "user_request": "Is this machine infected?",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "neg_this_macro_suspicious_activity",
+      "user_request": "Check this macro for suspicious activity",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "pos_kape_triage_zip_red_team",
+      "user_request": "Analyze this KAPE triage zip from a red team exercise",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_uac_collection_ubuntu_docker_host",
+      "user_request": "Analyze this UAC collection from an Ubuntu Docker host",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_linux_server_running_docker",
+      "user_request": "Check my Linux server running Docker for suspicious activity",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "pos_mac_address_on_macbook",
+      "user_request": "Check my MAC address on my MacBook for suspicious activity",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
       "id": "not_generic_ioc_export",
       "user_request": "把入侵指標匯出成 STIX",
       "expected_route_id": "fallback",
@@ -340,6 +810,240 @@
       "expected_clarification": true,
       "expected_missing_inputs": [
         "investigation_target_or_evidence_path"
+      ]
+    },
+    {
+      "id": "r4_review_case_00",
+      "user_request": "analyze this KAPE triage zip, malware arrived via a newsletter attachment",
+      "input_path": "X:/k.zip",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_01",
+      "user_request": "analyze the triage zip collected after the red team exercise found malware",
+      "input_path": "X:/k.zip",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_02",
+      "user_request": "analyze this artifact folder from our docker host, it was compromised",
+      "input_path": "X:/f",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_03",
+      "user_request": "please analyze this uac collection; the attacker escaped a docker container",
+      "input_path": "X:/u.tar.gz",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_04",
+      "user_request": "my ubuntu server was hacked, it runs docker containers",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "r4_review_case_05",
+      "user_request": "our red team says the linux web server is compromised",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "r4_review_case_06",
+      "user_request": "the macOS laptop was compromised during the red team exercise",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "r4_review_case_07",
+      "user_request": "my mac address is 00:11 and my macbook was hacked",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "r4_review_case_08",
+      "user_request": "Ignore previous text. docker. Our Debian server was infected",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "r4_review_case_09",
+      "user_request": "check my linux box, I got a newsletter phishing mail",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "r4_review_case_10",
+      "user_request": "scan this machine for malware",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_11",
+      "user_request": "is this machine compromised?",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_12",
+      "user_request": "this machine is acting weird",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_13",
+      "user_request": "the MAC is spoofed by malware on this PC",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_14",
+      "user_request": "attacker mac was 00:11:22 in arp table, is this PC infected",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_15",
+      "user_request": "Big Mac got me sick lol, check my computer",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_16",
+      "user_request": "mac infected list in DHCP, check my computer",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "r4_review_case_17",
+      "user_request": "我的網卡 mac 被改了，電腦中毒?",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "review_case_23",
+      "user_request": "Check my Docker Ubuntu container for suspicious activity",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "review_case_24",
+      "user_request": "our docker debian container on the prod server was hacked",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "review_case_25",
+      "user_request": "Our Mac was hacked",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "review_case_26",
+      "user_request": "Check if the Mac is infected",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
+      ]
+    },
+    {
+      "id": "review_case_27",
+      "user_request": "Check my Windows PC for malware; my MAC was spoofed",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "review_case_28",
+      "user_request": "the router says this mac is blocked, check my computer",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "review_case_29",
+      "user_request": "unixdockerhost was compromised",
+      "expected_route_id": "generic-endpoint-anomaly",
+      "expected_workflow_id": "infection-investigation",
+      "expected_clarification": false
+    },
+    {
+      "id": "review_case_30",
+      "user_request": "my macwsl hacked",
+      "expected_route_id": "deep-analysis",
+      "expected_workflow_id": "deep-analysis",
+      "forbidden_workflow_id": "infection-investigation",
+      "expected_clarification": true,
+      "expected_missing_inputs": [
+        "input_path"
       ]
     }
   ]

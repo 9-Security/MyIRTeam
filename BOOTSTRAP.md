@@ -14,7 +14,14 @@ vendor, role system, or slash-command support.
    operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` (temporary compatibility mode).
 4. A generic request such as "幫我分析電腦有沒有異常" targets the Windows host
    running `local-forensic` and selects `infection-investigation`. It does not require
-   an uploaded evidence file and never authorizes live collection.
+   an uploaded evidence file and never authorizes live collection. Requests that
+   name a Linux, macOS, or other Unix host (or pass `input_kind="unix_collection"`)
+   route to `deep-analysis` and require an explicit collected `input_path`. If the
+   user's request is about a Linux, macOS, or other non-Windows host, never run live
+   triage or collection on this Windows host: if the resolver returns a live-host
+   workflow for such a request, do not execute it; ask for the collection path and
+   call `myirteam-core/resolve_investigation_intent` again with
+   `input_kind="unix_collection"`.
 
 ## Investigation integrity
 

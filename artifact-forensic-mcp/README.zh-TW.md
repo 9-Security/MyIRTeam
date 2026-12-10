@@ -5,7 +5,7 @@
 > 本文件是[英文版說明](README.md)的繁體中文翻譯。兩者不一致時以英文版為準；
 > 修改時請同時更新兩個版本（`tests/test_translations.py` 會檢查兩者是否一致）。
 
-`artifact-forensic` 是 agent-neutral、唯讀的離線 artifact 分析伺服器。它封裝 Hayabusa、capa、YARA-X 與五個 EZ Tools parser；只接受 allowlisted 證據與規則路徑，不執行樣本、不提供 live-analysis，也不更新規則或 parser maps。
+`artifact-forensic` 是 agent-neutral、唯讀的離線 Windows artifact 分析伺服器（僅含 Windows 解析器，不解析 Linux／macOS UAC 收集結果）。它封裝 Hayabusa、capa、YARA-X 與五個 EZ Tools parser；只接受 allowlisted 證據與規則路徑，不執行樣本、不提供 live-analysis，也不更新規則或 parser maps。
 
 ## 工具
 

@@ -1,14 +1,17 @@
-# MyIRTeam — Agent-neutral Windows DFIR Workspace
+# MyIRTeam — Agent-neutral DFIR Workspace
 
 English | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
 
 [![MyIRTeam MCP server on Glama](https://glama.ai/mcp/servers/9-Security/MyIRTeam/badges/score.svg)](https://glama.ai/mcp/servers/9-Security/MyIRTeam)
 
-An evidence-first Windows forensics workspace that is **not tied to any one AI agent
-runtime**. MCP servers perform bounded evidence collection and offline analysis; the
-calling AI owns causal reasoning, counter-evidence, risk, and the report. Claude,
-Codex, Cursor, AGY, or a custom agent can use the same core capabilities as long as
-it can connect to stdio MCP servers.
+An evidence-first DFIR workspace that is **not tied to any one AI agent runtime**.
+Live triage is Windows only; offline analysis covers Windows artifacts plus
+Linux/macOS UAC collections through the IR_Collect engine (not macOS unified
+logs, disk images, or memory analysis). MCP servers perform bounded evidence
+collection and offline analysis; the calling AI owns causal reasoning,
+counter-evidence, risk, and the report. Claude, Codex, Cursor, AGY, or a custom
+agent can use the same core capabilities as long as it can connect to stdio MCP
+servers.
 
 The minimal cross-runtime entry point is [`BOOTSTRAP.md`](BOOTSTRAP.md), the
 agent-neutral operating contract is [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md), the
@@ -49,16 +52,19 @@ every claim stays traceable to evidence; and the analyst keeps the judgment.
 ### Who it is for
 
 SOC L1/L2 analysts triaging endpoint alerts, incident responders and DFIR
-practitioners working on Windows hosts, MSSP teams that need repeatable,
-auditable workflows across customers, and educators who want to show how an AI
-agent can assist an investigation without taking it over.
+practitioners working on Windows hosts or analyzing Windows and Linux/macOS UAC
+collections, MSSP teams that need repeatable, auditable workflows across
+customers, and educators who want to show how an AI agent can assist an
+investigation without taking it over.
 
 ### What it is not
 
 Not an EDR, not an antivirus, and not an automated verdict engine. It does not
 replace a trained analyst: it gives one a faster, safer, and better-documented
 way to work. Findings still need human review before they drive containment or
-reporting.
+reporting. Live triage is Windows only; offline analysis covers Windows
+artifacts and Linux/macOS UAC collections through the IR_Collect engine, and
+does not cover macOS unified logs, disk images, or memory analysis.
 
 ## Try it in five minutes
 
@@ -81,8 +87,8 @@ Any MCP-capable AI agent
         │
         ├─ myirteam-core MCP  → deterministic intent, capabilities, schemas, machine-readable workflows
         ├─ local-forensic MCP → read-only live Windows triage
-        ├─ ir-collect MCP     → deep analysis and correlation of collected artifacts
-        └─ artifact-forensic  → EZ Tools, Hayabusa, capa, and YARA leads for allowlisted standalone / ZIP-member artifacts
+        ├─ ir-collect MCP     → deep analysis and correlation of collected Windows and Linux/macOS UAC artifacts
+        └─ artifact-forensic  → EZ Tools, Hayabusa, capa, and YARA leads for allowlisted standalone / ZIP-member Windows artifacts
                 │
                 └─ facts / provenance / leads → interpreted by the calling AI
 ```
@@ -176,8 +182,8 @@ manifest resolver and machine-readable workflows.
 | Mode | Purpose | Entry point |
 |---|---|---|
 | **Live host AI investigation** | Live triage of the Windows host running the MCP server | `local-forensic` MCP ([`mcp-server/`](mcp-server/)); workflow IDs `infection-investigation`, `event-investigation`, `file-investigation` |
-| **Offline deep analysis** | Safe-copy analysis of collected artifact folders / ZIPs: facts, ATT&CK Guided Hunt, cross-host correlation, and an investigation graph. ZIPs are guarded by member, size, and compression-ratio limits with before/after source SHA-256; missing count maps are explicitly marked unavailable. Engine facts cover IR_Collect and UAC collections; packages from other collectors (KAPE, Velociraptor) are routed to `artifact-forensic` for their raw artifacts, which also works without the IR_Collect engine installed | `ir-collect` MCP ([`ir-collect-mcp/`](ir-collect-mcp/)); workflow ID `deep-analysis` (AGY alias `/deep-analysis <folder>`) |
-| **Offline artifact hunt** | Verify sidecars, inventory and hash evidence and ZIP members with explicit artifact coverage; parse ZIP or standalone EVTX, Prefetch, Amcache and Registry (including bounded `.LOG1/.LOG2`), and MFT / USN; inspect PE, entropy, and strings; produce Hayabusa, capa, and YARA leads that match the source type | `artifact-forensic` MCP ([`artifact-forensic-mcp/`](artifact-forensic-mcp/)); workflow IDs `offline-artifact-investigation`, `offline-file-investigation` |
+| **Offline deep analysis** | Safe-copy analysis of collected Windows artifact folders / ZIPs and Linux/macOS UAC collections (folders, `.tar`, `.tar.gz`, `.tgz`, or ZIP; `input_kind="unix_collection"`): facts, ATT&CK Guided Hunt, cross-host correlation, and an investigation graph. Archives are guarded by member, size, and compression-ratio limits with before/after source SHA-256; missing count maps are explicitly marked unavailable. Engine facts cover IR_Collect Windows cases and Linux/macOS UAC collections (reporting the `uac` block and `not_parsed_by_engine` as a coverage limitation; not macOS unified logs, disk images, or memory analysis); packages from other Windows collectors (KAPE, Velociraptor) are routed to `artifact-forensic` for their raw artifacts, which also works without the IR_Collect engine installed (`artifact-forensic` has Windows parsers only and is never used for UAC) | `ir-collect` MCP ([`ir-collect-mcp/`](ir-collect-mcp/)); workflow ID `deep-analysis` (AGY alias `/deep-analysis <folder>`) |
+| **Offline artifact hunt** | Verify sidecars, inventory and hash evidence and ZIP members with explicit artifact coverage; parse ZIP or standalone Windows EVTX, Prefetch, Amcache and Registry (including bounded `.LOG1/.LOG2`), and MFT / USN; inspect PE, entropy, and strings; produce Hayabusa, capa, and YARA leads that match the source type | `artifact-forensic` MCP ([`artifact-forensic-mcp/`](artifact-forensic-mcp/)); workflow IDs `offline-artifact-investigation`, `offline-file-investigation` |
 | **Model A: USB collection → lab analysis** | Take a forensic USB to the compromised endpoint and **only collect**; analyze back in the lab (no AI runs on the victim host) | Collect with [`usb-collect/`](usb-collect/) → analyze with `ir-collect` |
 
 ## Model A: collect on the endpoint, analyze in the lab (recommended field workflow)
