@@ -223,9 +223,9 @@ def main() -> int:
         ing = m.ingest_analysis_report_impl(m.CONFIG, str(reports / "summary.json"))
         assert "error" not in ing, ing
         ing_rules = {r["id"] for r in ing["guided_hunt"]["rule_matches"]}
-        print(f"\n[ingest] export_schema={ing['provenance']['export_schema']} "
+        print(f"\n[ingest] export_schema={ing['provenance']['report_claims']['export_schema']} "
               f"ingested={ing['provenance']['ingested']} rules={sorted(ing_rules)}")
-        assert ing["provenance"]["export_schema"] == "summary_v3"
+        assert ing["provenance"]["report_claims"]["export_schema"] == "summary_v3"
         assert EXPECTED["WKSTN-07"].issubset(ing_rules)
 
         # 7) analyze_triage_zip: zip up a host folder (as the USB kit would) and analyze the ZIP e2e

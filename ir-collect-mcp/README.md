@@ -170,8 +170,8 @@ For a UAC collection, the summary also carries `uac`:
   a type an engine parser reads (`parser_eligible_count`), or were only indexed by name,
   size, and hash (`raw_only_count`), plus the file count and size.
 - `not_parsed_by_engine`: content the pinned engine indexes without parsing (systemd
-  journal entries, binary wtmp/btmp/lastlog, macOS unified logs, FSEvents, TCC,
-  KnowledgeC, browser history). Findings cannot come from these, so their absence is a
+  journal entries outside its identifier and priority allowlist, compressed journal field
+  values, binary lastlog, macOS unified logs, FSEvents, TCC, KnowledgeC, browser history). Findings cannot come from these, so their absence is a
   coverage limitation, not evidence of absence.
 
 ## Code layout

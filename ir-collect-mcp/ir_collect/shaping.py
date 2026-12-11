@@ -180,8 +180,10 @@ UAC_COUNT_FIELDS = (
 # What the pinned engine (v0.26) indexes from a UAC collection without parsing
 # its content. Update with each engine bump that adds a parser.
 UAC_NOT_PARSED = (
-    "systemd journal entries (native .journal files give header metadata only)",
-    "binary wtmp, btmp, and lastlog files (only the last/lastb/lastlog text output is parsed)",
+    "systemd journal entries outside the allowlisted identifiers (sshd, sudo, su, login, "
+    "account, cron, and polkit tools) and emerg..err priorities, and compressed journal "
+    "field values (counted, not decoded)",
+    "binary lastlog files (lastlog is read only from its text output)",
     "macOS unified logs (tracev3), FSEvents, TCC, and KnowledgeC databases",
     "browser history and other collected files outside the parsed categories",
 )
