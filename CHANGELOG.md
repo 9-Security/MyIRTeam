@@ -12,6 +12,12 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+## 1.9.0 — 2026-12-11
+
+Linux and macOS evidence: UAC collections (folder, ZIP, or TAR) are analyzed offline through
+the IR_Collect engine v0.27.0, with Linux/macOS Guided Hunt leads, routed by the resolver to
+`deep-analysis`, and validated on public data (phase C in [`VALIDATION.md`](VALIDATION.md)).
+
 ### Added
 
 - Phase C validation of the Linux route: `validation/cam_lds_to_uac.py` verifies and
@@ -126,6 +132,18 @@ Changes to the standalone ledger package are listed in
   images, or memory analysis); and `9SEC_EvidW.exe`'s Windows-only requirement applies to
   the host running the executable while analyzed evidence may come from Windows or
   Linux/macOS.
+
+### Upgrade notes
+
+- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
+  USB kit) with the v0.27.0 release, for example with
+  `python bootstrap_tools.py --install ir_collect --accept-licenses --force` (`--force`
+  replaces the old v0.26.0 binary), then rerun `python portable_setup.py` to regenerate the
+  MCP configs with the new `IRCOLLECT_EXPECTED_SHA256` (or update it by hand in a config you
+  maintain yourself) and reload the MCP client. `ir-collect` refuses to start an engine whose hash does not match.
+- Analyze a Linux or macOS host by giving its UAC collection path; never run live triage on
+  this Windows host for it. Pass `input_kind="unix_collection"` to the resolver when the
+  request does not say so.
 
 ## 1.8.5 — 2026-12-09
 
