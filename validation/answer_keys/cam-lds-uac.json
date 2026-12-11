@@ -1,0 +1,74 @@
+{
+  "dataset": "cam-lds",
+  "version_note": "CAM-LDS scenario archives from Zenodo record 18861762, repackaged into UAC folders by validation/cam_lds_to_uac.py.",
+  "license": "CC-BY-4.0",
+  "method": "Built by hand from each scenario's attackmate.json (the attacker's own command log, with timestamps). Each attack step is mapped to the host whose logs or configuration would show it and to the MITRE ATT&CK technique it represents. A step is 'covered' only when (a) the engine has a Guided Hunt rule designed for that behaviour and (b) the evidence the rule needs exists in the repackaged collection. Recall is scored over covered steps only; uncovered steps are reported as coverage gaps with their reason, never as detection misses. A step's lead counts as found when any listed rule fires on that host. Every Unix lead on a host with role 'bystander', and every Unix lead on a target host that no step lists, is reviewed as a possible false positive.",
+  "gap_reasons": {
+    "no_rule": "The engine has no Guided Hunt rule for this behaviour.",
+    "not_collected": "The evidence the rule needs is not in the CAM-LDS archive for this host, so the repackaged collection cannot contain it.",
+    "no_execution_record": "The step left no execution record the engine reads (no process accounting, shell history or audit EXECVE for it in the collection)."
+  },
+  "hosts": {
+    "scenario_1_cron_localaccount/videoserver": {
+      "role": "target",
+      "steps": [
+        {"id": "s1cl-account", "step": "A script fetched with `curl ... | sh` creates a local account", "technique": "T1136.001", "rules": ["GH-UNIX-ACCT-003"], "covered": true},
+        {"id": "s1cl-cron-script", "step": "An existing cron-invoked script (/usr/share/awffull/awffull) is edited to run `curl ... | sh`", "technique": "T1053.003", "rules": ["GH-UNIX-PERSIST-001"], "covered": false, "gap": "not_collected", "note": "The edited file lives outside the cron directories and is not in the archive's configs."},
+        {"id": "s1cl-exploit", "step": "ZoneMinder snapshots command injection gives a web-server shell", "technique": "T1190", "rules": [], "covered": false, "gap": "no_rule", "note": "GH-UNIX-WEBSHELL-001 looks for web shell parameters and upload paths, not this exploit's request."},
+        {"id": "s1cl-linpeas", "step": "linpeas.sh is uploaded to /tmp and run", "technique": "T1082", "rules": ["GH-UNIX-PROC-001"], "covered": false, "gap": "no_execution_record"},
+        {"id": "s1cl-shadow", "step": "`sudo cat /etc/shadow`", "technique": "T1003.008", "rules": [], "covered": false, "gap": "no_rule"}
+      ]
+    },
+    "scenario_1_cron_localaccount/corpdns": {"role": "bystander", "steps": []},
+    "scenario_1_cron_localaccount/inetfw": {"role": "bystander", "steps": []},
+    "scenario_1_sudo_sshkey/videoserver": {
+      "role": "target",
+      "steps": [
+        {"id": "s1sk-sudo-escape", "step": "`sudo dmesg` pager escape to a root shell", "technique": "T1548.003", "rules": [], "covered": false, "gap": "no_rule"},
+        {"id": "s1sk-root-key", "step": "A downloaded script, run through `split --filter ... xargs bash -c`, adds a root SSH key", "technique": "T1098.004", "rules": ["GH-UNIX-SSHKEY-001"], "covered": false, "gap": "not_collected", "note": "The archive has no /root, so authorized_keys is absent."},
+        {"id": "s1sk-linpeas", "step": "linpeas.sh is uploaded to /tmp and run", "technique": "T1082", "rules": ["GH-UNIX-PROC-001"], "covered": false, "gap": "no_execution_record"},
+        {"id": "s1sk-shadow", "step": "`cat /etc/shadow` as root", "technique": "T1003.008", "rules": [], "covered": false, "gap": "no_rule"}
+      ]
+    },
+    "scenario_1_sudo_sshkey/corpdns": {"role": "bystander", "steps": []},
+    "scenario_1_sudo_sshkey/inetfw": {"role": "bystander", "steps": []},
+    "scenario_2_cron/videoserver": {
+      "role": "target",
+      "steps": [
+        {"id": "s2c-cron-script", "step": "An existing cron-invoked script (/usr/share/awffull/awffull) is edited with sed to start an implant", "technique": "T1053.003", "rules": ["GH-UNIX-PERSIST-001"], "covered": false, "gap": "not_collected", "note": "The edited file is outside the cron directories and not in the archive."},
+        {"id": "s2c-implant", "step": "A Sliver implant installed as /usr/bin/zmcontroller beacons over HTTPS", "technique": "T1071.001", "rules": [], "covered": false, "gap": "no_rule", "note": "The implant sits in a system path, so no staging-path rule applies."}
+      ]
+    },
+    "scenario_2_cron/corpdns": {"role": "bystander", "steps": []},
+    "scenario_2_cron/inetfw": {"role": "bystander", "steps": []},
+    "scenario_2_rootkit/videoserver": {
+      "role": "target",
+      "steps": [
+        {"id": "s2r-preload", "step": "/usr/lib/selinux.so.3 is appended to /etc/ld.so.preload", "technique": "T1574.006", "rules": ["GH-UNIX-PRELOAD-001"], "covered": false, "gap": "not_collected", "note": "/etc/ld.so.preload is not in the archive's configs."},
+        {"id": "s2r-execstartpre", "step": "zoneminder.service gets `ExecStartPre=sudo -g fax bash -c \"/usr/bin/zmcontroller &\"`", "technique": "T1543.002", "rules": [], "covered": false, "gap": "no_rule", "note": "The unit is collected, but PERSIST-001 flags only staging paths and download or reverse-shell commands; this payload is a system-path binary."},
+        {"id": "s2r-implant", "step": "A Sliver implant (/usr/bin/zmcontroller) beacons over HTTPS", "technique": "T1071.001", "rules": [], "covered": false, "gap": "no_rule"}
+      ]
+    },
+    "scenario_2_rootkit/corpdns": {"role": "bystander", "steps": []},
+    "scenario_2_rootkit/inetfw": {"role": "bystander", "steps": []},
+    "scenario_3_ssh_apt/reposerver": {
+      "role": "target",
+      "steps": [
+        {"id": "s3-bruteforce", "step": "hydra SSH password guessing from 192.42.1.174, followed by a successful login", "technique": "T1110.001", "rules": ["GH-UNIX-SSHBRUTE-001"], "covered": true}
+      ]
+    },
+    "scenario_3_ssh_apt/linuxshare": {
+      "role": "target",
+      "steps": [
+        {"id": "s3-cron-persist", "step": "A trojanized package installs /etc/cron.d/health running `curl ... | /bin/bash` every 5 minutes", "technique": "T1053.003", "rules": ["GH-UNIX-PERSIST-001"], "covered": true},
+        {"id": "s3-cron-exec", "step": "The cron job executes the downloaded script (audit EXECVE records)", "technique": "T1059.004", "rules": ["GH-UNIX-SHELL-001"], "covered": true},
+        {"id": "s3-ransomware", "step": "A downloaded binary encrypts /media/data/Images", "technique": "T1486", "rules": [], "covered": false, "gap": "no_rule"},
+        {"id": "s3-backups", "step": "`rm -rf /var/backups/*` and `rm -rf /media/data/*`", "technique": "T1490", "rules": [], "covered": false, "gap": "no_rule"},
+        {"id": "s3-userdel", "step": "`userdel -f john`", "technique": "T1531", "rules": [], "covered": false, "gap": "no_rule", "note": "GH-UNIX-ACCT-003 covers account creation and modification, not deletion."},
+        {"id": "s3-service-stop", "step": "`systemctl stop exim4.service`", "technique": "T1489", "rules": [], "covered": false, "gap": "no_rule"}
+      ]
+    },
+    "scenario_3_ssh_apt/corpdns": {"role": "bystander", "steps": []},
+    "scenario_3_ssh_apt/inetfw": {"role": "bystander", "steps": []}
+  }
+}

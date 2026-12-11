@@ -15,10 +15,12 @@
 | A 階段，有標記 | EVTX-to-MITRE-Attack，291 個攻擊 EVTX 檔 | 290 個檔案中有 146 個（50%）在標記的事件 ID 上產生 medium 以上警示；289 個中有 282 個（98%）解析出所有標記的事件 ID | 工具層：透過 MyIRTeam 執行的 EvtxECmd 與 Hayabusa |
 | A 階段，正常日誌 | evtx-baseline v0.8.5，682 個 EVTX 檔，1,026,289 筆事件 | 每 1,000 筆事件有 5.15 個 medium 以上、0.049 個 high 以上警示 | 乾淨 Windows 日誌上的誤報量 |
 | B 階段，端對端 | Stolen Szechuan Sauce，2 台主機，19 項評分事實 | 3 次執行平均 19 項中 7.3 項，最差 6 項；沒有任何結論與答案矛盾 | 新的 Claude 工作階段執行 `deep-analysis` 工作流程 |
+| C 階段，Linux UAC | CAM-LDS，5 個情境、16 台主機，重新打包成 UAC 收集資料 | 引擎 Linux 規則針對的 4 個攻擊步驟全部產生線索；任何主機上都沒有答案以外的 Unix 線索，包括攻擊沒碰到的 10 台主機；另有 17 個步驟屬於覆蓋缺口 | 工具層：透過 ir-collect 執行的 IR_Collect 引擎 Linux Guided Hunt |
 
 請把這些數字當成流程與檢出能力的檢查，而不是準確率：
 - 攻擊資料集同時也是 Hayabusa 的測試資料（見下方「限制」）；
-- B 階段只有一個公開案例。
+- B 階段只有一個公開案例；
+- C 階段評分的 Linux 規則，是在看得到這份資料的情況下調整的。
 
 ## A 階段：工具層
 
@@ -120,6 +122,48 @@ DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-
 用目前程式碼重跑的結果還沒評分；在那之前，上面的數字代表的是較早的版本。完整的閱讀說明、報告與逐項判定在
 [`validation/results/szechuan-case001/`](validation/results/szechuan-case001/README.md)。
 
+## C 階段：Linux UAC 收集資料
+
+C 階段不使用模型。它檢查 1.9.0 新增的 Linux 路徑：UAC 收集資料經由 `ir-collect` 的
+`analyze_artifact_folder`，交給 IR_Collect 引擎 v0.27.0 分析，也就是代理在 `deep-analysis` 工作流程中會做的呼叫。
+
+[CAM-LDS](https://zenodo.org/records/18861762) 由奧地利 AIT 研究院發布（CC BY 4.0），
+記錄了針對一個小型 Linux 網路的五個攻擊情境。每台主機公開 `/var/log` 下的日誌與 `/etc` 下的設定，
+每個情境另附攻擊者自己帶時間戳記的指令紀錄。
+[`validation/cam_lds_to_uac.py`](validation/cam_lds_to_uac.py) 先核對每個封存檔的 SHA-256，
+再把每台主機重新打包成 UAC 收集資料。SIEM 主機與攻擊者主機不納入，因此共 16 台主機。
+
+答案（[`validation/answer_keys/cam-lds-uac.json`](validation/answer_keys/cam-lds-uac.json)）
+把每個攻擊步驟對應到應該留下證據的主機與 ATT&CK 技術。只有引擎有針對該行為的規則、
+而且規則需要的證據在收集資料裡，這個步驟才列入評分；其他步驟都記為覆蓋缺口並註明原因。
+
+在 commit `7022179` 以引擎 v0.27.0（`9SEC_EvidW.exe` SHA-256 `c2b3f714…6cbd7`）執行：
+
+| 指標 | 結果 |
+|---|---|
+| 分析的主機 | 16 / 16，全部辨識為 UAC |
+| 有線索的評分攻擊步驟 | 4 / 4 [51%, 100%] |
+| 答案沒有列出的主機或步驟上的 Unix 線索 | 0 |
+| 未評分步驟：沒有對應規則 | 11 |
+| 未評分步驟：證據不在公開資料中 | 4 |
+| 未評分步驟：沒有執行紀錄 | 2 |
+
+四條線索：
+- 影像伺服器上建立帳號（`GH-UNIX-ACCT-003`，Medium）；
+- 套件庫伺服器上 SSH 密碼猜測後成功登入（`GH-UNIX-SSHBRUTE-001`，High）；
+- 檔案伺服器上下載並執行腳本的 cron 排程，同時以設定（`GH-UNIX-PERSIST-001`，High）
+  與稽核到的執行紀錄（`GH-UNIX-SHELL-001`，High）出現。
+
+這些缺口顯示 Linux 路徑目前還沒涵蓋的部分：
+- 沒有對應規則：sudo 分頁程式跳脫、讀取 `/etc/shadow`、網頁漏洞利用、放在系統路徑的植入程式、
+  啟動植入程式的 systemd unit、勒索加密、刪除備份、刪除帳號、停止服務。
+- 不在公開資料中：CAM-LDS 只附 `/etc` 與 `/var/log` 中選定的檔案，所以沒有 `/root/.ssh`、`/etc/ld.so.preload`
+  以及 `/usr/share` 下被修改的腳本。使用涵蓋這些檔案的設定檔收集的 UAC 資料會包含它們。
+- 沒有執行紀錄：`linpeas.sh` 是從網頁伺服器的 shell 執行的，沒有留下稽核或歷史紀錄。
+
+逐台主機的結果與執行清單在
+[`validation/results/cam-lds-uac/`](validation/results/cam-lds-uac/summary.json)。
+
 ## 限制
 
 - **循環性。** EVTX-to-MITRE-Attack 被收錄進 Yamato-Security 的 hayabusa-sample-evtx，而 Hayabusa 自己的測試會用到它。
@@ -131,21 +175,26 @@ DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-
   檢查，而不是由人類鑑識人員判定。每項判定都在 `review-N.json`。
 - **不是 IR_Collect 資料包。** Szechuan 的資料包是用 dissect.target 擷取的，所以 IR_Collect 引擎把它們分類為
   `unrecognized`。這些執行使用 `artifact-forensic`，也就是第三方收集資料的支援路徑。
+- **C 階段不是保留測試集。** 引擎 v0.27.0 的 Linux 規則是在看得到 CAM-LDS 的情況下調整的：
+  每一輪審查都檢查過它們在這些收集資料上的輸出。答案由維護者根據攻擊者的指令紀錄寫成，
+  而且只有四個步驟能評分。請把它當成路徑能運作的證明，以及缺口的清單。
+- **重新打包的資料。** CAM-LDS 不是 UAC 收集資料。C 階段用它從 `/etc` 與 `/var/log`
+  附上的檔案重建 UAC 結構，所以無法測試它沒有附上的跡證。
 - **範圍。** 時間、網路封包與記憶體不列入評分。
 
 ## 重現
 
-[`validation/README.md`](validation/README.md) 列出資料集版本、下載雜湊值、安全的解壓方式、A 階段的指令與 B 階段的步驟。
+[`validation/README.md`](validation/README.md) 列出資料集版本、下載雜湊值、安全的解壓方式、A 與 C 階段的指令與 B 階段的步驟。
 
 開始之前：
 - Szechuan 映像含有真正的惡意程式，攻擊日誌裡也有會觸發防毒特徵碼的字串。請把資料集與 `--work-dir`
   資料夾放在儲存庫之外，並讓防毒軟體的即時掃描排除這些資料夾。
 - 否則防毒軟體可能隔離 `--work-dir` 下 Hayabusa 產生的輸出檔，測試工具會把該檔記為工具錯誤，而不是漏報。
 
-每個結果資料夾都有一份 `run_manifest.json`（A 階段自動寫出，B 階段為手動記錄），內容包括：
-- commit，A 階段另記錄工作樹是否乾淨；
-- A 階段另記錄工具版本、雜湊值與所有非預設設定；
-- A 階段記錄資料集版本釘選或封存檔雜湊值，B 階段記錄映像與資料包的雜湊值；
+每個結果資料夾都有一份 `run_manifest.json`（A 與 C 階段自動寫出，B 階段為手動記錄），內容包括：
+- commit，A 與 C 階段另記錄工作樹是否乾淨；
+- A 階段另記錄工具版本、雜湊值與所有非預設設定；C 階段記錄引擎版本與雜湊值；
+- A 與 C 階段記錄資料集版本釘選或封存檔雜湊值，B 階段記錄映像與資料包的雜湊值；
 - B 階段另記錄模型、客戶端版本與提示詞。
 
 ## 下一步
@@ -153,3 +202,4 @@ DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-
 - 用目前的程式碼重跑 B 階段，並把新分數和上面的結果並列公布。
 - 自行產生一組 Atomic Red Team 測試資料，評分前不公開，以得到不具循環性的數字。
 - 加入更多有公開解答的案例。
+- 用 UAC 實際收集、附公開解答的 Linux 與 macOS 資料，評分 CAM-LDS 沒有附上的跡證。

@@ -47,6 +47,41 @@
       "license": "Free for teaching and learning with credit to DFIR Madness (no formal license)",
       "role": "end_to_end",
       "circularity": "A public training case with published answers; models may have seen write-ups of it. Treat results as an end-to-end smoke test, not independent accuracy."
+    },
+    {
+      "id": "cam-lds",
+      "title": "CAM-LDS (AIT cyber attack Linux dataset)",
+      "url": "https://zenodo.org/records/18861762",
+      "license": "CC-BY-4.0",
+      "role": "labeled_attack_unix",
+      "archives": [
+        {
+          "name": "scenario_1_cron_localaccount.zip",
+          "sha256": "e64b539d14510326a690470a6f659d15d62d4990359359c18f4c2b4e18f62cc9",
+          "size": 173921269
+        },
+        {
+          "name": "scenario_1_sudo_sshkey.zip",
+          "sha256": "fad3ecdcc92e1c5ec1b8d9c5c29d67464d2f64ce91a5676455bc021196d07037",
+          "size": 173530479
+        },
+        {
+          "name": "scenario_2_cron.zip",
+          "sha256": "b2026121bdb035628b7536a042f01c3e92e36852b65cac9d69fd05c31ba98791",
+          "size": 160486494
+        },
+        {
+          "name": "scenario_2_rootkit.zip",
+          "sha256": "1ba8950cdbc7912e0c10094792e3e5affc90f55cf56d2ad4786883c58a190936",
+          "size": 160978125
+        },
+        {
+          "name": "scenario_3_ssh_apt.zip",
+          "sha256": "7fbb7379964987c0894ce95d2fa6e5fc635b57b68cf4e687c047aaa489a7e482",
+          "size": 206764324
+        }
+      ],
+      "circularity": "The engine's Linux Guided Hunt rules (v0.27.0) were tuned while this data was in view: each review round checked their output on these collections. Phase C therefore shows that the pipeline works and which attack steps the rules surface; it is not a hold-out detection rate. The answer key was written by the maintainers from the attacker's own command log, and repackaging keeps only /etc and /var/log, so steps whose evidence lies elsewhere are coverage gaps, not misses."
     }
   ]
 }

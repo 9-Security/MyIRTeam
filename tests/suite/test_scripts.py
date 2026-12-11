@@ -65,6 +65,7 @@ SOURCE_SCRIPTS = (
     "tests/test_claude_guard.py",
     "tests/test_autoruns_summary.py",
     "tests/test_validation_scoring.py",
+    "tests/test_validation_uac.py",
     "tests/test_validation_e2e.py",
 )
 SDK_SCRIPTS = (

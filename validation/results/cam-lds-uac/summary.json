@@ -1,0 +1,76 @@
+{
+  "covered_steps": {
+    "found": 4,
+    "steps": [
+      {
+        "host": "scenario_1_cron_localaccount/videoserver",
+        "id": "s1cl-account",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-ACCT-003"
+        ]
+      },
+      {
+        "host": "scenario_3_ssh_apt/linuxshare",
+        "id": "s3-cron-persist",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-PERSIST-001"
+        ]
+      },
+      {
+        "host": "scenario_3_ssh_apt/linuxshare",
+        "id": "s3-cron-exec",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-SHELL-001"
+        ]
+      },
+      {
+        "host": "scenario_3_ssh_apt/reposerver",
+        "id": "s3-bruteforce",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-SSHBRUTE-001"
+        ]
+      }
+    ],
+    "total": 4,
+    "wilson95": [
+      0.5101091635454027,
+      1.0
+    ]
+  },
+  "dataset": "cam-lds",
+  "host_errors": [],
+  "hosts_analyzed": 16,
+  "hosts_with_errors": 0,
+  "leads_to_review": [],
+  "non_unix_rule_matches": 0,
+  "review_leads_by_severity": {},
+  "uncovered_steps": {
+    "no_execution_record": [
+      "s1cl-linpeas",
+      "s1sk-linpeas"
+    ],
+    "no_rule": [
+      "s1cl-exploit",
+      "s1cl-shadow",
+      "s1sk-sudo-escape",
+      "s1sk-shadow",
+      "s2c-implant",
+      "s2r-execstartpre",
+      "s2r-implant",
+      "s3-ransomware",
+      "s3-backups",
+      "s3-userdel",
+      "s3-service-stop"
+    ],
+    "not_collected": [
+      "s1cl-cron-script",
+      "s1sk-root-key",
+      "s2c-cron-script",
+      "s2r-preload"
+    ]
+  }
+}
