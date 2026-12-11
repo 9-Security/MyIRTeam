@@ -52,7 +52,7 @@ def build_uac_summary(key: dict[str, Any], per_host: list[dict[str, Any]]) -> di
     total = sum(s["outcome"] != "host_error" for s in steps)
     return {
         "dataset": key.get("dataset", "cam-lds"),
-        "covered_steps": {"found": found_count, "total": total, "wilson95": wilson95(found_count, total), "steps": steps},
+        "covered_steps": {"found": found_count, "total": total, "wilson95": wilson95(found_count, total) if total else None, "steps": steps},
         "uncovered_steps": gaps,
         "leads_to_review": review,
         "review_leads_by_severity": dict(sorted(Counter(m["severity"] for m in review).items())),

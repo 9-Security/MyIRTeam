@@ -1,0 +1,249 @@
+[
+  {
+    "error": null,
+    "fact_count": 18783,
+    "host": "scenario_1_cron_localaccount/corpdns",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 133589083,
+      "evidence_file_count": 1713,
+      "normalized_source_count": 102,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1610
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 13189,
+    "host": "scenario_1_cron_localaccount/inetfw",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 138442592,
+      "evidence_file_count": 1766,
+      "normalized_source_count": 104,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1661
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 22681,
+    "host": "scenario_1_cron_localaccount/videoserver",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 335797504,
+      "evidence_file_count": 1712,
+      "normalized_source_count": 89,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1622
+    },
+    "rule_matches": [
+      {
+        "id": "GH-UNIX-ACCT-003",
+        "severity": "Medium",
+        "title": "Unix account or group creation/modification event observed"
+      }
+    ]
+  },
+  {
+    "error": null,
+    "fact_count": 18804,
+    "host": "scenario_1_sudo_sshkey/corpdns",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 134788708,
+      "evidence_file_count": 1713,
+      "normalized_source_count": 102,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1610
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 12732,
+    "host": "scenario_1_sudo_sshkey/inetfw",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 134845503,
+      "evidence_file_count": 1766,
+      "normalized_source_count": 104,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1661
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 22990,
+    "host": "scenario_1_sudo_sshkey/videoserver",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 336018091,
+      "evidence_file_count": 1711,
+      "normalized_source_count": 89,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1621
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 8460,
+    "host": "scenario_2_cron/corpdns",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 101493988,
+      "evidence_file_count": 1712,
+      "normalized_source_count": 101,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1610
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 13193,
+    "host": "scenario_2_cron/inetfw",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 123441053,
+      "evidence_file_count": 1766,
+      "normalized_source_count": 104,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1661
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 13382,
+    "host": "scenario_2_cron/videoserver",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 120102315,
+      "evidence_file_count": 1690,
+      "normalized_source_count": 69,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1620
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 8338,
+    "host": "scenario_2_rootkit/corpdns",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 101730294,
+      "evidence_file_count": 1712,
+      "normalized_source_count": 101,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1610
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 13029,
+    "host": "scenario_2_rootkit/inetfw",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 125174049,
+      "evidence_file_count": 1766,
+      "normalized_source_count": 104,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1661
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 13937,
+    "host": "scenario_2_rootkit/videoserver",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 120690286,
+      "evidence_file_count": 1690,
+      "normalized_source_count": 69,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1620
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 8433,
+    "host": "scenario_3_ssh_apt/corpdns",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 109826961,
+      "evidence_file_count": 1713,
+      "normalized_source_count": 102,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1610
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 20940,
+    "host": "scenario_3_ssh_apt/inetfw",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 135052681,
+      "evidence_file_count": 1766,
+      "normalized_source_count": 104,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1661
+    },
+    "rule_matches": []
+  },
+  {
+    "error": null,
+    "fact_count": 16944,
+    "host": "scenario_3_ssh_apt/linuxshare",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 105216200,
+      "evidence_file_count": 1301,
+      "normalized_source_count": 65,
+      "parser_eligible_count": 1,
+      "raw_only_count": 1235
+    },
+    "rule_matches": [
+      {
+        "id": "GH-UNIX-PERSIST-001",
+        "severity": "High",
+        "title": "Unix persistence entry references staging path or suspicious command"
+      },
+      {
+        "id": "GH-UNIX-SHELL-001",
+        "severity": "High",
+        "title": "Suspicious Unix shell command pattern observed (reverse shell or download-exec)"
+      }
+    ]
+  },
+  {
+    "error": null,
+    "fact_count": 25101,
+    "host": "scenario_3_ssh_apt/reposerver",
+    "input_layout_kind": "uac",
+    "parse_coverage": {
+      "evidence_bytes": 185122705,
+      "evidence_file_count": 2442,
+      "normalized_source_count": 155,
+      "parser_eligible_count": 1,
+      "raw_only_count": 2286
+    },
+    "rule_matches": [
+      {
+        "id": "GH-UNIX-SSHBRUTE-001",
+        "severity": "High",
+        "title": "SSH authentication failures followed by accepted login from the same IP"
+      }
+    ]
+  }
+]

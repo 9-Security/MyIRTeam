@@ -1,0 +1,52 @@
+{
+  "core_version": "1.8.5",
+  "dataset": {
+    "archives": [
+      {
+        "name": "scenario_1_cron_localaccount.zip",
+        "sha256": "e64b539d14510326a690470a6f659d15d62d4990359359c18f4c2b4e18f62cc9",
+        "size": 173921269
+      },
+      {
+        "name": "scenario_1_sudo_sshkey.zip",
+        "sha256": "fad3ecdcc92e1c5ec1b8d9c5c29d67464d2f64ce91a5676455bc021196d07037",
+        "size": 173530479
+      },
+      {
+        "name": "scenario_2_cron.zip",
+        "sha256": "b2026121bdb035628b7536a042f01c3e92e36852b65cac9d69fd05c31ba98791",
+        "size": 160486494
+      },
+      {
+        "name": "scenario_2_rootkit.zip",
+        "sha256": "1ba8950cdbc7912e0c10094792e3e5affc90f55cf56d2ad4786883c58a190936",
+        "size": 160978125
+      },
+      {
+        "name": "scenario_3_ssh_apt.zip",
+        "sha256": "7fbb7379964987c0894ce95d2fa6e5fc635b57b68cf4e687c047aaa489a7e482",
+        "size": 206764324
+      }
+    ],
+    "circularity": "The engine's Linux Guided Hunt rules (v0.27.0) were tuned while this data was in view: each review round checked their output on these collections. Phase C therefore shows that the pipeline works and which attack steps the rules surface; it is not a hold-out detection rate. The answer key was written by the maintainers from the attacker's own command log, and repackaging keeps only /etc and /var/log, so steps whose evidence lies elsewhere are coverage gaps, not misses.",
+    "id": "cam-lds",
+    "license": "CC-BY-4.0",
+    "role": "labeled_attack_unix",
+    "title": "CAM-LDS (AIT cyber attack Linux dataset)",
+    "url": "https://zenodo.org/records/18861762"
+  },
+  "ended_at_utc": "2026-12-11T09:33:14.988431+00:00",
+  "engine": {
+    "path_name": "9SEC_EvidW.exe",
+    "sha256": "c2b3f714e047128e55d687876bccaaa61cd7084c0e9a6a6291fa58a027e6cbd7",
+    "version": "0.27.0.0"
+  },
+  "external_tools_manifest_sha256": "cc21684ad22b55f638ce5c9ec3de30e51198c296571e08818181c552c9c75fe2",
+  "git": {
+    "commit": "7022179187e195374d687a4b311b940d89636664",
+    "dirty": false
+  },
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python_version": "3.14.2 (tags/v3.14.2:df79316, Dec  5 2025, 17:18:21) [MSC v.1944 64 bit (AMD64)]",
+  "started_at_utc": "2026-12-11T09:25:11.709343+00:00"
+}

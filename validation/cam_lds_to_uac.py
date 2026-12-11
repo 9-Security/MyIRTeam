@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import stat
 import sys
@@ -26,10 +27,33 @@ def safe_part(part: str) -> str | None:
     if out in ("", ".", ".."):
         return None
     out = out.rstrip(" .")
-    # Windows devices are special even with an extension.
-    if out.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))}:
+    # Windows devices are special even with an extension (COM\u00b9 and LPT\u00b2 too).
+    stem = out.split(".")[0].rstrip(" ").upper()
+    if stem in RESERVED:
         out = "%" + out
     return out or None
+
+
+RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+            *(f"{d}{n}" for d in ("COM", "LPT") for n in (*"0123456789", "\u00b9", "\u00b2", "\u00b3"))}
+
+
+def write_new(dest: Path, chunks: Any) -> int:
+    """Write to a fresh temporary file and rename it over ``dest``.
+
+    Renaming replaces the directory entry, so an existing hard link at ``dest`` is
+    unlinked rather than truncated through.
+    """
+    tmp = dest.with_name(dest.name + ".tmp-repack")
+    if tmp.exists() or tmp.is_symlink():
+        tmp.unlink()
+    size = 0
+    with open(tmp, "xb") as dst:
+        for block in chunks:
+            size += len(block)
+            dst.write(block)
+    os.replace(tmp, dest)
+    return size
 
 
 def repackage(zip_path: Path, out_root: Path, *, force: bool = False,
@@ -65,6 +89,7 @@ def repackage(zip_path: Path, out_root: Path, *, force: bool = False,
             if any(i.file_size > MAX_MEMBER for i in members):
                 raise ValueError("archive exceeds per-member byte cap")
             written = 0
+            seen: dict[str, tuple[int, int]] = {}
             for info in members:
                 name = info.filename
                 parts = name.split("/")
@@ -91,20 +116,33 @@ def repackage(zip_path: Path, out_root: Path, *, force: bool = False,
                 if any(p is None for p in safe):
                     continue
                 dest = base.joinpath(*(p for p in safe if p is not None))
+                # Two members that normalize to the same Windows name would overwrite each other.
+                # Byte-identical case aliases (CAM-LDS has /etc/alternatives/Mail and mail) are
+                # kept once; members whose content differs refuse the archive.
+                folded = "/".join(p for p in safe if p is not None).casefold()
+                if folded in seen:
+                    if seen[folded] != (info.file_size, info.CRC):
+                        raise ValueError("two archive members map to the same destination")
+                    continue
+                seen[folded] = (info.file_size, info.CRC)
                 if not dest.resolve().is_relative_to(base.resolve()):
                     raise ValueError("destination escapes scenario directory")
                 # Never follow existing links, including links within the scenario.
                 if any(p.is_symlink() for p in (dest, *dest.parents) if p != root):
                     raise ValueError("destination contains a symlink")
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                size = 0
-                with archive.open(info) as src, dest.open("wb") as dst:
+                def bounded(src: Any) -> Any:
+                    nonlocal written
+                    size = 0
                     for block in iter(lambda: src.read(1024**2), b""):
                         size += len(block)
                         written += len(block)
                         if size > MAX_MEMBER or written > MAX_TOTAL:
                             raise ValueError("expanded archive exceeds byte cap")
-                        dst.write(block)
+                        yield block
+
+                with archive.open(info) as src:
+                    write_new(dest, bounded(src))
                 counts[host] = counts.get(host, 0) + 1
                 if host not in SKIP_HOSTS:
                     hosts.add(safe_host)
@@ -112,12 +150,10 @@ def repackage(zip_path: Path, out_root: Path, *, force: bool = False,
         log = base / host / "uac.log"
         if log.is_symlink() or not log.resolve().is_relative_to(base.resolve()):
             raise ValueError("unsafe uac.log destination")
-        log.write_text(
-            "2026-12-11 00:00:00 +0000 INF Unix-like Artifacts Collector 3.1.0\n"
-            f"UAC version: 3.1.0\nOperating system: linux\nHostname: {host}\n"
-            f"Note: repackaged from CAM-LDS {scenario} (CC BY 4.0, zenodo 18861762)\n",
-            encoding="utf-8", newline="\n",
-        )
+        text = ("2026-12-11 00:00:00 +0000 INF Unix-like Artifacts Collector 3.1.0\n"
+                f"UAC version: 3.1.0\nOperating system: linux\nHostname: {host}\n"
+                f"Note: repackaged from CAM-LDS {scenario} (CC BY 4.0, zenodo 18861762)\n")
+        write_new(log, [text.encode("utf-8")])
     return counts
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import stat
 import sys
@@ -15,7 +16,7 @@ from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from validation.cam_lds_to_uac import repackage
+from validation.cam_lds_to_uac import repackage, safe_part
 from validation.run_uac_level import host_metrics, main as run_main
 from validation.score_uac_level import build_uac_summary
 
@@ -77,7 +78,9 @@ class UacTests(unittest.TestCase):
         self.assertEqual((summary["hosts_analyzed"], summary["hosts_with_errors"]), (2, 2))
         self.assertLess(covered["wilson95"][0], 0.5)
         self.assertGreater(covered["wilson95"][1], 0.5)
-        self.assertEqual(build_uac_summary(key, [])["covered_steps"]["total"], 0)
+        empty = build_uac_summary(key, [])["covered_steps"]
+        self.assertEqual(empty["total"], 0)
+        self.assertIsNone(empty["wilson95"])
 
     def test_projection(self) -> None:
         result = {"fact_count": 2, "input_layout": {"kind": "uac"}, "uac": {"parse_coverage": {"logs": 2}}, "guided_hunt": {"rule_matches": [{"id": "GH-UNIX-A", "severity": "high", "title": "title", "evidence": "SECRET"}]}, "error": "SECRET"}
@@ -124,6 +127,51 @@ class UacTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 repackage(zip_path, root / "mismatch", registry=registry)
             self.assertFalse((root / "mismatch").exists())
+
+    def _registry_zip(self, root: Path, members: dict[str, str]) -> tuple[Path, Path]:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        zip_path = root / "scenario.zip"
+        zip_path.write_bytes(buffer.getvalue())
+        registry = root / "registry.json"
+        registry.write_text(json.dumps({"datasets": [{"id": "cam-lds", "archives": [{"name": zip_path.name, "sha256": hashlib.sha256(buffer.getvalue()).hexdigest()}]}]}))
+        return zip_path, registry
+
+    def test_repackage_rejects_colliding_names(self) -> None:
+        for pair in (("a?b", "a%3Fb"), ("foo.", "foo"), ("Passwd", "passwd")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                zip_path, registry = self._registry_zip(root, {f"scenario/host/configs/etc/{n}": n for n in pair})
+                with self.assertRaisesRegex(ValueError, "same destination"):
+                    repackage(zip_path, root / "out", registry=registry)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            same = {"scenario/host/configs/etc/Mail": "x", "scenario/host/configs/etc/mail": "x"}
+            zip_path, registry = self._registry_zip(root, same)
+            self.assertEqual(repackage(zip_path, root / "out", registry=registry), {"host": 1})
+
+    def test_repackage_does_not_write_through_hard_link(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            zip_path, registry = self._registry_zip(root, {"scenario/host/configs/etc/passwd": "new"})
+            out = root / "out"
+            repackage(zip_path, out, registry=registry)
+            outside = root / "outside.txt"
+            outside.write_text("keep")
+            for rel in ("scenario/host/[root]/etc/passwd", "scenario/host/uac.log"):
+                target = out / rel
+                target.unlink()
+                os.link(outside, target)
+            repackage(zip_path, out, registry=registry, force=True)
+            self.assertEqual(outside.read_text(), "keep")
+            self.assertEqual((out / "scenario/host/[root]/etc/passwd").read_text(), "new")
+
+    def test_reserved_names_are_escaped(self) -> None:
+        for name in ("CON", "nul.txt", "COM\u00b9", "LPT\u00b2.txt", "CONIN$"):
+            self.assertTrue(safe_part(name).startswith("%"), name)
+        self.assertEqual(safe_part("console"), "console")
 
 
 if __name__ == "__main__":

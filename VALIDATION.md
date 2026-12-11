@@ -17,10 +17,12 @@ Raw evidence is never in this repository.
 | Phase A, labeled | EVTX-to-MITRE-Attack, 291 attack EVTX files | 146 of 290 files (50%) got a medium-or-higher alert on a labeled event ID; 282 of 289 (98%) had every labeled event ID parsed | Tool layer: EvtxECmd and Hayabusa through MyIRTeam |
 | Phase A, benign | evtx-baseline v0.8.5, 682 EVTX files, 1,026,289 events | 5.15 medium-or-higher and 0.049 high-or-higher alerts per 1,000 events | False-positive load on clean Windows logs |
 | Phase B, end to end | Stolen Szechuan Sauce, 2 hosts, 19 scored facts | Mean 7.3 of 19, worst 6 of 19, over 3 runs; no fact contradicted by the key | A fresh Claude session running the `deep-analysis` workflow |
+| Phase C, Linux UAC | CAM-LDS, 5 scenarios, 16 hosts repackaged as UAC collections | 4 of 4 attack steps the engine's Linux rules are built for got a lead; no Unix lead outside the listed steps on any host, including the 10 hosts the attack did not touch; 17 more steps are coverage gaps | Tool layer: the IR_Collect engine's Linux Guided Hunt through ir-collect |
 
 Read these as pipeline and recall checks, not as an accuracy rate:
 - the attack corpus is also Hayabusa test data (see Limits below);
-- phase B is one public case.
+- phase B is one public case;
+- the Linux rules scored in phase C were tuned while that data was in view.
 
 ## Phase A: tool level
 
@@ -135,6 +137,55 @@ A rerun on the current code has not been scored yet. Until then, these numbers d
 earlier version. The full reading guide, reports and per-item decisions are in
 [`validation/results/szechuan-case001/`](validation/results/szechuan-case001/README.md).
 
+## Phase C: Linux UAC collections
+
+Phase C runs no model. It checks the Linux route added in 1.9.0: a UAC collection analyzed by
+the IR_Collect engine v0.27.0 through `ir-collect`'s `analyze_artifact_folder`, the call an agent
+makes in the `deep-analysis` workflow.
+
+[CAM-LDS](https://zenodo.org/records/18861762) by the AIT Austrian Institute of Technology
+(CC BY 4.0) records five attack scenarios against a small Linux network. For each host it
+publishes the logs under `/var/log` and the configuration under `/etc`, and for each scenario
+the attacker's own command log with timestamps.
+[`validation/cam_lds_to_uac.py`](validation/cam_lds_to_uac.py) verifies each archive's SHA-256
+and repackages every host as a UAC collection. The SIEM host and the attacker host are left out,
+which gives 16 hosts.
+
+The answer key ([`validation/answer_keys/cam-lds-uac.json`](validation/answer_keys/cam-lds-uac.json))
+maps each attack step to the host that should show it and to an ATT&CK technique. A step is
+scored only when the engine has a rule built for that behaviour and the evidence the rule needs
+is in the collection. Every other step is a coverage gap with its reason.
+
+Run at commit `7022179` with engine v0.27.0 (`9SEC_EvidW.exe` SHA-256 `c2b3f714…6cbd7`):
+
+| Metric | Result |
+|---|---|
+| Hosts analyzed | 16 / 16, all recognized as UAC |
+| Scored attack steps with a lead | 4 / 4 [51%, 100%] |
+| Unix leads on hosts or steps the key does not list | 0 |
+| Steps not scored: no rule for the behaviour | 11 |
+| Steps not scored: evidence not in the published data | 4 |
+| Steps not scored: no execution record | 2 |
+
+The four leads:
+- account creation on the video server (`GH-UNIX-ACCT-003`, Medium);
+- SSH password guessing followed by a login on the repository server (`GH-UNIX-SSHBRUTE-001`, High);
+- a cron job that downloads and runs a script on the file share, as configuration
+  (`GH-UNIX-PERSIST-001`, High) and as audited executions (`GH-UNIX-SHELL-001`, High).
+
+The gaps show what the Linux route does not cover yet:
+- No rule: sudo pager escape, reading `/etc/shadow`, a web exploit, implants placed in system
+  paths, a systemd unit that starts one, ransomware encryption, deleting backups, deleting an
+  account, stopping a service.
+- Not in the published data: CAM-LDS ships only selected files from `/etc` and `/var/log`, so
+  `/root/.ssh`, `/etc/ld.so.preload` and an edited script under `/usr/share` are absent. A UAC
+  collection with a profile that covers them would hold them.
+- No execution record: `linpeas.sh` ran from a web-server shell that left no audit or history
+  entry.
+
+Per-host results and the run manifest are in
+[`validation/results/cam-lds-uac/`](validation/results/cam-lds-uac/summary.json).
+
 ## Limits
 
 - **Circularity.** EVTX-to-MITRE-Attack is copied into Yamato-Security's
@@ -150,12 +201,18 @@ earlier version. The full reading guide, reports and per-item decisions are in
 - **Not IR_Collect packages.** The Szechuan packages were extracted with dissect.target, so
   the IR_Collect engine classified them as `unrecognized`. The runs used `artifact-forensic`,
   the supported route for third-party collections.
+- **Phase C is not a hold-out.** The Linux rules in engine v0.27.0 were tuned while CAM-LDS
+  was in view: each review round checked their output on these collections. Its answer key
+  was written by the maintainers from the attacker's command log, and only four steps could be
+  scored. Read it as proof that the route works and as a map of its gaps.
+- **Repackaged data.** CAM-LDS is not a UAC collection. Phase C rebuilds the UAC layout from
+  the files it ships from `/etc` and `/var/log`, so it cannot test artifacts it does not ship.
 - **Scope.** Times, network captures and memory are not scored.
 
 ## Reproduce
 
 [`validation/README.md`](validation/README.md) gives the dataset pins, download hashes,
-safe extraction, the commands for phase A and the steps for phase B.
+safe extraction, the commands for phases A and C and the steps for phase B.
 
 Before you start:
 - The Szechuan images hold live malware, and the attack logs hold strings that antivirus
@@ -164,11 +221,11 @@ Before you start:
 - Otherwise the antivirus may quarantine Hayabusa's output under `--work-dir`. The harness then
   counts the file as a tool error, not a miss.
 
-Each result folder has a `run_manifest.json` (phase A writes it; phase B's was recorded by hand)
+Each result folder has a `run_manifest.json` (phases A and C write it; phase B's was recorded by hand)
 with:
-- the commit, and for phase A whether the tree was clean;
-- for phase A, tool versions and hashes and any non-default setting;
-- for phase A, the dataset pin or archive hashes; for phase B, the image and package hashes;
+- the commit, and for phases A and C whether the tree was clean;
+- for phase A, tool versions and hashes and any non-default setting; for phase C, the engine version and hash;
+- for phases A and C, the dataset pin or archive hashes; for phase B, the image and package hashes;
 - for phase B, the model, client version and prompt.
 
 ## Next
@@ -177,3 +234,5 @@ with:
 - A self-generated Atomic Red Team set kept private until scored, for a number that is not
   circular.
 - More public cases with published answers.
+- Linux and macOS data collected with UAC itself, with published answers, to score the
+  artifacts CAM-LDS does not ship.

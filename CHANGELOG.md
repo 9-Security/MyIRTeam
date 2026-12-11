@@ -14,6 +14,12 @@ Changes to the standalone ledger package are listed in
 
 ### Added
 
+- Phase C validation of the Linux route: `validation/cam_lds_to_uac.py` verifies and
+  repackages the CAM-LDS archives (CC BY 4.0) as UAC collections, `validation/run_uac_level.py`
+  runs each host through `analyze_artifact_folder`, and `validation/score_uac_level.py` scores
+  the Linux Guided Hunt leads against `validation/answer_keys/cam-lds-uac.json`. On engine
+  v0.27.0 all 4 scorable attack steps got a lead and no unlisted Unix lead appeared on any of
+  the 16 hosts; 17 more steps are coverage gaps (see [`VALIDATION.md`](VALIDATION.md)).
 - `analyze_triage_zip` accepts `.tar`, `.tar.gz` and `.tgz` archives, such as the UAC
   collections that Linux and macOS hosts produce, besides `.zip`. A TAR is read once as a
   stream under the existing `IRCOLLECT_MAX_ZIP_*` size, member-count and compression-ratio
