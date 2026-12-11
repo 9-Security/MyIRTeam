@@ -177,7 +177,7 @@ UAC_COUNT_FIELDS = (
     "parser_eligible_count",
     "raw_only_count",
 )
-# What the pinned engine (v0.26) indexes from a UAC collection without parsing
+# What the pinned engine (v0.27) indexes from a UAC collection without parsing
 # its content. Update with each engine bump that adds a parser.
 UAC_NOT_PARSED = (
     "systemd journal entries outside the allowlisted identifiers (sshd, sudo, su, login, "

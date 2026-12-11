@@ -112,8 +112,8 @@ def get_ircollect_info() -> dict[str, Any]:
   "schema_version": "1.0",
   "collected_at_utc": "2026-07-20T...Z",
   "exe": { "path": "...\\9SEC_EvidW.exe", "exists": true, "size_bytes": 891904,
-           "sha256": "5c00...", "file_version": "0.26.0.0" },
-  "reported": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.26.0" },  // from -version when readable, otherwise file_version
+           "sha256": "5c00...", "file_version": "0.27.0.0" },
+  "reported": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.27.0" },  // from -version when readable, otherwise file_version
   "supported_schemas": ["summary_v3", "correlation_v1", "graph_v1"],
   "integrity": { "expected_sha256": "5c00...", "match": true },        // compared with the manifest
   "evidence_roots": ["<project-root>\\evidence"],                       // relative settings resolve from the project root
@@ -140,7 +140,7 @@ def analyze_artifact_folder(folder_path: str, work_on_copy: bool = True) -> dict
 {
   "schema_version": "1.0",
   "collected_at_utc": "...",
-  "provenance": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.26.0",
+  "provenance": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.27.0",
                   "export_schema": "summary_v3", "evidence_digest": "...",
                   "analyzed_copy": true, "source_folder": "...", "exit_code": 0 },
   "host": "WKSTN-07",
@@ -258,7 +258,7 @@ Put it at a fixed path as a build artifact and record its SHA-256 (in neither re
 {
   "name": "IR_Collect",
   "stable_relative_path": "External Tools/IR_Collect/9SEC_EvidW.exe",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "sha256": "<actual value>",
   "source": "9-Security/IR_Collect GitHub Releases (self-signed)"
 }
