@@ -48,7 +48,7 @@ usb-collect\
    ```powershell
    Get-FileHash .\9SEC_EvidW.exe -Algorithm SHA256
    ```
-   對得上才帶出門。期望值:`28c498f7a76a06063518bf7c07a7125e13692cc42c33b802e1a472db97f6ea00`。
+   對得上才帶出門。期望值:`c2b3f714e047128e55d687876bccaaa61cd7084c0e9a6a6291fa58a027e6cbd7`。
 3. 確認 USB **可寫**且**空間充足**(採集 ZIP 常為數百 MB;含大型 $MFT 可能更大)。
 4. 確認 USB 乾淨、專用於本次任務(避免混入無關資料)。
 

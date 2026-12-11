@@ -84,6 +84,15 @@ Changes to the standalone ledger package are listed in
 
 ### Changed
 
+- The pinned IR_Collect engine is now Evidence-Workbench v0.27.0 (`9SEC_EvidW.exe`
+  SHA-256 `c2b3f714…6cbd7`). It parses native systemd journals (allowlisted identifiers and
+  emerg..err priorities, with journal auth rows marked `Origin=verified` or `unverified`),
+  binary wtmp, btmp, and utmp, `/proc` exe and cwd links and hidden PIDs, and adds
+  Linux/macOS Guided Hunt rules. `not_parsed_by_engine` now lists only journal entries
+  outside that allowlist, compressed journal field values, binary lastlog, macOS unified
+  logs, FSEvents, TCC, KnowledgeC, and browser history. Update the local
+  `IRCOLLECT_EXPECTED_SHA256`, or run `bootstrap_tools.py --install`, after replacing
+  `External Tools/IR_Collect/9SEC_EvidW.exe`.
 - Archive member names that Windows cannot store no longer refuse the whole archive, in a
   ZIP or a TAR. A reserved or control character, a Unicode format character (bidi or
   zero-width), `%`, a `~` before a digit (the shape of an 8.3 short name), or a trailing dot
