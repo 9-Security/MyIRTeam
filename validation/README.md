@@ -1,5 +1,56 @@
 # Phase A: tool-level accuracy validation
 
+## Phase C: UAC tool level
+
+Phase C is a deterministic, no-LLM check of Linux Guided Hunt leads through
+MyIRTeam's ir-collect MCP implementation. Download the five scenario ZIPs from
+[CAM-LDS on Zenodo](https://zenodo.org/records/18861762) (CC BY 4.0), keeping
+archives and repackaged collections outside the repository. From the repo root,
+the following PowerShell commands download, verify, repackage, run and score:
+
+```powershell
+$download = 'D:/validation-data/cam-lds'
+$uac = 'D:/validation-data/cam-lds-uac'
+New-Item -ItemType Directory -Force $download | Out-Null
+$dataset = (Get-Content validation/datasets.json -Raw | ConvertFrom-Json).datasets | Where-Object id -eq 'cam-lds'
+foreach ($archive in $dataset.archives) {
+    $zip = Join-Path $download $archive.name
+    Invoke-WebRequest -Uri ('https://zenodo.org/records/18861762/files/' + $archive.name + '?download=1') -OutFile $zip
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant() -ne $archive.sha256) { throw 'Archive hash mismatch' }
+    python -B validation/cam_lds_to_uac.py --zip $zip --out $uac
+    if ($LASTEXITCODE -ne 0) { throw 'Repackaging failed' }
+}
+# Use the installed, independently verified engine and its trusted release hash.
+$env:IRCOLLECT_EXE = 'D:/tools/IR_Collect/9SEC_EvidW.exe'
+$env:IRCOLLECT_EXPECTED_SHA256 = '<verified-release-SHA256>'
+python -B validation/run_uac_level.py --uac-root $uac --results-dir validation/results/cam-lds-uac
+python -B validation/score_uac_level.py --per-host validation/results/cam-lds-uac/per_host.json --out validation/results/cam-lds-uac/summary.json
+```
+
+Replace the example engine path and hash with your verified installation. The
+repackager independently hashes each ZIP in blocks against `datasets.json` before
+extraction. `--zip` is repeatable. It enforces 2 GiB/member, 16 GiB/archive expanded
+bytes and 100,000 members, skips unsafe names and links, and refuses non-empty
+scenario directories unless `--force` (overwrites matching files, retains others).
+Only `/etc` and `/var/log` are mapped into each host's `[root]`; attacker and Wazuh
+hosts are skipped, with `attackmate.json` retained at scenario level as ground truth.
+The generated `uac.log` identifies repackaging; it is not an original UAC acquisition.
+
+The runner sets `IRCOLLECT_EVIDENCE_ROOTS`, uses the server's normal copy-before-analysis
+behavior, and records engine provenance and pinned dataset archive hashes in
+`run_manifest.json`. `per_host.json` contains coverage and match id/severity/title,
+never evidence lines. Titles remain untrusted data. Failed analyses use a fixed
+error marker so attacker-controlled error text is not retained.
+
+The maintainer-written answer key comes from the attacker's command log. A covered
+step is found when any listed rule fires on its host. Recall and Wilson 95% bounds
+exclude missing/failed hosts; their steps remain listed as `host_error`. Uncovered
+steps are grouped by gap reason, never counted as misses. Unix leads on bystanders
+and unlisted Unix leads on targets are review candidates, not confirmed false positives.
+Non-Unix matches are counted separately. No LLM reasoning or end-to-end investigation
+quality is measured. Linux Guided Hunt rules v0.27.0 were tuned with these collections
+in view, so this is a pipeline/coverage check, **not a hold-out detection rate**.
+
 This directory holds a **reproducible, deterministic (no LLM)** harness that measures how well
 MyIRTeam's **artifact-forensic** EVTX tools surface known activity in public labeled EVTX
 corpora and how noisy they are on benign logs. Phase A calls the same `*_impl` entry points
