@@ -135,6 +135,10 @@ its own target folder, and a name colliding with another (by case, a repeated me
 file and a folder of one name) gets a `~dup-` suffix, so nothing overwrites or merges.
 Renames are reported in `archive_extraction.renamed_members` with the original name as a
 quoted, escaped string, which is evidence data, not a path.
+When long paths were moved to `__longpath__`, the content of a single folder around the
+collection is moved to the top, because the engine reads persistence and process links only
+from there; `archive_extraction.removed_wrapper_folder` names that folder, and paths in the
+result omit it. `uac_archive_entries.csv` in the extracted copy maps the moved files back.
 The tool records the source archive SHA-256 before and
 after (`source_zip_sha256_before` and `_after`, named for compatibility). Guided Hunt matches retain engine facts but are explicitly marked
 `UNCONFIRMED` and as requiring correlation; they remain **leads, not verdicts**.

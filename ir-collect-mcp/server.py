@@ -462,6 +462,8 @@ def analyze_triage_zip_impl(cfg: Config, zip_path: str) -> dict[str, Any]:
         )
         result["archive_extraction"] = extraction
         result["input_layout"] = input_layout
+        if extraction["layout_warnings"]:
+            result.setdefault("load_warnings", []).extend(extraction["layout_warnings"])
         if source_zip_digest_after != source_zip_digest_before:
             result.setdefault("load_warnings", []).append(
                 "The source ZIP changed during offline analysis."
