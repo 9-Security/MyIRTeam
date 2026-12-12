@@ -163,9 +163,9 @@ Run at commit `7022179` with engine v0.27.0 (`9SEC_EvidW.exe` SHA-256 `c2b3f714â
 | Hosts analyzed | 16 / 16, all recognized as UAC |
 | Scored attack steps with a lead | 4 / 4 [51%, 100%] |
 | Unix leads on hosts or steps the key does not list | 0 |
-| Steps not scored: no rule for the behaviour | 11 |
+| Steps not scored: no rule for the behaviour | 12 |
 | Steps not scored: evidence not in the published data | 4 |
-| Steps not scored: no execution record | 2 |
+| Steps not scored: no execution record | 1 |
 
 The four leads:
 - account creation on the video server (`GH-UNIX-ACCT-003`, Medium);
@@ -174,14 +174,20 @@ The four leads:
   (`GH-UNIX-PERSIST-001`, High) and as audited executions (`GH-UNIX-SHELL-001`, High).
 
 The gaps show what the Linux route does not cover yet:
-- No rule: sudo pager escape, reading `/etc/shadow`, a web exploit, implants placed in system
-  paths, a systemd unit that starts one, ransomware encryption, deleting backups, deleting an
-  account, stopping a service.
+- No rule: sudo pager escape, reading `/etc/shadow`, running an enumeration script
+  (`linpeas.sh`), a web exploit, implants placed in system paths, a systemd unit that starts
+  one, ransomware encryption, deleting backups, stopping a service.
 - Not in the published data: CAM-LDS ships only selected files from `/etc` and `/var/log`, so
   `/root/.ssh`, `/etc/ld.so.preload` and an edited script under `/usr/share` are absent. A UAC
-  collection with a profile that covers them would hold them.
-- No execution record: `linpeas.sh` ran from a web-server shell that left no audit or history
-  entry.
+  collection with a profile that covers them would hold them. For three of these four steps the
+  audit log does record the command that made the change, but no rule reads it.
+- No execution record: the attacker's log lists `userdel -f john`, but neither the audit log nor
+  `auth.log` on that host records it. The engine has no rule for account deletion either.
+
+Correction (2026-12-12): the 1.9.0 version of this section said `linpeas.sh` left no execution
+record and counted `userdel` as a missing rule. The audit logs of both hosts do record
+`linpeas.sh`; `userdel` is the step without a record. The counts were 11, 4 and 2. The scored
+steps and the results did not change.
 
 Per-host results and the run manifest are in
 [`validation/results/cam-lds-uac/`](validation/results/cam-lds-uac/summary.json).

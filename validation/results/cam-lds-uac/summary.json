@@ -50,20 +50,20 @@
   "review_leads_by_severity": {},
   "uncovered_steps": {
     "no_execution_record": [
-      "s1cl-linpeas",
-      "s1sk-linpeas"
+      "s3-userdel"
     ],
     "no_rule": [
       "s1cl-exploit",
+      "s1cl-linpeas",
       "s1cl-shadow",
       "s1sk-sudo-escape",
+      "s1sk-linpeas",
       "s1sk-shadow",
       "s2c-implant",
       "s2r-execstartpre",
       "s2r-implant",
       "s3-ransomware",
       "s3-backups",
-      "s3-userdel",
       "s3-service-stop"
     ],
     "not_collected": [

@@ -15,7 +15,7 @@
         {"id": "s1cl-account", "step": "A script fetched with `curl ... | sh` creates a local account", "technique": "T1136.001", "rules": ["GH-UNIX-ACCT-003"], "covered": true},
         {"id": "s1cl-cron-script", "step": "An existing cron-invoked script (/usr/share/awffull/awffull) is edited to run `curl ... | sh`", "technique": "T1053.003", "rules": ["GH-UNIX-PERSIST-001"], "covered": false, "gap": "not_collected", "note": "The edited file lives outside the cron directories and is not in the archive's configs."},
         {"id": "s1cl-exploit", "step": "ZoneMinder snapshots command injection gives a web-server shell", "technique": "T1190", "rules": [], "covered": false, "gap": "no_rule", "note": "GH-UNIX-WEBSHELL-001 looks for web shell parameters and upload paths, not this exploit's request."},
-        {"id": "s1cl-linpeas", "step": "linpeas.sh is uploaded to /tmp and run", "technique": "T1082", "rules": ["GH-UNIX-PROC-001"], "covered": false, "gap": "no_execution_record"},
+        {"id": "s1cl-linpeas", "step": "linpeas.sh is uploaded to /tmp and run", "technique": "T1082", "rules": [], "covered": false, "gap": "no_rule", "note": "The audit log records `/bin/sh ./linpeas.sh -s -q -N`, but no rule reads audited executions for enumeration scripts; GH-UNIX-PROC-001 needs a process listing."},
         {"id": "s1cl-shadow", "step": "`sudo cat /etc/shadow`", "technique": "T1003.008", "rules": [], "covered": false, "gap": "no_rule"}
       ]
     },
@@ -25,8 +25,8 @@
       "role": "target",
       "steps": [
         {"id": "s1sk-sudo-escape", "step": "`sudo dmesg` pager escape to a root shell", "technique": "T1548.003", "rules": [], "covered": false, "gap": "no_rule"},
-        {"id": "s1sk-root-key", "step": "A downloaded script, run through `split --filter ... xargs bash -c`, adds a root SSH key", "technique": "T1098.004", "rules": ["GH-UNIX-SSHKEY-001"], "covered": false, "gap": "not_collected", "note": "The archive has no /root, so authorized_keys is absent."},
-        {"id": "s1sk-linpeas", "step": "linpeas.sh is uploaded to /tmp and run", "technique": "T1082", "rules": ["GH-UNIX-PROC-001"], "covered": false, "gap": "no_execution_record"},
+        {"id": "s1sk-root-key", "step": "A downloaded script, run through `split --filter ... xargs bash -c`, adds a root SSH key", "technique": "T1098.004", "rules": ["GH-UNIX-SSHKEY-001"], "covered": false, "gap": "not_collected", "note": "The archive has no /root, so authorized_keys is absent. The audit log records the `bash -c` command that adds the key, but no rule reads it."},
+        {"id": "s1sk-linpeas", "step": "linpeas.sh is uploaded to /tmp and run", "technique": "T1082", "rules": [], "covered": false, "gap": "no_rule", "note": "The audit log records `/bin/sh ./linpeas.sh -s -q -N`, but no rule reads audited executions for enumeration scripts; GH-UNIX-PROC-001 needs a process listing."},
         {"id": "s1sk-shadow", "step": "`cat /etc/shadow` as root", "technique": "T1003.008", "rules": [], "covered": false, "gap": "no_rule"}
       ]
     },
@@ -35,7 +35,7 @@
     "scenario_2_cron/videoserver": {
       "role": "target",
       "steps": [
-        {"id": "s2c-cron-script", "step": "An existing cron-invoked script (/usr/share/awffull/awffull) is edited with sed to start an implant", "technique": "T1053.003", "rules": ["GH-UNIX-PERSIST-001"], "covered": false, "gap": "not_collected", "note": "The edited file is outside the cron directories and not in the archive."},
+        {"id": "s2c-cron-script", "step": "An existing cron-invoked script (/usr/share/awffull/awffull) is edited with sed to start an implant", "technique": "T1053.003", "rules": ["GH-UNIX-PERSIST-001"], "covered": false, "gap": "not_collected", "note": "The edited file is outside the cron directories and not in the archive. The audit log records the sed command, but no rule reads it."},
         {"id": "s2c-implant", "step": "A Sliver implant installed as /usr/bin/zmcontroller beacons over HTTPS", "technique": "T1071.001", "rules": [], "covered": false, "gap": "no_rule", "note": "The implant sits in a system path, so no staging-path rule applies."}
       ]
     },
@@ -44,7 +44,7 @@
     "scenario_2_rootkit/videoserver": {
       "role": "target",
       "steps": [
-        {"id": "s2r-preload", "step": "/usr/lib/selinux.so.3 is appended to /etc/ld.so.preload", "technique": "T1574.006", "rules": ["GH-UNIX-PRELOAD-001"], "covered": false, "gap": "not_collected", "note": "/etc/ld.so.preload is not in the archive's configs."},
+        {"id": "s2r-preload", "step": "/usr/lib/selinux.so.3 is appended to /etc/ld.so.preload", "technique": "T1574.006", "rules": ["GH-UNIX-PRELOAD-001"], "covered": false, "gap": "not_collected", "note": "/etc/ld.so.preload is not in the archive's configs. The audit log records the command that appends to it, but no rule reads it."},
         {"id": "s2r-execstartpre", "step": "zoneminder.service gets `ExecStartPre=sudo -g fax bash -c \"/usr/bin/zmcontroller &\"`", "technique": "T1543.002", "rules": [], "covered": false, "gap": "no_rule", "note": "The unit is collected, but PERSIST-001 flags only staging paths and download or reverse-shell commands; this payload is a system-path binary."},
         {"id": "s2r-implant", "step": "A Sliver implant (/usr/bin/zmcontroller) beacons over HTTPS", "technique": "T1071.001", "rules": [], "covered": false, "gap": "no_rule"}
       ]
@@ -64,7 +64,7 @@
         {"id": "s3-cron-exec", "step": "The cron job executes the downloaded script (audit EXECVE records)", "technique": "T1059.004", "rules": ["GH-UNIX-SHELL-001"], "covered": true},
         {"id": "s3-ransomware", "step": "A downloaded binary encrypts /media/data/Images", "technique": "T1486", "rules": [], "covered": false, "gap": "no_rule"},
         {"id": "s3-backups", "step": "`rm -rf /var/backups/*` and `rm -rf /media/data/*`", "technique": "T1490", "rules": [], "covered": false, "gap": "no_rule"},
-        {"id": "s3-userdel", "step": "`userdel -f john`", "technique": "T1531", "rules": [], "covered": false, "gap": "no_rule", "note": "GH-UNIX-ACCT-003 covers account creation and modification, not deletion."},
+        {"id": "s3-userdel", "step": "`userdel -f john`", "technique": "T1531", "rules": [], "covered": false, "gap": "no_execution_record", "note": "Neither the audit log nor auth.log on this host records the deletion, although the audit log records the commands around it. The engine also has no rule for it: GH-UNIX-ACCT-003 covers account creation and modification, not deletion."},
         {"id": "s3-service-stop", "step": "`systemctl stop exim4.service`", "technique": "T1489", "rules": [], "covered": false, "gap": "no_rule"}
       ]
     },

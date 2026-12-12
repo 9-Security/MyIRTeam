@@ -12,6 +12,13 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Fixed
+
+- Phase C gap reasons in [`VALIDATION.md`](VALIDATION.md) and the CAM-LDS answer key: the audit
+  logs do record `linpeas.sh` (no rule reads it), and `userdel` is the step that left no record.
+  The 17 gaps are now 12 without a rule, 4 not collected and 1 without an execution record
+  (was 11, 4 and 2). The scored steps and the results did not change.
+
 ## 1.9.0 — 2026-12-11
 
 Linux and macOS evidence: UAC collections (folder, ZIP, or TAR) are analyzed offline through
