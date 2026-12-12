@@ -17,6 +17,7 @@ the evidence host. These tests build small archives in memory and check that:
 from __future__ import annotations
 
 import gzip
+import hashlib
 import io
 import re
 from pathlib import Path
@@ -407,6 +408,100 @@ def test_relocated_names_stay_recognizable() -> None:
     assert len({relative.casefold() for relative in variants}) == 3, variants
 
 
+def test_wrapper_folder_with_relocated_members(work: Path) -> None:
+    deep = "/".join(["[root]/home/x", "p" * 110, "q" * 110, "50%\nf.journal"])
+    key = hashlib.sha256(f"host1/{deep}".encode()).hexdigest()[:24]
+    small = [("host1/uac.log", b"UAC"), ("host1/[root]/etc/crontab", b"x"), ("host1/host1/y", b"y")]
+
+    def extract(label: str, members: list[tuple[str, bytes]]) -> tuple[dict, list[str], Path]:
+        out = work / label / "out"
+        result = safe_extract_tar(_tar(work / f"{label}.tar.gz", members, mode="w:gz"), out, gzip_stream=True)
+        return result, sorted(item.name for item in out.iterdir()), out
+
+    result, top, out = extract("one", [*small, (f"./host1/{deep}", b"123")])
+    assert result["removed_wrapper_folder"] == "'host1'", result
+    assert top == ["[root]", "__longpath__", "host1", "uac.log", "uac_archive_entries.csv"], top
+    assert (out / "[root]" / "etc" / "crontab").is_file() and (out / "host1" / "y").is_file()
+    lines = (out / "uac_archive_entries.csv").read_text(encoding="utf-8").split("\n")
+    encoded = f"host1/{deep}".replace("%", "%0025").replace("\n", "%000A")
+    target = f"__longpath__/{key}/50%0025%000Af.journal"
+    assert lines[1:] == [f"{encoded},{target},file,,,renamed-for-windows;in-wrapper", ""], lines
+    assert (out / target).read_bytes() == b"123"
+    assert [item.name for item in (work / "one").iterdir()] == ["out"]
+
+    # Nothing moves without a relocated member, with a second host (also one
+    # that exists only in relocated paths), or when the collection is on top.
+    warned = {"two", "hidden", "nested", "deeper"}
+    for label, members, expected in (
+        ("part", [("live_response/process/ps.txt", b"x"), (f"live_response/{deep}", b"1")], ["__longpath__", "live_response", "uac_archive_entries.csv"]),
+        ("deeper", [("a/h/uac.log", b"UAC"), (f"a/h/{deep}", b"1")], ["__longpath__", "a", "uac_archive_entries.csv"]),
+        ("plain", small, ["host1"]),
+        ("two", [*small, (f"host1/{deep}", b"1"), ("host2/uac.log", b"UAC")], ["__longpath__", "host1", "host2", "uac_archive_entries.csv"]),
+        ("hidden", [*small, (f"host2/{deep}", b"1")], ["__longpath__", "host1", "uac_archive_entries.csv"]),
+        ("marked", [("[root]/system_info.txt", b"x"), ("[root]/etc/crontab", b"x"), (deep, b"1")], ["[root]", "__longpath__", "uac_archive_entries.csv"]),
+        ("root", [("[root]/etc/crontab", b"x"), (deep, b"1")], ["[root]", "__longpath__", "uac_archive_entries.csv"]),
+        ("all", [(f"host1/{deep}", b"1")], ["__longpath__", "uac_archive_entries.csv"]),
+        ("nested", [*small, ("host1/__LONGPATH__/z", b"z"), (f"host1/{deep}", b"1")], ["__longpath__", "host1", "uac_archive_entries.csv"]),
+    ):
+        result, top, out = extract(label, members)
+        assert result["removed_wrapper_folder"] is None and top == expected, (label, top)
+        assert len(result["layout_warnings"]) == (label in warned), (label, result["layout_warnings"])
+        if label != "plain":
+            assert "in-wrapper" not in (out / "uac_archive_entries.csv").read_text(encoding="utf-8")
+
+    # An index from the evidence is kept.
+    result, top, out = extract("own", [*small, ("host1/uac_archive_entries.csv", b"evidence"), (f"host1/{deep}", b"1")])
+    assert result["removed_wrapper_folder"] == "'host1'"
+    assert (out / "uac_archive_entries.csv").read_bytes() == b"evidence"
+    assert "has its own" in result["layout_warnings"][0]
+
+    # Reported targets follow the move: both files are called a:b.
+    result, top, out = extract("renames", [*small, ("host1/a:b", b"A"), ("host1/host1/a:b", b"B"), (f"host1/{deep}", b"1")])
+    targets = [out / item["extracted_as"] for item in result["renamed_members"]]
+    assert [item.read_bytes() for item in targets] == [b"A", b"B", b"1"], targets
+
+    # A path too long for the index is counted, and the wrapper is still removed.
+    result, top, out = extract("unindexed", [*small, ("host1/" + "r" * 100 + "/" + "s/" * 2100 + "f", b"1")])
+    assert result["removed_wrapper_folder"] == "'host1'" and "1 relocated" in result["layout_warnings"][0]
+
+    # A failed move keeps every file where it was, and the extraction succeeds.
+    real_rename = Path.rename
+    for fail_at in ("host1", "uac.log", "[root]", "undo"):
+        def rename(self: Path, target: Path, fail_at: str = fail_at) -> Path:
+            started = (self.parent / "out_wrapper").exists() or (self.parent.parent / "out_wrapper").exists()
+            if fail_at == "host1":
+                held = not started
+            elif fail_at == "undo":
+                # The last item cannot move, and the first cannot move back.
+                held = started and (self.parent.name == "out" or len(list(self.parent.iterdir())) == 1)
+            else:
+                held = started and self.parent.name == "out_wrapper" and self.name == fail_at
+            if held:
+                raise PermissionError(13, "held by a scanner")
+            return real_rename(self, target)
+
+        Path.rename = rename  # type: ignore[method-assign,assignment]
+        try:
+            result, top, out = extract("fail_" + fail_at, [*small, (f"host1/{deep}", b"1")])
+        except ValueError as exc:
+            assert fail_at == "undo" and "could not be restored" in str(exc)
+            continue
+        finally:
+            Path.rename = real_rename  # type: ignore[method-assign]
+        assert fail_at != "undo"
+        assert result["removed_wrapper_folder"] is None and "held by a scanner" in result["layout_warnings"][0]
+        assert top == ["__longpath__", "host1", "uac_archive_entries.csv"], (fail_at, top)
+        assert sorted(item.name for item in (out / "host1").iterdir()) == ["[root]", "host1", "uac.log"]
+
+    archive = work / "one.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for name, data in [*small, (f"host1/{deep}", b"123")]:
+            handle.writestr(name, data)
+    zipped = _safe_extract_zip(archive, work / "zip" / "out")
+    assert zipped["removed_wrapper_folder"] == "'host1'"
+    assert (work / "zip" / "out" / "[root]" / "etc" / "crontab").is_file()
+
+
 def test_data_after_end_marker_is_reported(work: Path) -> None:
     clean = _tar(work / "clean.tar", [("uac.log", b"UAC")])
     assert safe_extract_tar(clean, work / "o1", gzip_stream=False)["trailing_data_warning"] is None
@@ -610,6 +705,8 @@ def main() -> None:
     test_duplicate_names_stay_linear()
     test_final_names_fit_windows_limits()
     test_relocated_names_stay_recognizable()
+    with workdir() as work:
+        test_wrapper_folder_with_relocated_members(work)
     with workdir() as work:
         test_data_after_end_marker_is_reported(work)
     with workdir() as work:

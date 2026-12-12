@@ -12,6 +12,7 @@ from typing import Any
 from ir_collect.config import Config, is_link_or_junction, resolve_untrusted
 from ir_collect.members import MemberNamer, split_member_name, utf16_units
 from ir_collect.members import shown_name as _shown
+from ir_collect.unwrap import unwrap_collection
 from ir_collect.zipguard import open_bounded_zip
 from ir_collect.limits import (
     DEFAULT_MAX_ZIP_BYTES,
@@ -209,6 +210,7 @@ def _safe_extract_zip(
                     f"{_shown(normalized)}"
                 )
             extracted_files += 1
+    unwrapped = unwrap_collection(dest, namer)
     return {
         "archive_format": "zip",
         "archive_size_bytes": archive_size,
@@ -217,6 +219,7 @@ def _safe_extract_zip(
         "declared_uncompressed_bytes": declared_total,
         "extracted_bytes": actual_total,
         **namer.report(),
+        **unwrapped,
         "safety_limits": {
             "max_zip_bytes": max_zip_bytes,
             "max_member_bytes": max_member_bytes,

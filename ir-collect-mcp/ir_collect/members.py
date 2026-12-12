@@ -44,6 +44,9 @@ MAX_FOLDERS = 50_000
 LONG_PATH_DIR = "__longpath__"
 # Longest extension a cut file name keeps (``.journal~`` has 9 characters).
 MAX_KEPT_SUFFIX_CHARS = 16
+# Longest original path kept for the entry index; bounds the namer's memory.
+MAX_INDEXED_PATH_CHARS = 4096
+MAX_INDEXED_TOTAL_CHARS = 16 * 1024 * 1024
 # Windows matches device names ignoring the extension and spaces before it.
 WINDOWS_RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
@@ -152,6 +155,12 @@ class MemberNamer:
         self._dir_owner: dict[str, tuple[str, str]] = {fold_key(LONG_PATH_DIR): _RESERVED_OWNER}
         self._dir_map: dict[tuple[str, str], str] = {}
         self._next_dup: dict[str, int] = {}
+        # Files under __longpath__ as (original path, target), and the owner
+        # keys of their top folders. A very long original is not kept.
+        self.relocated: list[tuple[str, str]] = []
+        self._relocated_tops: set[tuple[str, str]] = set()
+        self._indexed_chars = 0
+        self.unindexed_count = 0
         self.renamed_count = 0
         self.renames: list[dict[str, str]] = []
 
@@ -181,12 +190,25 @@ class MemberNamer:
                 self._next_dup[key] = counter
                 return candidate
 
+    @staticmethod
+    def _owner(parent: str, part: str) -> tuple[str, str]:
+        return (parent, part if len(part) <= MAX_COMPONENT_CHARS else "\x00" + _hash_text(part))
+
+    def relocated_folders(self) -> set[str | None]:
+        """Target names of the top folders of all relocated files (None: not on disk)."""
+        return {self._dir_map.get(owner) for owner in self._relocated_tops}
+
+    def drop_top_folder(self, folder: str) -> None:
+        """Update the reported targets after the content of ``folder`` moved to the top."""
+        for rename in self.renames:
+            rename["extracted_as"] = rename["extracted_as"].removeprefix(folder + "/")
+
     def _folder(self, name: str, parts: list[str]) -> str:
         """The target folder of the original folder ``parts`` ("" for the root)."""
         relative = ""
         for part in parts:
             # A fixed-size identity: the owner key never holds a long original.
-            owner = (relative, part if len(part) <= MAX_COMPONENT_CHARS else "\x00" + _hash_text(part))
+            owner = self._owner(relative, part)
             known = self._dir_map.get(owner)
             if known is not None:
                 relative = known
@@ -221,6 +243,13 @@ class MemberNamer:
             relative = self._claim(name, f"{holder}/{head}~{digest[24:44]}{suffix}", None)
         if not self._fits(relative):
             raise ValueError(f"archive member path is too long for the work folder: {shown_name(name)}")
+        self._relocated_tops.add(self._owner("", parts[0]))
+        original = "/".join(parts)
+        if len(original) <= MAX_INDEXED_PATH_CHARS and self._indexed_chars + len(original) <= MAX_INDEXED_TOTAL_CHARS:
+            self._indexed_chars += len(original)
+            self.relocated.append((original, relative))
+        else:
+            self.unindexed_count += 1
         return relative
 
     def _record(self, name: str, relative: str, parts: list[str]) -> None:

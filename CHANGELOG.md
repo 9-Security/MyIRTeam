@@ -17,7 +17,14 @@ Changes to the standalone ledger package are listed in
 - Archive members with long paths lost their file extension when the work folder path had about
   100 characters or more, so the engine skipped archived systemd journals without a warning.
   Names now stay whole when they fit, and cut names keep their extension. On one CAM-LDS host
-  with a 108-character work folder, 3 of 24 journals were read before this fix.
+  with a 108-character work folder, 3 of 24 journals were read before this fix. The default
+  extraction folder has about 90 characters plus the Windows user name.
+- A UAC archive with a folder around the collection (`host1/[root]/...`) and long paths lost all
+  persistence and process link findings without a warning, because the engine reads them only from
+  a collection at the top. The content of a single wrapper folder is now moved up;
+  `archive_extraction.removed_wrapper_folder` reports it, and a load warning says when the
+  collection is not at the top and could not be moved. On one CAM-LDS host, 66 persistence rows
+  were missing before this fix.
 - Phase C gap reasons in [`VALIDATION.md`](VALIDATION.md) and the CAM-LDS answer key: the audit
   logs do record `linpeas.sh` (no rule reads it), and `userdel` is the step that left no record.
   The 17 gaps are now 12 without a rule, 4 not collected and 1 without an execution record

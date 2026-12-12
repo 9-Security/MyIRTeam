@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 from typing import IO, Any, cast
 
 from ir_collect.layout import NameLog
+from ir_collect.unwrap import unwrap_collection
 from ir_collect.limits import (
     DEFAULT_MAX_ZIP_BYTES,
     DEFAULT_MAX_ZIP_MEMBER_BYTES,
@@ -448,6 +449,7 @@ def safe_extract_tar(
                 else:
                     state.place(stream, member)
             trailing = _trailing_data(stream)
+    unwrapped = unwrap_collection(dest, state.namer)
     return {
         "archive_format": "tar.gz" if gzip_stream else "tar",
         "archive_size_bytes": archive_size,
@@ -460,6 +462,7 @@ def safe_extract_tar(
         "skipped_members": state.skipped_examples,
         "trailing_data_warning": trailing,
         **state.namer.report(),
+        **unwrapped,
         "safety_limits": {
             "max_archive_bytes": max_archive_bytes,
             "max_member_bytes": max_member_bytes,
