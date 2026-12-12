@@ -14,6 +14,10 @@ Changes to the standalone ledger package are listed in
 
 ### Fixed
 
+- Archive members with long paths lost their file extension when the work folder path had about
+  100 characters or more, so the engine skipped archived systemd journals without a warning.
+  Names now stay whole when they fit, and cut names keep their extension. On one CAM-LDS host
+  with a 108-character work folder, 3 of 24 journals were read before this fix.
 - Phase C gap reasons in [`VALIDATION.md`](VALIDATION.md) and the CAM-LDS answer key: the audit
   logs do record `linpeas.sh` (no rule reads it), and `userdel` is the step that left no record.
   The 17 gaps are now 12 without a rule, 4 not collected and 1 without an execution record
