@@ -14,7 +14,8 @@ IR_Collect engine encodes them in its own archive intake:
 * a component longer than 120 characters is cut and gets a hash suffix;
 * a path that would be too long for Windows goes under ``__longpath__/<hash>``
   (a member's own ``__longpath__`` folder is renamed, so the namespace is
-  reserved).
+  reserved). The file name stays whole when it fits; otherwise it is cut but
+  keeps its extension, because parsers choose files by it.
 
 Absolute paths, drive letters, ``..`` and NUL bytes are still refused: those
 are never a naming accident. Each original folder gets its own target folder:
@@ -41,6 +42,8 @@ MAX_FOLDER_DEPTH = 64
 # Distinct target folders one archive may create; bounds the namer's memory.
 MAX_FOLDERS = 50_000
 LONG_PATH_DIR = "__longpath__"
+# Longest extension a cut file name keeps (``.journal~`` has 9 characters).
+MAX_KEPT_SUFFIX_CHARS = 16
 # Windows matches device names ignoring the extension and spaces before it.
 WINDOWS_RESERVED_NAMES = frozenset(
     {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
@@ -207,9 +210,15 @@ class MemberNamer:
         holder = f"{LONG_PATH_DIR}/{digest[:24]}"
         self._dir_owner.setdefault(fold_key(holder), _RESERVED_OWNER)
         leaf = encode_component(parts[-1])
-        if not self._fits(f"{holder}/{leaf}~dup-000000000000-0000"):
-            leaf = leaf[:40] + "~" + digest[24:44]
         relative = self._claim(name, f"{holder}/{leaf}", None)
+        if not self._fits(relative):
+            suffix = PurePosixPath(leaf).suffix
+            if utf16_units(suffix) > MAX_KEPT_SUFFIX_CHARS:
+                suffix = ""
+            head = leaf[: 40 - utf16_units(suffix)]
+            while utf16_units(head + suffix) > 40:
+                head = head[:-1]
+            relative = self._claim(name, f"{holder}/{head}~{digest[24:44]}{suffix}", None)
         if not self._fits(relative):
             raise ValueError(f"archive member path is too long for the work folder: {shown_name(name)}")
         return relative

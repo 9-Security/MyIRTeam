@@ -384,6 +384,29 @@ def test_final_names_fit_windows_limits() -> None:
         assert 20 + 1 + utf16_units(relative) <= MAX_TARGET_PATH_CHARS
 
 
+def test_relocated_names_stay_recognizable() -> None:
+    journal = f"[root]/var/log/journal/{'a' * 32}/system@{'b' * 32}-{'1' * 16}-{'2' * 16}.journal"
+    for root in range(60, 121):
+        namer = MemberNamer(root, backslash_is_separator=False)
+        targets = [namer.file(journal) for _ in range(3)]
+        assert len(set(targets)) == 3
+        for relative in targets:
+            assert relative.endswith(".journal"), (root, relative)
+            assert root + 1 + utf16_units(relative) <= MAX_TARGET_PATH_CHARS, (root, relative)
+        assert targets[0].split("/")[-1] == journal.split("/")[-1], (root, targets[0])
+        dirty = namer.file(journal + "~")
+        assert dirty.endswith(".journal~"), (root, dirty)
+    # Lengths count UTF-16 units: 15 units are kept as an extension, 17 are not.
+    for count, kept in ((7, True), (8, False)):
+        suffix = "." + "\U0001F600" * count
+        relative = MemberNamer(135, backslash_is_separator=False).file("d" * 90 + "/" + "a" * 90 + suffix)
+        assert 135 + 1 + utf16_units(relative) <= MAX_TARGET_PATH_CHARS, relative
+        assert relative.endswith(suffix) == kept, relative
+    namer = MemberNamer(110, backslash_is_separator=False)
+    variants = [namer.file(journal), namer.file(journal.replace("system", "SYSTEM")), namer.file(journal)]
+    assert len({relative.casefold() for relative in variants}) == 3, variants
+
+
 def test_data_after_end_marker_is_reported(work: Path) -> None:
     clean = _tar(work / "clean.tar", [("uac.log", b"UAC")])
     assert safe_extract_tar(clean, work / "o1", gzip_stream=False)["trailing_data_warning"] is None
@@ -586,6 +609,7 @@ def main() -> None:
     test_distinct_folders_never_merge()
     test_duplicate_names_stay_linear()
     test_final_names_fit_windows_limits()
+    test_relocated_names_stay_recognizable()
     with workdir() as work:
         test_data_after_end_marker_is_reported(work)
     with workdir() as work:
