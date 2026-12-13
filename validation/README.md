@@ -48,8 +48,9 @@ exclude missing/failed hosts; their steps remain listed as `host_error`. Uncover
 steps are grouped by gap reason, never counted as misses. Unix leads on bystanders
 and unlisted Unix leads on targets are review candidates, not confirmed false positives.
 Non-Unix matches are counted separately. No LLM reasoning or end-to-end investigation
-quality is measured. Linux Guided Hunt rules v0.27.0 were tuned with these collections
-in view, so this is a pipeline/coverage check, **not a hold-out detection rate**.
+quality is measured. Linux Guided Hunt rules up to v0.28.0 were tuned with these collections
+in view, and the v0.28.0 command rules were written for steps missed here, so this is a
+pipeline/coverage check, **not a hold-out detection rate**.
 
 This directory holds a **reproducible, deterministic (no LLM)** harness that measures how well
 MyIRTeam's **artifact-forensic** EVTX tools surface known activity in public labeled EVTX

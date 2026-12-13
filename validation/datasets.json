@@ -81,7 +81,7 @@
           "size": 206764324
         }
       ],
-      "circularity": "The engine's Linux Guided Hunt rules (v0.27.0) were tuned while this data was in view: each review round checked their output on these collections. Phase C therefore shows that the pipeline works and which attack steps the rules surface; it is not a hold-out detection rate. The answer key was written by the maintainers from the attacker's own command log, and repackaging keeps only /etc and /var/log, so steps whose evidence lies elsewhere are coverage gaps, not misses."
+      "circularity": "The engine's Linux Guided Hunt rules (v0.27.0 and v0.28.0) were tuned while this data was in view: each review round checked their output on these collections, and the command rules of v0.28.0 were written for attack steps that v0.27.0 missed here. Phase C therefore shows that the pipeline works and which attack steps the rules surface; it is not a hold-out detection rate. The answer key was written by the maintainers from the attacker's own command log, and repackaging keeps only /etc and /var/log, so steps whose evidence lies elsewhere are coverage gaps, not misses."
     }
   ]
 }
