@@ -18,8 +18,11 @@ Changes to the standalone ledger package are listed in
   SHA-256 `b2639874…c739ad`). It adds nine Linux/macOS Guided Hunt rules, and a command check
   for the `ld.so.preload` rule, over audit executions, shell history and sudo records. Their
   accuracy has not been measured on unseen data. It also chooses journal files fairly between
-  system and user journals, and loads archives with unusual file names. The Phase C results in
-  [`VALIDATION.md`](VALIDATION.md) are still those of engine v0.27.0.
+  system and user journals, and loads archives with unusual file names.
+- Phase C in [`VALIDATION.md`](VALIDATION.md) was run again with engine v0.28.0: 15 of 15 scored
+  attack steps got a lead (4 of 4 before), and 8 steps remain gaps. This is not a detection
+  rate, because the new rules were written for steps missed on the same data. Three leads outside
+  the key are an administrator stopping Suricata. The answer key has two more steps.
 
 ### Security
 
@@ -57,8 +60,8 @@ Changes to the standalone ledger package are listed in
   were missing before this fix.
 - Phase C gap reasons in [`VALIDATION.md`](VALIDATION.md) and the CAM-LDS answer key: the audit
   logs do record `linpeas.sh` (no rule reads it), and `userdel` is the step that left no record.
-  The 17 gaps are now 12 without a rule, 4 not collected and 1 without an execution record
-  (was 11, 4 and 2). The scored steps and the results did not change.
+  With engine v0.27.0, the 17 gaps are 12 without a rule, 4 not collected and 1 without an
+  execution record (was 11, 4 and 2). The scored steps and the results did not change.
 
 ## 1.9.0 — 2026-12-11
 

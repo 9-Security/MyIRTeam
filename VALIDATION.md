@@ -17,12 +17,12 @@ Raw evidence is never in this repository.
 | Phase A, labeled | EVTX-to-MITRE-Attack, 291 attack EVTX files | 146 of 290 files (50%) got a medium-or-higher alert on a labeled event ID; 282 of 289 (98%) had every labeled event ID parsed | Tool layer: EvtxECmd and Hayabusa through MyIRTeam |
 | Phase A, benign | evtx-baseline v0.8.5, 682 EVTX files, 1,026,289 events | 5.15 medium-or-higher and 0.049 high-or-higher alerts per 1,000 events | False-positive load on clean Windows logs |
 | Phase B, end to end | Stolen Szechuan Sauce, 2 hosts, 19 scored facts | Mean 7.3 of 19, worst 6 of 19, over 3 runs; no fact contradicted by the key | A fresh Claude session running the `deep-analysis` workflow |
-| Phase C, Linux UAC | CAM-LDS, 5 scenarios, 16 hosts repackaged as UAC collections | 4 of 4 attack steps the engine's Linux rules are built for got a lead; no Unix lead outside the listed steps on any host, including the 10 hosts the attack did not touch; 17 more steps are coverage gaps | Tool layer: the IR_Collect engine's Linux Guided Hunt through ir-collect |
+| Phase C, Linux UAC | CAM-LDS, 5 scenarios, 16 hosts repackaged as UAC collections | 15 of 15 attack steps the engine's Linux rules are built for got a lead, not a detection rate because most of these rules were written from this data; 3 leads outside the listed steps, all an administrator stopping Suricata; 8 more steps are coverage gaps | Tool layer: the IR_Collect engine's Linux Guided Hunt through ir-collect |
 
 Read these as pipeline and recall checks, not as an accuracy rate:
 - the attack corpus is also Hayabusa test data (see Limits below);
 - phase B is one public case;
-- the Linux rules scored in phase C were tuned while that data was in view.
+- the Linux rules scored in phase C were tuned, and many of them written, while that data was in view.
 
 ## Phase A: tool level
 
@@ -140,7 +140,7 @@ earlier version. The full reading guide, reports and per-item decisions are in
 ## Phase C: Linux UAC collections
 
 Phase C runs no model. It checks the Linux route added in 1.9.0: a UAC collection analyzed by
-the IR_Collect engine v0.27.0 through `ir-collect`'s `analyze_artifact_folder`, the call an agent
+the IR_Collect engine v0.28.0 through `ir-collect`'s `analyze_artifact_folder`, the call an agent
 makes in the `deep-analysis` workflow.
 
 [CAM-LDS](https://zenodo.org/records/18861762) by the AIT Austrian Institute of Technology
@@ -156,38 +156,53 @@ maps each attack step to the host that should show it and to an ATT&CK technique
 scored only when the engine has a rule built for that behaviour and the evidence the rule needs
 is in the collection. Every other step is a coverage gap with its reason.
 
-Run at commit `7022179` with engine v0.27.0 (`9SEC_EvidW.exe` SHA-256 `c2b3f714…6cbd7`):
+Run at commit `0f5c86c` with engine v0.28.0 (`9SEC_EvidW.exe` SHA-256 `b2639874…c739ad`):
 
 | Metric | Result |
 |---|---|
 | Hosts analyzed | 16 / 16, all recognized as UAC |
-| Scored attack steps with a lead | 4 / 4 [51%, 100%] |
-| Unix leads on hosts or steps the key does not list | 0 |
-| Steps not scored: no rule for the behaviour | 12 |
-| Steps not scored: evidence not in the published data | 4 |
+| Scored attack steps with a lead | 15 / 15 |
+| Unix leads on hosts or steps the key does not list | 3 (Medium) |
+| Steps not scored: no rule for the behaviour | 5 |
+| Steps not scored: evidence not in the published data | 2 |
 | Steps not scored: no execution record | 1 |
 
-The four leads:
-- account creation on the video server (`GH-UNIX-ACCT-003`, Medium);
-- SSH password guessing followed by a login on the repository server (`GH-UNIX-SSHBRUTE-001`, High);
-- a cron job that downloads and runs a script on the file share, as configuration
-  (`GH-UNIX-PERSIST-001`, High) and as audited executions (`GH-UNIX-SHELL-001`, High).
+**15 of 15 is not a detection rate.** The command rules of v0.28.0 were written for attack steps
+that v0.27.0 missed on this same data, so they had to find them here. The run shows that the
+rules work through the whole pipeline. How they do on other data has not been measured.
+
+The scored steps with a lead:
+- video servers: account creation (`GH-UNIX-ACCT-003`), `linpeas.sh` on two hosts
+  (`GH-UNIX-RECON-001`), reads of `/etc/shadow` on two hosts (`GH-UNIX-CRED-001`), a sudo pager
+  escape (`GH-UNIX-PRIVESC-001`), a root SSH key (`GH-UNIX-SSHKEY-002`), a write to
+  `/etc/ld.so.preload` (`GH-UNIX-PRELOAD-001`) and a systemd unit that starts an implant
+  (`GH-UNIX-PERSIST-004`);
+- repository server: SSH password guessing followed by a login (`GH-UNIX-SSHBRUTE-001`) and a
+  read of `/etc/shadow` (`GH-UNIX-CRED-001`);
+- file share: a cron job that downloads and runs a script, as configuration
+  (`GH-UNIX-PERSIST-001`) and as audited executions (`GH-UNIX-SHELL-001`), the ransomware binary
+  started through the dynamic loader (`GH-UNIX-EXEC-001`) and deleted backups
+  (`GH-UNIX-IMPACT-001`).
+
+The three leads outside the key are `GH-UNIX-IMPACT-002` on the firewall host of three
+scenarios. An administrator account stopped the Suricata service there, and the attacker's log
+has no such step. The command did run, but it was not part of the attack, so count these as
+false alarms.
 
 The gaps show what the Linux route does not cover yet:
-- No rule: sudo pager escape, reading `/etc/shadow`, running an enumeration script
-  (`linpeas.sh`), a web exploit, implants placed in system paths, a systemd unit that starts
-  one, ransomware encryption, deleting backups, stopping a service.
-- Not in the published data: CAM-LDS ships only selected files from `/etc` and `/var/log`, so
-  `/root/.ssh`, `/etc/ld.so.preload` and an edited script under `/usr/share` are absent. A UAC
-  collection with a profile that covers them would hold them. For three of these four steps the
-  audit log does record the command that made the change, but no rule reads it.
+- No rule: a web exploit, implants placed in system paths, ransomware encryption, stopping a
+  service that is not a logging or security service.
+- Not in the published data: two scenarios edit a script under `/usr/share`, which CAM-LDS does
+  not ship. A UAC collection with a profile that covers it would hold it. In one of them the
+  audit log does record the `sed` command, but no rule reads it.
 - No execution record: the attacker's log lists `userdel -f john`, but neither the audit log nor
-  `auth.log` on that host records it. The engine has no rule for account deletion either.
+  `auth.log` on that host records it.
 
-Correction (2026-12-12): the 1.9.0 version of this section said `linpeas.sh` left no execution
-record and counted `userdel` as a missing rule. The audit logs of both hosts do record
-`linpeas.sh`; `userdel` is the step without a record. The counts were 11, 4 and 2. The scored
-steps and the results did not change.
+Changes since the first run: with engine v0.27.0 at commit `7022179`, 4 of 4 scored steps had a
+lead, 17 steps were not scored, and no lead was outside the key. Nine of those 17 steps are
+scored now. Two steps were added to the key on 2026-12-13: the first key missed the read of
+`/etc/shadow` on the repository server, and the start of the ransomware binary is now separate
+from the encryption, which still has no rule.
 
 Per-host results and the run manifest are in
 [`validation/results/cam-lds-uac/`](validation/results/cam-lds-uac/summary.json).
@@ -207,10 +222,9 @@ Per-host results and the run manifest are in
 - **Not IR_Collect packages.** The Szechuan packages were extracted with dissect.target, so
   the IR_Collect engine classified them as `unrecognized`. The runs used `artifact-forensic`,
   the supported route for third-party collections.
-- **Phase C is not a hold-out.** The Linux rules in engine v0.27.0 were tuned while CAM-LDS
-  was in view: each review round checked their output on these collections. Its answer key
-  was written by the maintainers from the attacker's command log, and only four steps could be
-  scored. Read it as proof that the route works and as a map of its gaps.
+- **Phase C is not a hold-out.** The Linux rules up to engine v0.28.0 were tuned while CAM-LDS
+  was in view, and the command rules of v0.28.0 were written for steps missed here. Its answer
+  key was written by the maintainers from the attacker's command log. Read it as proof that the route works and as a map of its gaps.
 - **Repackaged data.** CAM-LDS is not a UAC collection. Phase C rebuilds the UAC layout from
   the files it ships from `/etc` and `/var/log`, so it cannot test artifacts it does not ship.
 - **Scope.** Times, network captures and memory are not scored.

@@ -1,6 +1,6 @@
 {
   "covered_steps": {
-    "found": 4,
+    "found": 15,
     "steps": [
       {
         "host": "scenario_1_cron_localaccount/videoserver",
@@ -8,6 +8,70 @@
         "outcome": "found",
         "rule_ids": [
           "GH-UNIX-ACCT-003"
+        ]
+      },
+      {
+        "host": "scenario_1_cron_localaccount/videoserver",
+        "id": "s1cl-linpeas",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-RECON-001"
+        ]
+      },
+      {
+        "host": "scenario_1_cron_localaccount/videoserver",
+        "id": "s1cl-shadow",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-CRED-001"
+        ]
+      },
+      {
+        "host": "scenario_1_sudo_sshkey/videoserver",
+        "id": "s1sk-sudo-escape",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-PRIVESC-001"
+        ]
+      },
+      {
+        "host": "scenario_1_sudo_sshkey/videoserver",
+        "id": "s1sk-root-key",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-SSHKEY-002"
+        ]
+      },
+      {
+        "host": "scenario_1_sudo_sshkey/videoserver",
+        "id": "s1sk-linpeas",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-RECON-001"
+        ]
+      },
+      {
+        "host": "scenario_1_sudo_sshkey/videoserver",
+        "id": "s1sk-shadow",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-CRED-001"
+        ]
+      },
+      {
+        "host": "scenario_2_rootkit/videoserver",
+        "id": "s2r-preload",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-PRELOAD-001"
+        ]
+      },
+      {
+        "host": "scenario_2_rootkit/videoserver",
+        "id": "s2r-execstartpre",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-PERSIST-004"
         ]
       },
       {
@@ -27,17 +91,41 @@
         ]
       },
       {
+        "host": "scenario_3_ssh_apt/linuxshare",
+        "id": "s3-loader",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-EXEC-001"
+        ]
+      },
+      {
+        "host": "scenario_3_ssh_apt/linuxshare",
+        "id": "s3-backups",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-IMPACT-001"
+        ]
+      },
+      {
         "host": "scenario_3_ssh_apt/reposerver",
         "id": "s3-bruteforce",
         "outcome": "found",
         "rule_ids": [
           "GH-UNIX-SSHBRUTE-001"
         ]
+      },
+      {
+        "host": "scenario_3_ssh_apt/reposerver",
+        "id": "s3-shadow",
+        "outcome": "found",
+        "rule_ids": [
+          "GH-UNIX-CRED-001"
+        ]
       }
     ],
-    "total": 4,
+    "total": 15,
     "wilson95": [
-      0.5101091635454027,
+      0.7961166989641514,
       1.0
     ]
   },
@@ -45,32 +133,41 @@
   "host_errors": [],
   "hosts_analyzed": 16,
   "hosts_with_errors": 0,
-  "leads_to_review": [],
+  "leads_to_review": [
+    {
+      "host": "scenario_1_cron_localaccount/inetfw",
+      "id": "GH-UNIX-IMPACT-002",
+      "severity": "Medium"
+    },
+    {
+      "host": "scenario_2_rootkit/inetfw",
+      "id": "GH-UNIX-IMPACT-002",
+      "severity": "Medium"
+    },
+    {
+      "host": "scenario_3_ssh_apt/inetfw",
+      "id": "GH-UNIX-IMPACT-002",
+      "severity": "Medium"
+    }
+  ],
   "non_unix_rule_matches": 0,
-  "review_leads_by_severity": {},
+  "review_leads_by_severity": {
+    "Medium": 3
+  },
   "uncovered_steps": {
     "no_execution_record": [
       "s3-userdel"
     ],
     "no_rule": [
       "s1cl-exploit",
-      "s1cl-linpeas",
-      "s1cl-shadow",
-      "s1sk-sudo-escape",
-      "s1sk-linpeas",
-      "s1sk-shadow",
       "s2c-implant",
-      "s2r-execstartpre",
       "s2r-implant",
       "s3-ransomware",
-      "s3-backups",
       "s3-service-stop"
     ],
     "not_collected": [
       "s1cl-cron-script",
-      "s1sk-root-key",
-      "s2c-cron-script",
-      "s2r-preload"
+      "s2c-cron-script"
     ]
   }
 }
