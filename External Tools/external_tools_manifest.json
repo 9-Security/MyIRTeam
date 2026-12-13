@@ -269,17 +269,17 @@
       "id": "ir_collect",
       "stable_relative_path": "External Tools/IR_Collect/9SEC_EvidW.exe",
       "risk": "LOW",
-      "sha256": "c2b3f714e047128e55d687876bccaaa61cd7084c0e9a6a6291fa58a027e6cbd7",
+      "sha256": "b263987449c60c2bf9bb4e89b0144269516f4478b2cc29e8a4d5c0aa33c739ad",
       "purpose": "Offline analysis of an already-collected artifact folder (facts + ATT&CK Guided Hunt leads + cross-host correlation + investigation graph). Read-only; never collects from a live host. Wrapped by the ir-collect MCP server.",
-      "version": "0.27.0",
+      "version": "0.28.0",
       "mcp_env_pin": {
         "server": "ir-collect",
         "env": "IRCOLLECT_EXPECTED_SHA256"
       },
       "download": {
-        "url": "https://github.com/9-Security/Evidence-Workbench/releases/download/v0.27.0/9SEC_Evidence_Workbench_v0.27.0.zip",
-        "archive_sha256": "a6d49ea474a76de27b0fda4d8ccab52e1db872dcc1c1c603b865da8e62548b53",
-        "archive_size": 555381,
+        "url": "https://github.com/9-Security/Evidence-Workbench/releases/download/v0.28.0/9SEC_Evidence_Workbench_v0.28.0.zip",
+        "archive_sha256": "611d5b9d6d06c8d6719ec3c439ebea050e991ea1a7ca7589c6b42fd8da94f1fb",
+        "archive_size": 588787,
         "license": "MIT",
         "members": {
           "9SEC_EvidW.exe": "9SEC_EvidW.exe"

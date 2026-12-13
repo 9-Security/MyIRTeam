@@ -12,6 +12,36 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Changed
+
+- The pinned IR_Collect engine is now Evidence-Workbench v0.28.0 (`9SEC_EvidW.exe`
+  SHA-256 `b2639874…c739ad`). It adds nine Linux/macOS Guided Hunt rules, and a command check
+  for the `ld.so.preload` rule, over audit executions, shell history and sudo records. Their
+  accuracy has not been measured on unseen data. It also chooses journal files fairly between
+  system and user journals, and loads archives with unusual file names. The Phase C results in
+  [`VALIDATION.md`](VALIDATION.md) are still those of engine v0.27.0.
+
+### Security
+
+- Engine v0.27.0 and earlier let a user on the examined host forge analysis rows, for example
+  with a line break in a command argument. The effect is limited to false analysis data; no way
+  to run code was found. Engine v0.28.0 fixes this. Earlier results are not corrected, so
+  analyze the original collection again for important cases.
+
+### Upgrade notes
+
+- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
+  USB kit) with the v0.28.0 release, for example with
+  `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
+  `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
+  `ir-collect` refuses to start an engine whose hash does not match.
+- In the details of Linux audit facts, `;` and `%` inside a value are now written as `%3B` and
+  `%25`, and `arguments_incomplete=1` marks a command with missing arguments. Line breaks in
+  engine CSV fields are written as `\n` and `\r`.
+- Fact counts of Linux collections can be lower than before: commands with line breaks were
+  counted once per line. On the 16 CAM-LDS hosts the count changed by 0 to 138 facts, and no
+  earlier Guided Hunt match was lost.
+
 ### Fixed
 
 - Archive members with long paths lost their file extension when the work folder path had about
