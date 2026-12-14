@@ -10,7 +10,11 @@ incompatible tool, workflow, or schema field is a major change. See
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
-## Unreleased
+## 1.11.0 — 2026-12-14
+
+Live triage of a Windows host works again, and packages of KAPE, Velociraptor, and CyLR can be
+analyzed directly. **Upgrade is recommended:** earlier versions showed empty lists for a live
+host as if nothing was found.
 
 ### Added
 
