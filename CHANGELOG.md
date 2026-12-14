@@ -12,6 +12,20 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+## 1.10.0 — 2026-12-14
+
+More reliable Linux and macOS analysis through IR_Collect engine v0.28.0. It closes a way to
+forge analysis rows, so an upgrade is recommended, and adds Guided Hunt rules for recorded
+commands. Tools, workflows and input formats are unchanged; `archive_extraction` has one new
+field, `removed_wrapper_folder`.
+
+### Security
+
+- Engine v0.27.0 and earlier let a user on the examined host forge analysis rows, for example
+  with a line break in a command argument. The effect is limited to false analysis data; no way
+  to run code was found. Engine v0.28.0 fixes this. Earlier results are not corrected, so
+  analyze the original collection again for important cases.
+
 ### Changed
 
 - The pinned IR_Collect engine is now Evidence-Workbench v0.28.0 (`9SEC_EvidW.exe`
@@ -23,27 +37,6 @@ Changes to the standalone ledger package are listed in
   attack steps got a lead (4 of 4 before), and 8 steps remain gaps. This is not a detection
   rate, because the new rules were written for steps missed on the same data. Three leads outside
   the key are an administrator stopping Suricata. The answer key has two more steps.
-
-### Security
-
-- Engine v0.27.0 and earlier let a user on the examined host forge analysis rows, for example
-  with a line break in a command argument. The effect is limited to false analysis data; no way
-  to run code was found. Engine v0.28.0 fixes this. Earlier results are not corrected, so
-  analyze the original collection again for important cases.
-
-### Upgrade notes
-
-- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
-  USB kit) with the v0.28.0 release, for example with
-  `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
-  `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
-  `ir-collect` refuses to start an engine whose hash does not match.
-- In the details of Linux audit facts, `;` and `%` inside a value are now written as `%3B` and
-  `%25`, and `arguments_incomplete=1` marks a command with missing arguments. Line breaks in
-  engine CSV fields are written as `\n` and `\r`.
-- Fact counts of Linux collections can be lower than before: commands with line breaks were
-  counted once per line. On the 16 CAM-LDS hosts the count changed by 0 to 138 facts, and no
-  earlier Guided Hunt match was lost.
 
 ### Fixed
 
@@ -62,6 +55,20 @@ Changes to the standalone ledger package are listed in
   logs do record `linpeas.sh` (no rule reads it), and `userdel` is the step that left no record.
   With engine v0.27.0, the 17 gaps are 12 without a rule, 4 not collected and 1 without an
   execution record (was 11, 4 and 2). The scored steps and the results did not change.
+
+### Upgrade notes
+
+- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
+  USB kit) with the v0.28.0 release, for example with
+  `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
+  `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
+  `ir-collect` refuses to start an engine whose hash does not match.
+- In the details of Linux audit facts, `;` and `%` inside a value are now written as `%3B` and
+  `%25`, and `arguments_incomplete=1` marks a command with missing arguments. Line breaks in
+  engine CSV fields are written as `\n` and `\r`.
+- Fact counts of Linux collections can be lower than before: commands with line breaks were
+  counted once per line. On the 16 CAM-LDS hosts the count changed by 0 to 138 facts, and no
+  earlier Guided Hunt match was lost.
 
 ## 1.9.0 — 2026-12-11
 
