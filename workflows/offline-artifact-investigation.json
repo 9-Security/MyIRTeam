@@ -185,7 +185,7 @@
       "id": "strict-review",
       "kind": "agent_reasoning",
       "owner": "calling_ai_agent",
-      "description": "Correlate parsed facts, timestamps, coverage, tool limitations, and counter-evidence. Artifact rows and rule matches are not malicious verdicts.",
+      "description": "Correlate parsed facts, timestamps, coverage, tool limitations, and counter-evidence. Artifact rows and rule matches are not malicious verdicts. When a result has output_blocked, report the artifact as a priority lead and a coverage gap, never as evidence that activity did not occur: the antivirus of the analysis host most likely took the tool's output away because the artifact holds malicious text.",
       "outputs": ["findings", "contradictions", "confidence", "limitations"],
       "transitions": {
         "complete": "dialog-report"

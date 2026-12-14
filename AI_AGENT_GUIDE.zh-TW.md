@@ -122,7 +122,7 @@ resolver 在 `resolution.resolved_input_kind` 回報輸入類型，並以 `input
 適用：登入、PowerShell、服務安裝、排程、帳號異動、RDP、Defender、WMI 或 Log 清除事件。
 
 1. `get_forensic_context`。
-2. `collect_ir_event_bundle`；未指定時間時使用最近 24 小時，定向需求可用 `collect_event_log_events`。
+2. `collect_ir_event_bundle`；未指定時間時使用最近 24 小時，定向需求可用 `collect_event_log_events`。事件由新到舊排列；回應含 `data.paging` 時，以 `read_live_snapshot`（section、`next_offset`，可加 `contains`）讀取同一 snapshot 的其餘內容。
 3. 依線索查 Service、Task、WMI、Defender、帳號或目前網路背景。
 4. 按 UTC 關聯 Event → Account → Process/CommandLine → Persistence/File → Network。
 5. 反證覆核並輸出時間線、Channel 狀態、限制、結論與信心。
@@ -231,3 +231,5 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 - 自製 agent runtime：載入 `BOOTSTRAP.md`，或先呼叫 `myirteam-core/get_bootstrap_instructions`；每個新調查再呼叫 `resolve_investigation_intent`。無 missing inputs 時呼叫 `get_workflow`，再將 tool call 送往對應 evidence server。
 
 Adapter 可以改變命令名稱或 UI，但不得改變證據邊界、工具錯誤語意及「線索不是判決」原則。
+
+對於 `windows_tree` EVTX，無論 EZ Tools 解析結果如何，都必須執行 Hayabusa。即使解析器無法使用或失敗，也要直接選擇 EVTX 延伸分析。根目錄收集標記與 Windows 原始證物路徑並存時，屬於 `mixed` 佈局；請以 artifact-forensic 分析回報的 Windows 子樹。

@@ -102,19 +102,7 @@ def sysinternals_network_fetcher(url: str, dest_path: Path, max_archive_size: in
     validate_sysinternals_url(url)
     opener = urllib.request.build_opener(_RefuseRedirects())
     request = urllib.request.Request(url, headers={"User-Agent": lib.USER_AGENT})
-    total = 0
-    with opener.open(request, timeout=60) as response:
-        validate_sysinternals_url(response.geturl())
-        with open(dest_path, "wb") as handle:
-            while True:
-                chunk = response.read(lib.READ_CHUNK)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_archive_size:
-                    raise ValueError("archive download exceeded max_archive_size")
-                handle.write(chunk)
-    return dest_path
+    return lib.download_archive(opener, request, dest_path, max_archive_size, validate_sysinternals_url, exact_size=False)
 
 
 def _thumbprint_list(raw: Any, tool_id: str, key: str, *, required: bool) -> tuple[str, ...]:

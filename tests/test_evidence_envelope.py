@@ -19,6 +19,17 @@ from myirteam_common.evidence import (
 def main() -> None:
     import os
 
+    for data, code in (
+        ({"provenance": {"exit_code": 2}}, "ENGINE_EXIT_CODE"),
+        ({"load_warnings": ["One event log was not read."]}, "ENGINE_LOAD_WARNINGS"),
+        ({"load_warnings": ["Notice " * 1000] * 100}, "ENGINE_LOAD_WARNINGS"),
+    ):
+        status, errors, limitations = infer_status_and_messages(data, "ir-collect/analyze_artifact_folder")
+        assert status == "DEGRADED"
+        assert any(item["code"] == code for item in errors + limitations)
+        assert all(len(item["message"]) <= 4000 for item in errors + limitations)
+    assert infer_status_and_messages({"provenance": {"exit_code": 0}}, "ir-collect/analyze_artifact_folder")[0] == "SUCCESS"
+
     # Legacy is off by default (retirement phase default_off); with the switch
     # explicitly on, the historical object is returned unchanged.
     legacy = {"value": 1}

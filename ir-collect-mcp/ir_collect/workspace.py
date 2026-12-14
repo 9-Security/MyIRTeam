@@ -102,7 +102,10 @@ def _safe_copy_evidence_tree(source: Path, destination: Path) -> dict[str, Any]:
     copied_bytes = 0
     root_chars = utf16_units(str(destination))
     relocated: list[tuple[str, str]] = []
-    for current, directory_names, file_names in os.walk(source, followlinks=False):
+    def copy_error(exc: OSError) -> None:
+        raise ValueError(f"Cannot copy unreadable evidence folder: {exc.filename or source}") from exc
+
+    for current, directory_names, file_names in os.walk(source, onerror=copy_error, followlinks=False):
         current_path = Path(current)
         relative = current_path.relative_to(source)
         destination_current = destination / relative

@@ -436,6 +436,13 @@ def test_deep_analysis_handles_engine_free_uac_collections() -> None:
 
 
 def main() -> None:
+    states = load_states("deep-analysis")
+    for source, target in (("raw-folder-artifact-decision", "raw-folder-evtx-enrichment"),
+                           ("archive-member-decision", "archive-evtx-enrichment")):
+        assert states[source]["transitions"]["evtx_rules_needed"] == target
+        assert target in reachable_without(states, source, {"raw-folder-parse", "parse-archive-member"})
+    for name in ("raw-folder-parse", "parse-archive-member"):
+        assert "Hayabusa is required" in states[name]["description"]
     test_engine_preflight_is_gated_on_a_matching_pin()
     test_zip_sidecar_path_fails_closed()
     test_analysis_is_reachable_only_through_the_gates()

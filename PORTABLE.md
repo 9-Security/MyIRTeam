@@ -97,7 +97,7 @@ unavoidable external anchor.
 You can also test the portable entry point by hand:
 
 ```powershell
-portable-mcp.cmd myirteam-core
+.\portable-mcp.cmd myirteam-core
 ```
 
 This starts a stdio server that waits for MCP messages, which is normal; MCP

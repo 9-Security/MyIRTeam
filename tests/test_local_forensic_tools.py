@@ -1,7 +1,8 @@
 """Tool-level tests for the local-forensic MCP server (mcp-server/autoruns_mcp.py).
 
 Every public tool is called with its runner replaced by a recorder, so no
-PowerShell script or Sysinternals binary is executed. The tests check that:
+Sysinternals binary is executed. On Windows, the fixed PowerShell scripts also
+run for real with their evidence queries replaced. The tests check that:
 - invalid arguments are refused before any runner is called;
 - each tool passes its fixed script and only FORENSIC_* inputs to the runner;
 - results come back as Evidence Envelopes with the right tool name and target;
@@ -598,8 +599,178 @@ def check_untrusted_host_paths(m: types.ModuleType, temp: Path) -> None:
         assert found is None, found
 
 
+def check_synthetic_live_scripts(m: types.ModuleType) -> None:
+    """Run the fixed scripts with every evidence query replaced by synthetic functions."""
+    if not m.find_powershell():
+        return
+    services = m.run_powershell_json(
+        "function Get-CimInstance { 1..501 | ForEach-Object { [PSCustomObject]@{ Name = 'Synthetic' } } }\n"
+        + m.PS_LIST_SERVICES, {"FORENSIC_SERVICE_FILTERS_JSON": "[]"},
+    )
+    assert services["total_count"] == 501 and services["truncated"] and len(services["services"]) == 500
+    # Windows PowerShell 5.1 does not unroll a JSON array: no filter meant no rows, and several matched nothing.
+    rows = "function Get-CimInstance { 'alpha', 'beta', 'gamma' | ForEach-Object { [PSCustomObject]@{ Name = $_; ProcessId = 1 } } }\n"
+    for filters, total in (("[]", 3), ('["alpha"]', 1), ('["alpha", "gamma"]', 2), ('["none"]', 0)):
+        found = m.run_powershell_json(rows + m.PS_LIST_SERVICES, {"FORENSIC_SERVICE_FILTERS_JSON": filters})
+        assert found["total_count"] == total, (filters, found)
+        found = m.run_powershell_json(rows + m.PS_LIST_RUNNING_PROCESSES, {"FORENSIC_PROCESS_FILTERS_JSON": filters})
+        found = [found] if isinstance(found, dict) else found or []
+        assert len(found) == total, (filters, found)
+    event_env = {"FORENSIC_EVENT_CHANNEL": "Synthetic", "FORENSIC_START_TIME_UTC": "", "FORENSIC_END_TIME_UTC": "",
+                 "FORENSIC_MAX_EVENTS": "5"}
+    for ids, expected in (("[]", "none"), ("[4624]", "4624"), ("[4624, 4625]", "4624,4625")):
+        events = m.run_powershell_json(
+            "function Get-WinEvent { param($FilterHashtable, $MaxEvents, $ErrorAction) [PSCustomObject]@{ RecordId = 1; "
+            "ProviderName = $(if ($FilterHashtable.Id) { $FilterHashtable.Id -join ',' } else { 'none' }) } }\n"
+            + m.PS_COLLECT_EVENT_LOG_INTERNAL, {**event_env, "FORENSIC_EVENT_IDS_JSON": ids},
+        )
+        assert events["status"] == "SUCCESS" and events["events"][0]["provider"] == expected, events
+    # A log that cannot be opened is a failure, although Get-WinEvent says that nothing matched.
+    for channel, status in (("Synthetic-No-Such-Log", "FAILED"), ("Application", "SUCCESS")):
+        events = m.run_powershell_json(
+            "function Get-WinEvent { throw 'No events were found that match the specified selection criteria.' }\n"
+            + m.PS_COLLECT_EVENT_LOG_INTERNAL,
+            {**event_env, "FORENSIC_EVENT_CHANNEL": channel, "FORENSIC_EVENT_IDS_JSON": "[]"},
+        )
+        assert events["status"] == status, events
+    tasks = m.run_powershell_json(
+        "function Get-ScheduledTask { 1..3 | ForEach-Object { [PSCustomObject]@{ TaskName = 'Synthetic' } } }\n"
+        "function Get-ScheduledTaskInfo { throw 'Synthetic unavailable task info' }\n"
+        + m.PS_LIST_SCHEDULED_TASKS, {"FORENSIC_TASK_FILTERS_JSON": "[]", "FORENSIC_MAX_TASKS": "2"},
+    )
+    assert tasks["total_count"] == 3 and tasks["truncated"] and len(tasks["tasks"]) == 2 and tasks["errors"]
+    defender = m.run_powershell_json(
+        "function Get-MpComputerStatus { return $null }\nfunction Get-MpPreference { return $null }\n"
+        "function Get-MpThreatDetection { 1..3 | ForEach-Object { [PSCustomObject]@{ ThreatID = $_ } } }\n"
+        + m.PS_COLLECT_DEFENDER_CONTEXT, {"FORENSIC_MAX_DETECTIONS": "2"},
+    )
+    assert defender["total_detection_count"] == 3 and defender["truncated"] and len(defender["detections"]) == 2
+    network = m.run_powershell_json(
+        "function Get-DnsClientCache { 1..3 }\nfunction Get-NetRoute { 1..4 }\n"
+        "function Get-NetNeighbor { 1..5 }\nfunction Get-ItemProperty { return $null }\n"
+        + m.PS_COLLECT_NETWORK_CONTEXT, {"FORENSIC_MAX_ENTRIES": "2"},
+    )
+    for key, total in (("dns_cache", 3), ("routes", 4), ("neighbors", 5)):
+        assert network[key + "_total_count"] == total and network[key + "_truncated"]
+        assert len(network[key]) == 2
+    for failed in ("__EventFilter", "CommandLineEventConsumer", "ActiveScriptEventConsumer", "__FilterToConsumerBinding"):
+        result = m.run_powershell_json(
+            "function Get-CimInstance { param($Namespace, $ClassName, $ErrorAction) "
+            "if ($ClassName -eq $env:FORENSIC_TEST_FAILURE) { throw 'Synthetic query failure' }; "
+            "[PSCustomObject]@{ Name = 'Synthetic'; Filter = 'Synthetic' } }\n"
+            + m.PS_LIST_WMI_SUBSCRIPTIONS, {"FORENSIC_TEST_FAILURE": failed},
+        )
+        assert len(result["errors"]) == 1
+        assert sum(len(result[key]) for key in ("filters", "command_line_consumers", "active_script_consumers", "bindings")) == 3
+
+
+def check_paging(m: types.ModuleType) -> None:
+    """Large responses stay small, and paging returns every row exactly once."""
+    limit = m.paging.MAX_RESPONSE_CHARS
+    processes = [{"ProcessId": number, "Name": f"p{number}.exe", "CommandLine": "x" * 300} for number in range(900)]
+    events = [{"event_id": 4104, "record_id": number, "message": "s" * 12000, "properties": [1] * 5000}
+              for number in range(30)]
+    original = m.run_powershell_json
+    try:
+        m.run_powershell_json = Recorder(processes).powershell
+        result = m.list_running_processes()
+        data = result["data"]
+        assert result["status"] == "SUCCESS" and len(json.dumps(data)) < limit + 5000
+        assert data["matched_processes"] == 900
+        section = data["paging"]["incomplete_sections"][0]
+        assert section["section"] == "processes" and section["total_rows"] == 900
+        assert section["returned"] == len(data["processes"]) == section["next_offset"]
+        snapshot_id = data["paging"]["live_snapshot_id"]
+        seen, offset = list(data["processes"]), section["next_offset"]
+        while offset is not None:
+            page = m.read_live_snapshot(snapshot_id, "processes", offset, 500)["data"]
+            assert len(json.dumps(page)) < limit + 5000
+            seen += page["rows"]
+            offset = page["next_offset"]
+        assert seen == processes
+        found = m.read_live_snapshot(snapshot_id, "processes", contains="P77.EXE")["data"]
+        assert [row["ProcessId"] for row in found["rows"]] == [77] and found["total_matching"] == 1
+
+        m.run_powershell_json = Recorder({"status": "SUCCESS", "count": 30, "events": events}).powershell
+        bundle = m.collect_ir_event_bundle()["data"]
+        assert len(json.dumps(bundle)) < limit + 8000, len(json.dumps(bundle))
+        assert len(bundle["queries"]) == 8 and all(query["result"]["events"] for query in bundle["queries"])
+        assert bundle["queries"][7]["result"]["event_id_counts"] == {"4104": 30}
+        page = m.read_live_snapshot(bundle["paging"]["live_snapshot_id"], "queries[7].result.events", 29)["data"]
+        assert page["rows"][0]["message"] == events[29]["message"] and page["next_offset"] is None
+
+        # A shortened row is read again in full.
+        four = [{"event_id": 1, "message": "m" * 12000} for _ in range(4)]
+        m.run_powershell_json = Recorder({"status": "SUCCESS", "events": four}).powershell
+        data = m.collect_event_log_events("System")["data"]
+        assert len(data["result"]["events"]) == 4
+        assert data["paging"]["incomplete_sections"][0]["next_offset"] == 0
+        page = m.read_live_snapshot(data["paging"]["live_snapshot_id"], "result.events")["data"]
+        assert page["rows"] == four[: page["returned"]]
+
+        full_name = m.collect_event_log_events("Microsoft-Windows-Windows Defender/Operational")["data"]
+        assert full_name["requested_channel"] == "defender"
+
+        # Long single values and error texts stay small and keep their meaning.
+        data, snapshot = m.paging.fit_response(m.LIVE_SNAPSHOTS, "t", {"version": {"text": "ab" * 50000}, "errors": []})
+        assert len(json.dumps(data)) < limit and data["version"]["text"].endswith("more characters]")
+        parts = m.paging.read_page(m.LIVE_SNAPSHOTS.get(snapshot), snapshot, "version.text", 0, 500, "")
+        rest = m.paging.read_page(m.LIVE_SNAPSHOTS.get(snapshot), snapshot, "version.text", parts["next_offset"], 500, "")
+        more = m.paging.read_page(m.LIVE_SNAPSHOTS.get(snapshot), snapshot, "version.text", rest["next_offset"], 500, "")
+        assert "".join(parts["rows"] + rest["rows"] + more["rows"]) == "ab" * 50000
+        failed = m.local_response("evidence_v1", "list_open_handles", "Error: exit code 1.\n" + "x" * 50000)
+        assert failed["status"] == "FAILED" and len(json.dumps(failed)) < limit
+        small_store = m.paging.LiveSnapshotStore(max_chars=50_000)
+        data, snapshot = m.paging.fit_response(small_store, "t", {"rows": processes})
+        assert snapshot is None and data["truncated"] and data["paging"]["truncated_sections"] == {"rows": 900}
+
+        m.run_powershell_json = Recorder(processes[:3]).powershell
+        assert "paging" not in m.list_running_processes()["data"]
+        for bad in (("nope", "processes"), ("lvs_" + "0" * 32, "processes"), (snapshot_id, "other"),
+                    (snapshot_id, "processes", -1), (snapshot_id, "processes", 0, 0)):
+            assert m.read_live_snapshot(*bad)["status"] == "FAILED", bad
+    finally:
+        m.run_powershell_json = original
+
+
+def check_elevation_note(m: types.ModuleType) -> None:
+    originals = m.run_powershell_json, m.is_elevated
+    try:
+        m.run_powershell_json = Recorder({"result": 1, "tasks": [], "total_count": 0}).powershell
+        for elevated in (False, True):
+            m.is_elevated = lambda elevated=elevated: elevated
+            for tool in (m.list_scheduled_tasks, m.collect_network_context):
+                result = tool()
+                codes = [item["code"] for item in result["limitations"]]
+                assert ("NOT_ELEVATED" in codes) is not elevated and result["status"] == "SUCCESS", result
+    finally:
+        m.run_powershell_json, m.is_elevated = originals
+
+
 def main() -> None:
     m = load_module()
+    check_elevation_note(m)
+    check_paging(m)
+    original = m.run_powershell_json
+    try:
+        for tool, key in ((m.list_services, "services"), (m.list_scheduled_tasks, "tasks")):
+            m.run_powershell_json = Recorder({key: [{"Name": "Synthetic"}], "total_count": 501,
+                                             "truncated": True, "errors": []}).powershell
+            result = tool()
+            assert result["status"] == "DEGRADED" and result["limitations"]
+            assert result["data"]["total_count"] == 501 and len(result["data"][key]) == 1
+        for tool in (m.collect_defender_context, m.collect_network_context):
+            m.run_powershell_json = Recorder({"truncated": True, "errors": []}).powershell
+            assert tool()["status"] == "DEGRADED"
+        m.run_powershell_json = Recorder({"filters": [{"Name": "Synthetic"}],
+                                         "command_line_consumers": [], "errors": ["Consumer query failed"]}).powershell
+        result = m.list_wmi_subscriptions()
+        assert result["status"] == "DEGRADED" and result["data"]["result"]["filters"]
+        assert "SilentlyContinue" not in m.PS_LIST_WMI_SUBSCRIPTIONS
+        assert m.PS_LIST_WMI_SUBSCRIPTIONS.count("-ErrorAction Stop") == 4
+    finally:
+        m.run_powershell_json = original
+    check_synthetic_live_scripts(m)
     with tempfile.TemporaryDirectory() as temp_dir:
         temp = Path(temp_dir)
         check_powershell_tools(m)

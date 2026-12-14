@@ -76,7 +76,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 
 | # | Tool | Version | Path (relative to the project root) | Pin environment variable | ☐ |
 |---|---|---|---|---|---|
-| 3.1 | IR_Collect (the lab needs a copy too) | 0.29.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
+| 3.1 | IR_Collect (the lab needs a copy too) | 0.30.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
 | 3.2 | Hayabusa | 3.10.0 | `External Tools/Hayabusa/hayabusa.exe` | `HAYABUSA_EXPECTED_SHA256` | ☐ |
 | 3.3 | EvtxECmd | 2026.11.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
 | 3.4 | PECmd | 2026.11.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |
@@ -101,8 +101,9 @@ Notes:
   investigations with `local-forensic`, which runs the 64-bit `autorunsc64.exe`,
   `sigcheck64.exe`, `tcpvcon64.exe` and `handle64.exe` from `Sysinternals Suite/`
   (`python bootstrap_tools.py --install autorunsc sigcheck tcpvcon handle --accept-licenses`).
-- Tool folders must hold no extra files: a DLL, `.manifest`, `.config` or unexpected folder
-  next to a tool makes the server refuse to run it.
+- Single-binary tool folders must hold no extra files: a DLL, `.manifest`, `.config` or unexpected folder
+  next to such a tool makes the server refuse to run it. EZ Tools require their full verified
+  distribution, including dependencies; install it with `bootstrap_tools.py`.
 - Only Administrators, SYSTEM and the analyst account may write to the MyIRTeam folder. On a
   non-system drive the root usually grants Authenticated Users write access, which another
   local user could use to drop a DLL next to a tool while it runs; remove that inherited
@@ -116,9 +117,10 @@ Notes:
 | 4.2 | Generate the configuration with the evidence roots | `python portable_setup.py --evidence-root evidence --yara-rule-root yara-rules`; when evidence is kept elsewhere, add it explicitly with `--evidence-root` | ☐ |
 | 4.3 | The configuration contains `IRCOLLECT_EVIDENCE_ROOTS`, `ARTIFACT_EVIDENCE_ROOTS`, `YARA_RULE_ROOTS`, and every `*_EXPECTED_SHA256` (plus `*_EXPECTED_TREE_SHA256` for a signed EZ Tools build other than the tested one) | Without evidence roots the analysis tools refuse every path; this is the safe default | ☐ |
 | 4.4 | Import the configuration for your client and **reload MCP** | `mcp-config.claude.generated.json`, `mcp-config.cursor.generated.json`, `mcp-config.codex.generated.toml`, and so on | ☐ |
-| 4.5 | **Do not set** `IRCOLLECT_ALLOW_COLLECTION` | The lab needs no live collection; keep the default (off) | ☐ |
-| 4.6 | **Do not set** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | New deployments use only `evidence_v1` | ☐ |
-| 4.7 | Never make a whole disk or a USB drive's root an evidence root | See the security boundary in [`PORTABLE.md`](PORTABLE.md) | ☐ |
+| 4.5 | Dedicated analysis host only: set `ARTIFACT_WORK_DIR` to an empty folder of its own and exclude only that folder from real-time antivirus scanning | Otherwise the antivirus can remove the parsed output of logs with malicious text (`output_blocked`); never exclude the evidence folder or the whole drive for this | ☐ |
+| 4.6 | **Do not set** `IRCOLLECT_ALLOW_COLLECTION` | The lab needs no live collection; keep the default (off) | ☐ |
+| 4.7 | **Do not set** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | New deployments use only `evidence_v1` | ☐ |
+| 4.8 | Never make a whole disk or a USB drive's root an evidence root | See the security boundary in [`PORTABLE.md`](PORTABLE.md) | ☐ |
 
 After the project moves or the USB drive letter changes, run 4.2 and 4.4 again.
 

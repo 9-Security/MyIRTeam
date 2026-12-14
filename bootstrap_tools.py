@@ -192,23 +192,7 @@ def network_fetcher(url: str, dest_path: Path, archive_size: int) -> Path:
     validate_download_url(url)
     opener = urllib.request.build_opener(_HttpsGithubRedirectHandler())
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    total = 0
-    with opener.open(request, timeout=60) as response:
-        validate_redirect_url(response.geturl())
-        with open(dest_path, "wb") as handle:
-            while True:
-                chunk = response.read(READ_CHUNK)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > archive_size:
-                    raise ValueError("archive download exceeded declared archive_size")
-                handle.write(chunk)
-    if total != archive_size:
-        raise ValueError(
-            f"archive size {total} does not match declared archive_size {archive_size}"
-        )
-    return dest_path
+    return lib.download_archive(opener, request, dest_path, archive_size, validate_redirect_url, exact_size=True)
 
 
 def installed_state(root: Path, entry: dict[str, Any]) -> str:
@@ -427,6 +411,10 @@ def install_tools(
     any_failed = False
     any_success = False
     for tool_id, (kind, spec) in selected:
+        assert isinstance(spec, (DownloadSpec, sysint.SysinternalsSpec, sig.SignatureSpec))
+        size = spec.archive_size if isinstance(spec, DownloadSpec) else spec.max_archive_size
+        size_label = "size" if isinstance(spec, DownloadSpec) else "maximum download size"
+        print(f"{tool_id}: preparing ({size_label}: {size:,} bytes).", flush=True)
         if kind == "archive":
             assert isinstance(spec, DownloadSpec)
             if upgrade:

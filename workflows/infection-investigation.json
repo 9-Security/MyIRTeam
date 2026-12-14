@@ -109,7 +109,9 @@
         "local-forensic/list_wmi_subscriptions",
         "local-forensic/collect_defender_context",
         "local-forensic/list_local_users_and_admins",
-        "local-forensic/collect_network_context"
+        "local-forensic/collect_network_context",
+        "local-forensic/collect_event_log_events",
+        "local-forensic/read_live_snapshot"
       ],
       "outputs": [
         "enrichment_evidence",

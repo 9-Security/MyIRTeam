@@ -7,7 +7,7 @@
     "tool_protocol": "MCP stdio",
     "operating_guide": "AI_AGENT_GUIDE.md",
     "bootstrap_instructions": "BOOTSTRAP.md",
-    "core_version": "1.10.0",
+    "core_version": "1.11.0",
     "license": "MIT"
   },
   "policy": {
@@ -450,6 +450,7 @@
         "get_forensic_context",
         "collect_autoruns",
         "read_autoruns_snapshot",
+        "read_live_snapshot",
         "check_file_signatures",
         "check_file_signatures_batch",
         "list_running_processes",
@@ -472,6 +473,7 @@
         "get_forensic_context",
         "collect_autoruns",
         "read_autoruns_snapshot",
+        "read_live_snapshot",
         "check_file_signatures",
         "check_file_signatures_batch",
         "list_running_processes",

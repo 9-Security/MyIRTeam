@@ -61,6 +61,7 @@ ZIP 解壓副本僅在單次工具呼叫期間存在，結束後即刪除；預�
 | `get_forensic_context` | Host identifier, tool versions, configured paths | Environment metadata only |
 | `collect_autoruns` (`view="full"`) | Raw Autorunsc TSV: paths, command lines, registry locations, publishers | Full Sysinternals text returned; prefer `view="summary"` and `read_autoruns_snapshot` paging (`CLAUDE.md`) |
 | `collect_autoruns` (`view="summary"`), `read_autoruns_snapshot` | Autorun rows: paths, command lines, registry values, image paths | Snapshot parse limit `MAX_SNAPSHOT_ROWS` = 50,000 rows; paging `limit` 1–500 (`MAX_PAGE_LIMIT`) |
+| `read_live_snapshot` | The same values as the tool that made the snapshot | Responses over `MAX_RESPONSE_CHARS` = 40,000 characters return their first rows; the full rows stay in server memory only (at most 16 snapshots) and are read in pages |
 | `check_file_signatures`, `check_file_signatures_batch` | Sigcheck text: paths, hashes, publisher strings, signature status | Batch at most `MAX_BATCH_FILES` = 32 paths |
 | `list_running_processes` | Process names, PIDs, image paths, command lines, user names | `process_identifiers` optional filter of at most `MAX_IDENTIFIER_COUNT` = 64 names; with no filter, all running processes (no row cap) |
 | `list_network_connections` | IP addresses, ports, process names, connection state | Raw Tcpvcon CSV (`-a`, `-c`, `-n`; no VirusTotal switches) |
@@ -112,8 +113,8 @@ Autoruns 摘要快照僅存於伺服器程序記憶體（`SNAPSHOT_CACHE_SIZE` =
 `work_on_copy=False` 時，IR_Collect 可能在來源 artifact 資料夾留下衍生 CSV（見第 1
 節）。
 
-下列工具仍會在 Evidence Envelope 中回傳其範圍內的**完整文字輸出**，而非經過塑形的
-JSON 上限：
+下列工具仍會在 Evidence Envelope 中回傳其範圍內的**完整文字輸出**。內容過大時，回應只含
+前面的部分，其餘以 `read_live_snapshot` 讀取：
 
 - `collect_autoruns` 且 `view="full"` 回傳完整 Autorunsc TSV；
 - `check_file_signatures`、`check_file_signatures_batch`、`list_network_connections`

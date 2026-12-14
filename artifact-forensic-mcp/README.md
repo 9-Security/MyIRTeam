@@ -63,6 +63,20 @@ and `ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES` control the work directory, timeouts, an
 file limits; each run's member copies and derived output are deleted before
 returning.
 
+**Antivirus on the analysis host.** EZ Tools and Hayabusa write what an attacker logged,
+such as PowerShell scripts, to a file in the work directory. The antivirus can take that
+file away. The result then has `output_blocked` with each file and its state (`locked` or
+`removed`), and affected files are not reported as completely read. Treat the artifact as a priority lead: it
+probably holds malicious text. The source evidence is not affected. To read it, set
+`ARTIFACT_WORK_DIR` to an empty folder that is used for nothing else, and exclude only that
+folder from real-time scanning, on a dedicated analysis host. The server never changes
+antivirus settings.
+
+An expected output never observed on disk has state `missing`: its cause is unknown,
+antivirus is only one possibility, and the operator should check its history. A zero
+exit code alone does not establish antivirus interference. The result is incomplete,
+never evidence of absence; readable CSV outputs are retained when another disappears.
+
 The pinned `yr.exe` is currently YARA-X 1.19.0. To update it later, download the
 Windows x64 ZIP from [VirusTotal/yara-x releases](https://github.com/VirusTotal/yara-x/releases),
 update the version / hash in `External Tools/external_tools_manifest.json` (the

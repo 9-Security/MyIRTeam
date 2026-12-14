@@ -30,6 +30,23 @@ def write(path: Path, text: str = "x") -> None:
 def main() -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
         temp = Path(temp_dir)
+        for index, marker in enumerate(("system_info.txt", "collection_coverage.json", "uac.log")):
+            for prefix in ("C/", ""):
+                mixed = temp / f"root_marker_{index}_{bool(prefix)}"
+                write(mixed / marker)
+                write(mixed / prefix / "Windows/System32/config/SYSTEM")
+                result = classify_input_layout(mixed)
+                assert result["kind"] == LAYOUT_MIXED, result
+                assert result["unmarked_subtrees"] == ["C" if prefix else "Windows"], result
+                archive_path = temp / f"root_marker_{index}_{bool(prefix)}.zip"
+                with zipfile.ZipFile(archive_path, "w") as archive:
+                    archive.writestr(marker, "synthetic")
+                    archive.writestr(prefix + "Windows/System32/config/SYSTEM", "synthetic")
+                assert classify_zip_layout(archive_path)["kind"] == LAYOUT_MIXED
+        uac = temp / "uac_windows_names"
+        write(uac / "uac.log")
+        write(uac / "[root]/Windows/System32/config/SYSTEM")
+        assert classify_input_layout(uac)["kind"] == LAYOUT_UAC
 
         # IR_Collect output, nested one level as in a triage ZIP, matched case-insensitively.
         ir_case = temp / "ir"

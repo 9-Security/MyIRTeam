@@ -246,7 +246,7 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
         assert len(unreachable) == 1 and "4 matching record(s)" in unreachable[0]
         original_reader = m.read_csv_outputs
 
-        def slow_reader(run_dir, limit, selection, time_budget_seconds=None):
+        def slow_reader(run_dir, limit, selection, time_budget_seconds=None, observed_outputs=None):
             return original_reader(run_dir, limit, selection, time_budget_seconds=-1)
 
         m.read_csv_outputs = slow_reader
@@ -281,7 +281,7 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
 
 
 def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    def fake_hayabusa(config, args, *, run_dir=None, pins=None):
+    def fake_hayabusa(config, args, *, run_dir=None, pins=None, observed_outputs=None):
         output = Path(args[args.index("-o") + 1])
         output.parent.mkdir(parents=True, exist_ok=True)
         lines = [{"EventID": 4625, "Level": "low", "n": n} for n in range(3)]
@@ -406,6 +406,19 @@ def check_hayabusa_output_bound(m: types.ModuleType, cfg: Any, root: Path) -> No
 
 def check_output_limit(m: types.ModuleType, root: Path) -> None:
     """An explicit output_limit stops a tool once files under run_dir pass it."""
+    tracked = root / "tracked"
+    script = (
+        "import sys,time; from pathlib import Path; p=Path(sys.argv[1]); "
+        "a=p/'gone.csv'; a.write_text('A\\n1\\n'); "
+        "t=p/'temporary.tmp'; t.write_text('temporary'); "
+        "time.sleep(0.3); a.unlink(); t.unlink(); "
+        "(p/'kept.csv').write_text('A\\n2\\n')"
+    )
+    result = m.run_static_tool(Path(sys.executable), ["-B", "-c", script, str(tracked)], tracked,
+                               10, pins=m.UNPINNED_FOR_TESTS)
+    assert result["observed_outputs"] == ["gone.csv", "kept.csv"], result
+    parsed = m.read_csv_outputs(tracked, 10, observed_outputs=result["observed_outputs"])
+    assert parsed["record_count"] == 1 and parsed["output_blocked"] == [{"name": "gone.csv", "state": "removed"}]
     script = "import sys, time\nwhile True:\n    sys.stdout.write('x' * 65536); sys.stdout.flush(); time.sleep(0.01)"
     small = m.run_static_tool(Path(sys.executable), ["-c", script], root / "limited", 30, output_limit=4096, pins=m.UNPINNED_FOR_TESTS)
     assert small["output_limited"] is True and small["timed_out"] is False, small["exit_code"]
@@ -543,7 +556,7 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     assert "values_shortened" not in plain and plain["status"] == "SUCCESS"
     assert m.fit_records({"error": "boom"}) == {"error": "boom"}
 
-    def fake_hayabusa(config, args, *, run_dir=None, pins=None):
+    def fake_hayabusa(config, args, *, run_dir=None, pins=None, observed_outputs=None):
         output = Path(args[args.index("-o") + 1])
         output.parent.mkdir(parents=True, exist_ok=True)
         lines = [
@@ -578,7 +591,7 @@ def check_budget(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     finally:
         m.run_hayabusa = original
 
-    def many_rules(config, args, *, run_dir=None, pins=None):
+    def many_rules(config, args, *, run_dir=None, pins=None, observed_outputs=None):
         # 80 busy low-level rules and one rare critical rule: the critical one must be listed.
         output = Path(args[args.index("-o") + 1])
         output.parent.mkdir(parents=True, exist_ok=True)

@@ -90,7 +90,7 @@ python portable_setup.py
 也可手動測試可攜入口：
 
 ```powershell
-portable-mcp.cmd myirteam-core
+.\portable-mcp.cmd myirteam-core
 ```
 
 此命令會啟動 stdio server 並等待 MCP 訊息，屬正常行為；一般由 MCP client 啟動。

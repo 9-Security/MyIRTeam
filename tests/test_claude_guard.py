@@ -449,6 +449,24 @@ def test_active_investigation(project: Path) -> None:
     assert decision(result) is None, result
 
 
+def test_configured_roots_are_protected(project: Path) -> None:
+    config = {"mcpServers": {"ir-collect": {"env": {
+        "IRCOLLECT_EVIDENCE_ROOTS": os.pathsep.join([str(project / "data" / "case1"), "more/Case2", "$CLAUDE_PROJECT_DIR/by-variable"]),
+        "IRCOLLECT_WORK_DIR": str(project / "scratch"),
+    }}, "broken": None}}
+    (project / "mcp-config.generated.json").write_text(json.dumps(config), encoding="utf-8")
+    (project / "mcp-config.claude.generated.json").write_text("not json", encoding="utf-8")
+    activate(project)
+    # Only Windows folder names ignore the case.
+    other_case = "more/case2/x/y.txt" if os.name == "nt" else "more/Case2/x/y.txt"
+    for path in ("data/case1/a.csv", "data/case1", other_case, "scratch/z.csv", "by-variable/a.csv"):
+        assert decision(pre(project, "Read", {"file_path": str(project / path)})[1]) == "deny", path
+    assert decision(pre(project, "Grep", {"pattern": "x", "path": str(project / "data")})[1]) == "deny"
+    assert decision(pre(project, "Glob", {"pattern": "data/**/*.csv"})[1]) == "deny"
+    for path in ("workflows/deep-analysis.json", "data2/a.csv", "AGENTS.md"):
+        assert decision(pre(project, "Read", {"file_path": str(project / path)})[1]) != "deny", path
+
+
 def test_end_marker(project: Path) -> None:
     activate(project)
     code, output = run_hook(
@@ -575,6 +593,7 @@ def main() -> None:
     cases = [
         test_inactive_session_is_unrestricted,
         test_active_investigation,
+        test_configured_roots_are_protected,
         test_end_marker,
         test_unwritable_state_is_reported,
         test_unresolved_request_does_not_activate,
