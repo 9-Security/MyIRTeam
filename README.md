@@ -181,7 +181,7 @@ manifest resolver and machine-readable workflows.
 
 | Mode | Purpose | Entry point |
 |---|---|---|
-| **Live host AI investigation** | Live triage of the Windows host running the MCP server | `local-forensic` MCP ([`mcp-server/`](mcp-server/)); workflow IDs `infection-investigation`, `event-investigation`, `file-investigation` |
+| **Live host AI investigation** | Live triage of the Windows host running the MCP server; start the MCP client as administrator, or Windows hides part of the evidence | `local-forensic` MCP ([`mcp-server/`](mcp-server/)); workflow IDs `infection-investigation`, `event-investigation`, `file-investigation` |
 | **Offline deep analysis** | Safe-copy analysis of collected Windows artifact folders / ZIPs and Linux/macOS UAC collections (folders, `.tar`, `.tar.gz`, `.tgz`, or ZIP; `input_kind="unix_collection"`): facts, ATT&CK Guided Hunt, cross-host correlation, and an investigation graph. Archives are guarded by member, size, and compression-ratio limits with before/after source SHA-256; missing count maps are explicitly marked unavailable. Engine facts cover IR_Collect Windows cases and Linux/macOS UAC collections (reporting the `uac` block and `not_parsed_by_engine` as a coverage limitation; not macOS unified logs, disk images, or memory analysis); Windows files under original paths (KAPE, Velociraptor, CyLR, or manual copies) also receive engine facts for one Windows installation per input, always followed by Hayabusa and raw artifact analysis through `artifact-forensic` for their raw artifacts, which also works without the IR_Collect engine installed (`artifact-forensic` has Windows parsers only and is never used for UAC) | `ir-collect` MCP ([`ir-collect-mcp/`](ir-collect-mcp/)); workflow ID `deep-analysis` (AGY alias `/deep-analysis <folder>`) |
 | **Offline artifact hunt** | Verify sidecars, inventory and hash evidence and ZIP members with explicit artifact coverage; parse ZIP or standalone Windows EVTX, Prefetch, Amcache and Registry (including bounded `.LOG1/.LOG2`), and MFT / USN; inspect PE, entropy, and strings; produce Hayabusa, capa, and YARA leads that match the source type | `artifact-forensic` MCP ([`artifact-forensic-mcp/`](artifact-forensic-mcp/)); workflow IDs `offline-artifact-investigation`, `offline-file-investigation` |
 | **Model A: USB collection → lab analysis** | Take a forensic USB to the compromised endpoint and **only collect**; analyze back in the lab (no AI runs on the victim host) | Collect with [`usb-collect/`](usb-collect/) → analyze with `ir-collect` |
@@ -252,6 +252,9 @@ agent runtime can consume. Seven tools: six read-only analysis tools
 - **Autoruns summary and paging**: `collect_autoruns(view="summary")` returns counts,
   factual attribute flags, and a snapshot ID; `read_autoruns_snapshot` pages that same
   snapshot instead of returning thousands of rows at once.
+- **Paging of other live results**: a large result returns its first rows, and
+  `read_live_snapshot` reads the rest of the same collection. Results that can miss rows
+  because the server is not elevated carry the limitation `NOT_ELEVATED`.
 
 See [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5 for details.
 

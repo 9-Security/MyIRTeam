@@ -111,7 +111,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 
 | 形態 | 用途 | 入口 |
 |---|---|---|
-| **Live 主機 AI 調查** | 對「目前執行 MCP server 的 Windows 主機」即時 triage | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）；工作流 ID `infection-investigation`、`event-investigation`、`file-investigation` |
+| **Live 主機 AI 調查** | 對「目前執行 MCP server 的 Windows 主機」即時 triage；請以系統管理員身分啟動 MCP client，否則 Windows 會隱藏部分證據 | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）；工作流 ID `infection-investigation`、`event-investigation`、`file-investigation` |
 | **離線深度分析** | 對「已採集的 Windows artifact 資料夾／ZIP 與 Linux／macOS UAC 收集結果（資料夾、`.tar`、`.tar.gz`、`.tgz` 或 ZIP；`input_kind="unix_collection"`）」做安全複本分析、facts + ATT&CK Guided Hunt + 跨主機關聯 + 調查圖；壓縮檔具 member／大小／壓縮比防護與來源前後 SHA-256，缺失的 count map 明確標為 unavailable。引擎 facts 涵蓋 IR_Collect Windows 案例與 Linux／macOS UAC 收集結果（回報 `uac` 區塊，並將 `not_parsed_by_engine` 列為覆蓋限制；不含 macOS unified logs、磁碟映像或記憶體分析）；保留 Windows 原始路徑的封包（KAPE、Velociraptor、CyLR 或手動複製）也會取得引擎 facts，每個輸入限一套 Windows 安裝，之後一律執行 Hayabusa 並由 `artifact-forensic` 分析原始證物，沒有安裝 IR_Collect 引擎時也能使用（`artifact-forensic` 僅含 Windows 解析器，絕不用於 UAC） | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）；工作流 ID `deep-analysis`（AGY 別名 `/deep-analysis <folder>`） |
 | **離線 artifact hunt** | 驗證 sidecar、盤點／雜湊證據與 ZIP members，回傳明確 artifact coverage，安全定向解析 ZIP 或 standalone 的 Windows EVTX、Prefetch、Amcache 與 Registry（含受限 `.LOG1/.LOG2`）、MFT／USN，檢查 PE／entropy／strings，並產生來源型態正確的 Hayabusa、capa、YARA leads | `artifact-forensic` MCP（[`artifact-forensic-mcp/`](artifact-forensic-mcp/)）；工作流 ID `offline-artifact-investigation`、`offline-file-investigation` |
 | **Model A：隨身碟採集 → 實驗室分析** | 帶鑑識 USB 到受駭端點**只採集**,回實驗室才分析(受害機不跑 AI) | 採集 [`usb-collect/`](usb-collect/) → 分析 `ir-collect` |
@@ -148,6 +148,7 @@ Codex 由 [`AGENTS.md`](AGENTS.md) 載入此入口，AGY 由 [`.agents/`](.agent
 
 - **MCP 原生入口**：每個 workflow 都是 `myirteam-core` 的 MCP Prompt（Claude Code：`/mcp__myirteam-core__infection-investigation` 等）；契約文件以 `myirteam://` Resources 提供；`evidence_v1` 回應同時以 `structuredContent` 回傳。
 - **Autoruns 摘要與分頁**：`collect_autoruns(view="summary")` 回傳計數、事實屬性 flags 與 snapshot ID，`read_autoruns_snapshot` 對同一 snapshot 分頁，避免一次灌入數千列。
+- **其他即時結果的分頁**：結果過大時先回傳前面的列，其餘以 `read_live_snapshot` 讀取同一次採集的內容。server 沒有以系統管理員身分執行而可能缺少資料時，結果會帶有限制 `NOT_ELEVATED`。
 
 細節見 [`AI_AGENT_GUIDE.zh-TW.md`](AI_AGENT_GUIDE.zh-TW.md) §5。
 

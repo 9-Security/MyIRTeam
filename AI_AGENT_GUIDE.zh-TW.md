@@ -114,7 +114,7 @@ resolver 在 `resolution.resolved_input_kind` 回報輸入類型，並以 `input
 4. AI 只依啟動位置、方式、檔案存在性與實際欄位產生 review items，不在此階段宣告惡意。Flags 不是判定，未被 flag 的列也不代表已排除；報告需列出各 Category 逐列覆核數與總列數。
 5. 對 review items 才使用批次簽章、定向程序、必要網路與 DLL；需要時交叉查 Service、Task、WMI、Defender、帳號或網路背景。
 6. 建立 Autorun → Persistence object → File → Signature → Process → Network → DLL 因果鏈。
-7. 做反證覆核，分離單項風險、整體結論與信心水準。
+7. 做反證覆核，分離單項風險、整體結論與信心水準。帶有限制 `NOT_ELEVATED` 的結果可能缺少資料：須在報告中說明，不得把缺少的資料解讀為不存在。
 8. 先回傳對話報告；HTML 另行詢問。
 
 ### `event-investigation`
@@ -125,7 +125,7 @@ resolver 在 `resolution.resolved_input_kind` 回報輸入類型，並以 `input
 2. `collect_ir_event_bundle`；未指定時間時使用最近 24 小時，定向需求可用 `collect_event_log_events`。事件由新到舊排列；回應含 `data.paging` 時，以 `read_live_snapshot`（section、`next_offset`，可加 `contains`）讀取同一 snapshot 的其餘內容。
 3. 依線索查 Service、Task、WMI、Defender、帳號或目前網路背景。
 4. 按 UTC 關聯 Event → Account → Process/CommandLine → Persistence/File → Network。
-5. 反證覆核並輸出時間線、Channel 狀態、限制、結論與信心。
+5. 反證覆核並輸出時間線、Channel 狀態、限制（包含 `NOT_ELEVATED`）、結論與信心。
 
 ### `file-investigation`
 

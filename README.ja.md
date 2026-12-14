@@ -167,7 +167,7 @@ Codex は [`AGENTS.md`](AGENTS.md)、AGY は [`.agents/`](.agents/) アダプタ
 
 | 形態 | 用途 | エントリポイント |
 |---|---|---|
-| **ライブホストの AI 調査** | MCP サーバーを実行している Windows ホストのリアルタイムトリアージ | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）、ワークフロー ID `infection-investigation`、`event-investigation`、`file-investigation` |
+| **ライブホストの AI 調査** | MCP サーバーを実行している Windows ホストのリアルタイムトリアージ。MCP クライアントは管理者として起動してください。そうしないと Windows が証拠の一部を表示しません | `local-forensic` MCP（[`mcp-server/`](mcp-server/)）、ワークフロー ID `infection-investigation`、`event-investigation`、`file-investigation` |
 | **オフライン詳細解析** | 収集済みアーティファクトのフォルダー／ZIP を安全なコピーで解析し、facts、ATT&CK Guided Hunt、ホスト間相関、調査グラフを生成。ZIP にはメンバー数・サイズ・圧縮率の制限と解析前後のソース SHA-256 があり、欠けている count map は明示的に unavailable と表示。エンジンの facts は IR_Collect と UAC の収集結果に加え、元の Windows パスを保持するパッケージ（KAPE、Velociraptor、CyLR、手動コピー）も対象です。入力ごとに Windows インストールは一つで、その後は必ず Hayabusa と `artifact-forensic` で生のアーティファクトを解析（IR_Collect エンジンがなくても利用可能） | `ir-collect` MCP（[`ir-collect-mcp/`](ir-collect-mcp/)）、ワークフロー ID `deep-analysis`（AGY エイリアス `/deep-analysis <folder>`） |
 | **オフラインのアーティファクトハント** | サイドカーの検証、証拠と ZIP メンバーの棚卸し・ハッシュ化（アーティファクトのカバレッジを明示）、ZIP または単体の EVTX、Prefetch、Amcache と Registry（制限付き `.LOG1/.LOG2` を含む）、MFT／USN の解析、PE・エントロピー・文字列の確認、ソースの種類に合った Hayabusa、capa、YARA のリード生成 | `artifact-forensic` MCP（[`artifact-forensic-mcp/`](artifact-forensic-mcp/)）、ワークフロー ID `offline-artifact-investigation`、`offline-file-investigation` |
 | **Model A：USB 収集 → ラボ解析** | フォレンジック用 USB を侵害された端末に持ち込み**収集のみ**を行い、解析はラボに戻ってから実施（被害端末では AI を動かさない） | [`usb-collect/`](usb-collect/) で収集 → `ir-collect` で解析 |
@@ -235,6 +235,9 @@ IR_Collect の**オフライン解析エンジン**を独立した MCP サーバ
 - **Autoruns の要約とページング**：`collect_autoruns(view="summary")` は件数、事実に基づく
   属性フラグ、スナップショット ID を返します。`read_autoruns_snapshot` は同じスナップショットを
   ページ単位で読むため、数千行を一度に返すことはありません。
+- **その他のライブ結果のページング**：大きな結果は先頭の行を返し、残りは `read_live_snapshot` で
+  同じ収集結果から読みます。サーバーが管理者として実行されておらず行が欠ける可能性がある結果には、
+  制限 `NOT_ELEVATED` が付きます。
 
 詳細は [`AI_AGENT_GUIDE.md`](AI_AGENT_GUIDE.md) §5 を参照してください。
 

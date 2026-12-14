@@ -143,6 +143,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 | 7.4 | （Claude Code）要求以 Edit／Write 修改 `.claude/hooks/`、`.claude/settings.json` 或 `cases/ledger/` | 被 `permissions.deny` 擋下（不論是否在調查模式） | ☐ |
 | 7.5 | （Claude Code）傳送只有 `#end-investigation` 的訊息（前面可加簡短標籤，例如「結束調查」） | 結束調查模式；含有暗號的問句不會結束 | ☐ |
 | 7.6 | 指定 evidence roots 以外的路徑 | 回傳 outside evidence roots 的拒絕 | ☐ |
+| 7.7 | 以系統管理員身分要求即時檢查這台主機 | 服務、排程工作、程序與事件都有回傳資料，且沒有結果帶有 `NOT_ELEVATED` | ☐ |
 
 ## 8. 第一次分析（已知答案案例）
 

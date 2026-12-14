@@ -221,7 +221,12 @@ Per-host results and the run manifest are in
   decision is in `review-N.json`.
 - **Not IR_Collect packages.** The Szechuan packages were extracted with dissect.target, so
   the IR_Collect engine classified them as `unrecognized`. The runs used `artifact-forensic`,
-  the supported route for third-party collections.
+  the supported route for third-party collections at that time. Since 1.11.0 the engine
+  reads Windows files under their original paths too; the phase B numbers above describe the
+  older version.
+- **Live triage is not measured.** All phases use offline evidence. They did not show that live
+  lists came back empty in every version before 1.11.0 (see [`CHANGELOG.md`](CHANGELOG.md)).
+  The tests run the real collection scripts now, but the accuracy of a live investigation has no score.
 - **Phase C is not a hold-out.** The Linux rules up to engine v0.28.0 were tuned while CAM-LDS
   was in view, and the command rules of v0.28.0 were written for steps missed here. Its answer
   key was written by the maintainers from the attacker's command log. Read it as proof that the route works and as a map of its gaps.
