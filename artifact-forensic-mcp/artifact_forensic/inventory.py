@@ -13,6 +13,7 @@ from artifact_forensic.common import utc_now
 from artifact_forensic.config import Config
 from artifact_forensic.limits import (
     ARCHIVE_COVERAGE_TYPES,
+    ARCHIVE_RATIO_CHECK_MIN_BYTES,
     MAX_ARCHIVE_COMPRESSION_RATIO,
     MAX_ARCHIVE_MEMBERS,
     MAX_INVENTORY_FILES,
@@ -382,7 +383,7 @@ def inventory_archive_members_impl(
                 if oversized:
                     oversized_member_count += 1
                 ratio = info.file_size / max(info.compress_size, 1)
-                high_ratio = ratio > MAX_ARCHIVE_COMPRESSION_RATIO
+                high_ratio = info.file_size > ARCHIVE_RATIO_CHECK_MIN_BYTES and ratio > MAX_ARCHIVE_COMPRESSION_RATIO
                 if high_ratio:
                     high_ratio_member_count += 1
                 duplicate_name = safe_path and normalized_name_counts.get(normalized, 0) > 1

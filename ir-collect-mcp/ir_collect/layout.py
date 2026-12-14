@@ -1,10 +1,10 @@
 """Name-based classification of the collector layout of an evidence tree.
 
-IR_Collect builds facts only from its own output files and from UAC collections.
-A package from another collector (KAPE, Velociraptor, CyLR, a manual copy) gets
-an empty or sparse engine result even when it holds useful raw artifacts. This
-module reports which layout markers are present, and which subtrees carry none,
-so that the workflow can route such input to artifact-forensic instead. It reads
+IR_Collect builds facts from its own output files, from UAC collections, and from
+Windows files under their original paths (KAPE, Velociraptor, CyLR, a manual copy).
+Any other package gets an empty or sparse engine result even when it holds useful
+raw artifacts. This module reports which layout is present, and which subtrees carry
+no marker, so that the workflow can route them to artifact-forensic instead. It reads
 file names only, never file contents, and its result is routing metadata, not a
 statement about the evidence.
 """
@@ -12,6 +12,7 @@ statement about the evidence.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -30,6 +31,13 @@ IR_COLLECT_MARKERS = frozenset({
 })
 # The metadata log that UAC (Unix-like Artifacts Collector) writes.
 UAC_MARKERS = frozenset({"uac.log"})
+# The artifact paths by which the engine recognizes a Windows installation. A lone
+# $MFT is not enough here: the engine needs its drive folder to place it.
+_WINDOWS_ARTIFACT = re.compile(
+    r"(?:^|/)windows/(?:system32/winevt/logs/[^/]+\.evtx|prefetch/[^/]+\.pf|system32/config/system"
+    r"|system32/sru/srudb\.dat|appcompat/programs/amcache\.hve)\Z",
+    re.IGNORECASE,
+)
 MAX_LAYOUT_SCAN_FILES = 100_000
 # Central-directory entries (files and directories) read for classification.
 MAX_LAYOUT_ZIP_ENTRIES = 250_000
@@ -38,6 +46,7 @@ MAX_REPORTED_MARKERS = 20
 LAYOUT_IR_COLLECT = "ir_collect"
 LAYOUT_UAC = "uac"
 LAYOUT_MIXED = "mixed"
+LAYOUT_WINDOWS_TREE = "windows_tree"
 LAYOUT_UNRECOGNIZED = "unrecognized"
 LAYOUT_UNDETERMINED = "undetermined"
 
@@ -53,9 +62,15 @@ _NOTES = {
         "no marker. Engine facts cover only the marked part; analyze the raw artifacts in the "
         "unmarked subtrees with artifact-forensic."
     ),
+    LAYOUT_WINDOWS_TREE: (
+        "Windows files under their original paths were observed, as KAPE, Velociraptor, CyLR, or "
+        "a manual copy leave them. The engine reads selected event logs, Prefetch, $MFT, and SRUM "
+        "of one Windows installation; its load warnings name unread logs and other installations. "
+        "It runs no Sigma rules, so always run Hayabusa on the event logs with artifact-forensic, "
+        "and analyze registry hives, Amcache, scheduled tasks, and other unread artifacts there."
+    ),
     LAYOUT_UNRECOGNIZED: (
-        "No IR_Collect or UAC layout marker was observed. The engine builds facts only from "
-        "IR_Collect output and UAC collections, so an empty or sparse engine result for this "
+        "No IR_Collect or UAC layout marker and no original Windows paths were observed, so an empty or sparse engine result for this "
         "input is a coverage limitation, not evidence that activity did not occur. Analyze the "
         "raw artifacts with artifact-forensic."
     ),
@@ -151,6 +166,8 @@ def _classify_names(
         kind = LAYOUT_IR_COLLECT
     elif uac_markers:
         kind = LAYOUT_UAC
+    elif any(_WINDOWS_ARTIFACT.search(relative) for relative in relatives):
+        kind = LAYOUT_WINDOWS_TREE
     elif truncated or scan_errors or omitted:
         kind = LAYOUT_UNDETERMINED
     else:

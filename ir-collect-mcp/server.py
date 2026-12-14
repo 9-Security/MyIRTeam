@@ -158,7 +158,7 @@ mcp = create_myirteam_server(
     instructions=SERVER_INSTRUCTIONS,
 )
 
-BUNDLED_IRCOLLECT_SHA256 = "b263987449c60c2bf9bb4e89b0144269516f4478b2cc29e8a4d5c0aa33c739ad"
+BUNDLED_IRCOLLECT_SHA256 = "8b15e4259bee17edbe9e6525adb46d3db87bee7c39a463cd2ff086bba44c80a2"
 
 
 def ir_response(
@@ -798,12 +798,14 @@ def analyze_artifact_folder(
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
     """Run IR_Collect offline analysis on an ALREADY-COLLECTED artifact folder (an
-    unzipped IR_Collect case or a UAC collection) and return validated facts plus
-    ATT&CK-mapped Guided Hunt leads. Never touches a live host. The engine builds
-    facts only from IR_Collect output and UAC collections: for a package from another
-    collector (KAPE, Velociraptor, a manual copy) the result is empty or sparse.
-    input_layout reports, from file names only, whether IR_Collect or UAC markers were
-    found, and is returned with errors too. When its kind is unrecognized or
+    unzipped IR_Collect case, a UAC collection, or Windows files under their original
+    paths, as KAPE, Velociraptor, CyLR, or a manual copy leave them) and return
+    validated facts plus ATT&CK-mapped Guided Hunt leads. Never touches a live host.
+    For any other package the result is empty or sparse. input_layout reports, from file
+    names only, which of these was found, and is returned with errors too. When its kind
+    is windows_tree, the engine reads one Windows installation; load_warnings name unread
+    logs and other installations, and artifact-forensic must still run Hayabusa on the
+    event logs and parse registry hives and Amcache. When its kind is unrecognized or
     undetermined, analyze the raw artifacts with artifact-forensic instead of reading
     the empty result as absence; when it is mixed, do so for its unmarked_subtrees.
     The folder must resolve under the configured evidence roots. By
@@ -840,9 +842,10 @@ def analyze_triage_zip(
     source archive SHA-256 before and after (source_zip_* fields). This is the
     convenience path for the collect-on-endpoint / analyze-at-lab workflow — no manual
     extraction step. The archive must resolve under the configured evidence roots and is never modified. input_layout reports, from member
-    names only (for a TAR, the names read during extraction), whether IR_Collect or UAC
-    markers were found, and is returned with errors too (for example an archive over the
-    extraction limits). artifact-forensic archive-member tools read ZIPs only. For an
+    names only (for a TAR, the names read during extraction), whether IR_Collect output, a
+    UAC collection, or Windows files under their original paths (windows_tree: KAPE,
+    Velociraptor, CyLR, a manual copy) were found, and is returned with errors too (for
+    example an archive over the extraction limits). artifact-forensic archive-member tools read ZIPs only. For an
     unrecognized, undetermined, or mixed layout, inventory and parse the members with
     artifact-forensic. Guided Hunt matches are explicitly
     UNCONFIRMED LEADS that require correlation, not verdicts. Set

@@ -15,6 +15,7 @@ from ir_collect.layout import (  # noqa: E402
     LAYOUT_UAC,
     LAYOUT_UNDETERMINED,
     LAYOUT_UNRECOGNIZED,
+    LAYOUT_WINDOWS_TREE,
     MAX_REPORTED_MARKERS,
     classify_input_layout,
     classify_zip_layout,
@@ -52,18 +53,29 @@ def main() -> None:
         write(uac_case / "uac-host-linux-20260101" / "system_info.txt")
         assert classify_input_layout(uac_case)["kind"] == LAYOUT_IR_COLLECT
 
-        # A KAPE-style raw collection carries no marker.
+        # A KAPE-style raw collection is recognized by its original Windows paths.
         kape = temp / "kape"
         write(kape / "C" / "Windows" / "System32" / "winevt" / "Logs" / "Security.evtx")
         write(kape / "C" / "Windows" / "System32" / "config" / "SYSTEM")
         write(kape / "C" / "Windows" / "prefetch" / "CMD.EXE-12345678.pf")
         result = classify_input_layout(kape)
-        assert result["kind"] == LAYOUT_UNRECOGNIZED, result
+        assert result["kind"] == LAYOUT_WINDOWS_TREE, result
         assert result["scanned_file_count"] == 3
+        assert "artifact-forensic" in result["note"]
+        velociraptor = temp / "velociraptor"
+        write(velociraptor / "uploads" / "auto" / "C%3A" / "Windows" / "System32" / "winevt" / "Logs" / "System.evtx")
+        assert classify_input_layout(velociraptor)["kind"] == LAYOUT_WINDOWS_TREE
+
+        # Loose files without their original paths carry neither a marker nor a tree.
+        loose = temp / "loose"
+        for name in ("Security.evtx", "logs/System.evtx", "Windows/notes.evtx"):
+            write(loose / name)
+        result = classify_input_layout(loose)
+        assert result["kind"] == LAYOUT_UNRECOGNIZED, result
         assert "not evidence that activity did not occur" in result["note"]
 
         # Truncation without a marker cannot show the layout is unrecognized.
-        result = classify_input_layout(kape, max_files=2)
+        result = classify_input_layout(loose, max_files=2)
         assert result["kind"] == LAYOUT_UNDETERMINED, result
         assert result["truncated"] is True and result["scanned_file_count"] == 2
 
@@ -119,8 +131,14 @@ def main() -> None:
             archive.writestr(r"C\Windows\prefetch\CMD.EXE-12345678.pf", "x")
             archive.writestr("C/Windows/System32/winevt/Logs/Security.evtx", "x")
         result = classify_zip_layout(kape_zip)
-        assert result["kind"] == LAYOUT_UNRECOGNIZED, result
-        assert classify_zip_layout(kape_zip, max_files=1)["kind"] == LAYOUT_UNDETERMINED
+        assert result["kind"] == LAYOUT_WINDOWS_TREE, result
+        assert classify_zip_layout(kape_zip, max_files=1)["kind"] == LAYOUT_WINDOWS_TREE
+        loose_zip = temp / "loose.zip"
+        with zipfile.ZipFile(loose_zip, "w") as archive:
+            archive.writestr("a/Security.evtx", "x")
+            archive.writestr("b/System.evtx", "x")
+        assert classify_zip_layout(loose_zip)["kind"] == LAYOUT_UNRECOGNIZED
+        assert classify_zip_layout(loose_zip, max_files=1)["kind"] == LAYOUT_UNDETERMINED
         mixed_zip = temp / "mixed.zip"
         with zipfile.ZipFile(mixed_zip, "w") as archive:
             archive.writestr("HOST/system_info.txt", "x")

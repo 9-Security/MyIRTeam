@@ -7,6 +7,7 @@ import importlib.util
 import json
 from pathlib import Path
 import os
+import shutil
 import sys
 import tempfile
 import types
@@ -458,6 +459,58 @@ def main() -> None:
             assert "must not be inside" in str(exc)
         else:
             raise AssertionError("copy destination inside evidence source was not rejected")
+
+        # A path that gets too long in the copy goes to __longpath__; the index and the hash
+        # tell the engine its original place. Other names, also with a percent sign, stay.
+        log = "Microsoft-Windows-TerminalServices-RemoteConnectionManager%4Operational.evtx"
+        folder = "C/" + "d" * 40
+        original = f"{folder}/{log}"
+        deep = inside / folder
+        deep.mkdir(parents=True)
+        (deep / log).write_text("long", encoding="utf-8")
+        (deep / "a%4b.evtx").write_text("short", encoding="utf-8")
+        copy_root = root / ("w" * (240 - len(str(root)) - 1 - len(original)))
+        digest = hashlib.sha256(original.encode()).hexdigest()[:24]
+        copy_summary = m._safe_copy_evidence_tree(inside, copy_root)
+        assert copy_summary["relocated_file_count"] == 1, copy_summary
+        assert (copy_root / folder / "a%4b.evtx").read_text(encoding="utf-8") == "short"
+        moved = list((copy_root / "__longpath__" / digest).iterdir())
+        assert len(moved) == 1 and moved[0].read_text(encoding="utf-8") == "long" and moved[0].suffix == ".evtx"
+        assert len(str(moved[0])) <= 240
+        row = f"__longpath__/{digest}/{moved[0].name}"
+        assert row in (copy_root / "uac_archive_entries.csv").read_text(encoding="utf-8")
+        shutil.rmtree(copy_root)
+
+        # An index from an earlier extraction keeps its rows and gets the new one.
+        (inside / "uac_archive_entries.csv").write_text("OriginalPath,ExtractedPath\nold,old", encoding="utf-8")
+        m._safe_copy_evidence_tree(inside, copy_root)
+        lines = (copy_root / "uac_archive_entries.csv").read_text(encoding="utf-8").splitlines()
+        assert "old,old" in lines and any(row in line for line in lines), lines
+        shutil.rmtree(copy_root)
+
+        # A file planted at the place of the relocated one must not replace it.
+        planted = inside / "__longpath__" / digest / moved[0].name
+        planted.parent.mkdir(parents=True)
+        planted.write_text("planted", encoding="utf-8")
+        try:
+            m._safe_copy_evidence_tree(inside, copy_root)
+        except ValueError as exc:
+            assert "same path" in str(exc)
+        else:
+            raise AssertionError("a planted file replaced relocated evidence")
+        shutil.rmtree(inside / "__longpath__")
+
+        # A small file of zeros is normal evidence; a large one can be a ZIP bomb.
+        for size, accepted in ((1024 * 1024, True), (20 * 1024 * 1024, False)):
+            zeros = root / f"zeros{size}.zip"
+            with zipfile.ZipFile(zeros, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+                archive.writestr("C/$T", bytes(size))
+            try:
+                m._safe_extract_zip(zeros, root / f"zeros{size}")
+            except ValueError as exc:
+                assert not accepted and "compression ratio" in str(exc), exc
+            else:
+                assert accepted
 
         # validate_evidence_dir: happy path returns the resolved dir
         assert m.validate_evidence_dir(str(inside), cfg) == inside.resolve()

@@ -36,6 +36,9 @@ MAX_HASH_MANIFEST_BYTES = 2 * 1024 * 1024
 MAX_HASH_VERIFICATION_BYTES = 2 * 1024 * 1024 * 1024
 MAX_ARCHIVE_MEMBERS = 10000
 MAX_ARCHIVE_COMPRESSION_RATIO = 1000.0
+# Small system files that are mostly zeros shrink by up to 1032:1; below this size only
+# the byte limits count.
+ARCHIVE_RATIO_CHECK_MIN_BYTES = 16 * 1024 * 1024
 MAX_ARCHIVE_COMPANION_MEMBERS = 2
 EZTOOL_ARTIFACT_TYPES = ("evtx", "prefetch", "amcache", "registry", "ntfs")
 ARCHIVE_COVERAGE_TYPES = (*EZTOOL_ARTIFACT_TYPES, "executable")

@@ -95,6 +95,24 @@ def _remove_wrapper(dest: Path, namer: MemberNamer, warnings: list[str]) -> str 
     return None
 
 
+def add_to_entry_index(dest: Path, relocated: list[tuple[str, str]], status: str) -> None:
+    """Add relocated files to the index of a folder copy, which may have one from an extraction.
+
+    The engine accepts a row only when the folder name is the hash of the original
+    path, so rows that were already there cannot claim these files.
+    """
+    index = dest / ENTRY_INDEX_NAME
+    is_new = not index.exists()
+    with open(index, "a", encoding="utf-8", errors="replace", newline="") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        if is_new:
+            writer.writerow(_INDEX_COLUMNS)
+        else:
+            handle.write("\n")
+        for original, relative in relocated:
+            writer.writerow((_index_text(original), relative, "file", "", "", status))
+
+
 def _write_index(dest: Path, namer: MemberNamer, status: str, warnings: list[str]) -> None:
     if any(item.name.casefold() == ENTRY_INDEX_NAME for item in dest.iterdir()):
         warnings.append(f"The archive has its own {ENTRY_INDEX_NAME}; original paths of relocated files are not mapped.")

@@ -26,4 +26,7 @@ DEFAULT_MAX_ZIP_MEMBER_BYTES = 4 * 1024 * 1024 * 1024
 DEFAULT_MAX_ZIP_TOTAL_BYTES = 16 * 1024 * 1024 * 1024
 MAX_ZIP_MEMBERS = 20000
 MAX_ZIP_COMPRESSION_RATIO = 1000.0
+# Windows keeps small system files that are mostly zeros, and deflate shrinks them by up
+# to 1032:1. Below this size only the byte limits count.
+ZIP_RATIO_CHECK_MIN_BYTES = 16 * 1024 * 1024
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)

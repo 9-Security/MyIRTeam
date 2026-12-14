@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from artifact_forensic.config import PROJECT_ROOT, Config, expand_known_variables, resolve_untrusted
 from artifact_forensic.limits import (
     EXECUTABLE_MEMBER_SUFFIXES,
+    ARCHIVE_RATIO_CHECK_MIN_BYTES,
     MAX_ARCHIVE_COMPRESSION_RATIO,
     MAX_ARCHIVE_MEMBERS,
     MAX_RECORDS_LIMIT,
@@ -252,7 +253,7 @@ def validate_zip_member_info(info: zipfile.ZipInfo, cfg: Config) -> None:
     if info.file_size and info.compress_size <= 0:
         raise ValueError(f"archive member has an invalid compressed size: {normalized}")
     ratio = info.file_size / max(info.compress_size, 1)
-    if ratio > MAX_ARCHIVE_COMPRESSION_RATIO:
+    if info.file_size > ARCHIVE_RATIO_CHECK_MIN_BYTES and ratio > MAX_ARCHIVE_COMPRESSION_RATIO:
         raise ValueError(
             f"archive member compression ratio {ratio:.1f} exceeds "
             f"the safety limit {MAX_ARCHIVE_COMPRESSION_RATIO:.1f}: {normalized}"
