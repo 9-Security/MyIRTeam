@@ -114,8 +114,9 @@ Available workflow IDs (the AGY adapter also provides slash aliases):
   `artifact-forensic` inventories it and parses the exact member. A package from
   another collector that keeps the original Windows paths, such as KAPE,
   Velociraptor, or CyLR (`input_layout.kind` is `windows_tree`), gets engine
-  facts; what the engine does not read, such as registry hives and Amcache, goes
-  to `artifact-forensic` (read-only, never touching the live host). A package
+  facts and then always continues in `artifact-forensic` (read-only, never
+  touching the live host): Hayabusa on its event logs, and what the engine does
+  not read, such as registry hives and Amcache. A package
   without engine facts goes there entirely (folders and ZIPs).
 - `/offline-artifact-investigation <path> <type>`: inventory and parse a single
   allowlisted standalone artifact with `artifact-forensic`. If the source is in a

@@ -409,9 +409,14 @@ does not read, to `artifact-forensic`.
    The engine reads selected event logs, Prefetch, `$MFT`, and SRUM of one
    Windows installation only. Report each load warning (unread logs, skipped
    events, other installations) as a coverage limitation, never as evidence
-   that activity did not occur, and analyze what it does not read with
-   `artifact-forensic`: registry hives, Amcache, scheduled tasks, unread logs
-   that matter, and other installations.
+   that activity did not occur. The engine result never replaces the raw route
+   for this input: the engine runs no Sigma rules, and no Guided Hunt lead
+   does not mean that nothing happened. Always continue with
+   `artifact-forensic`: first run Hayabusa on the Security and System logs and
+   on each PowerShell, Windows Defender, TaskScheduler, and TerminalServices
+   log that is present, also when the engine read them; then parse what the
+   engine does not read, such as the SYSTEM, SOFTWARE, and user hives,
+   Amcache, scheduled tasks, unread logs that matter, and other installations.
    For a non-UAC input whose `kind` is `unrecognized` or
    `undetermined`, or a non-UAC input where `fact_count` is 0 or the engine or
    ZIP extraction failed, the engine cannot parse the package: state that engine

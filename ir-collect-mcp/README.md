@@ -166,8 +166,8 @@ A marker covers the files in its own folder and below; loose files in a folder a
 the marked ones (a case README) are not counted as unmarked. The `deep-analysis`
 workflow routes `unrecognized`, `undetermined`, and `mixed` input, any result without
 facts, and an engine or extraction failure to `artifact-forensic` for its raw
-artifacts, one input at a time. For `windows_tree` it keeps the engine result and sends
-only what the engine does not read there.
+artifacts, one input at a time. For `windows_tree` it keeps the engine result and
+always continues there: Hayabusa on the event logs, then what the engine does not read.
 
 For a UAC collection, the summary also carries `uac`:
 

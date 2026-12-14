@@ -153,6 +153,13 @@ def test_unparsed_layouts_route_to_artifact_forensic() -> None:
     ):
         assert marker in decision["description"], marker
 
+    # Engine facts for a windows_tree do not replace Hayabusa on its event logs.
+    assert "never engine_zip" in decision["description"]
+    for state_id in ("input-layout-decision", "archive-member-decision", "raw-folder-artifact-decision"):
+        text = states[state_id]["description"]
+        assert "windows_tree" in text and "Hayabusa on the Security and System logs" in text, state_id
+        assert "also when the engine read them" in text, state_id
+
     # The folder branch uses only artifact-forensic and inventories recursively.
     folder_states = [s for s in states if s.startswith("raw-folder-")]
     for state_id in folder_states:

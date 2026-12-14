@@ -17,8 +17,9 @@ Changes to the standalone ledger package are listed in
 - `input_layout.kind` has a new value, `windows_tree`, for Windows files under their original
   paths, as KAPE, Velociraptor, CyLR, or a manual copy leave them. Such a package was
   `unrecognized` before and got no engine facts. `deep-analysis` now keeps its engine result
-  (facts, Guided Hunt, correlation) and sends only what the engine does not read, such as
-  registry hives, Amcache, scheduled tasks, and other installations, to `artifact-forensic`.
+  (facts, Guided Hunt, correlation) and always continues in `artifact-forensic`: Hayabusa on
+  the event logs, then what the engine does not read, such as registry hives, Amcache,
+  scheduled tasks, and other installations.
   Tested with a real public KAPE package; Velociraptor and CyLR only by their path formats.
 
 ### Changed

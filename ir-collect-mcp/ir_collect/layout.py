@@ -66,8 +66,8 @@ _NOTES = {
         "Windows files under their original paths were observed, as KAPE, Velociraptor, CyLR, or "
         "a manual copy leave them. The engine reads selected event logs, Prefetch, $MFT, and SRUM "
         "of one Windows installation; its load warnings name unread logs and other installations. "
-        "Analyze registry hives, Amcache, scheduled tasks, and other unread artifacts with "
-        "artifact-forensic."
+        "It runs no Sigma rules, so always run Hayabusa on the event logs with artifact-forensic, "
+        "and analyze registry hives, Amcache, scheduled tasks, and other unread artifacts there."
     ),
     LAYOUT_UNRECOGNIZED: (
         "No IR_Collect or UAC layout marker and no original Windows paths were observed, so an empty or sparse engine result for this "

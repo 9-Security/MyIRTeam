@@ -804,7 +804,8 @@ def analyze_artifact_folder(
     For any other package the result is empty or sparse. input_layout reports, from file
     names only, which of these was found, and is returned with errors too. When its kind
     is windows_tree, the engine reads one Windows installation; load_warnings name unread
-    logs and other installations, and registry hives and Amcache need artifact-forensic. When its kind is unrecognized or
+    logs and other installations, and artifact-forensic must still run Hayabusa on the
+    event logs and parse registry hives and Amcache. When its kind is unrecognized or
     undetermined, analyze the raw artifacts with artifact-forensic instead of reading
     the empty result as absence; when it is mixed, do so for its unmarked_subtrees.
     The folder must resolve under the configured evidence roots. By
