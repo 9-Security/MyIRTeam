@@ -457,7 +457,9 @@ def test_configured_roots_are_protected(project: Path) -> None:
     (project / "mcp-config.generated.json").write_text(json.dumps(config), encoding="utf-8")
     (project / "mcp-config.claude.generated.json").write_text("not json", encoding="utf-8")
     activate(project)
-    for path in ("data/case1/a.csv", "data/case1", "more/case2/x/y.txt", "scratch/z.csv", "by-variable/a.csv"):
+    # Only Windows folder names ignore the case.
+    other_case = "more/case2/x/y.txt" if os.name == "nt" else "more/Case2/x/y.txt"
+    for path in ("data/case1/a.csv", "data/case1", other_case, "scratch/z.csv", "by-variable/a.csv"):
         assert decision(pre(project, "Read", {"file_path": str(project / path)})[1]) == "deny", path
     assert decision(pre(project, "Grep", {"pattern": "x", "path": str(project / "data")})[1]) == "deny"
     assert decision(pre(project, "Glob", {"pattern": "data/**/*.csv"})[1]) == "deny"
