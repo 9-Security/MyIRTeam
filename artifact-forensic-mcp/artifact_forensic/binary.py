@@ -106,6 +106,16 @@ def detect_file_format(header: bytes) -> str:
     return "unknown"
 
 
+def registry_hive_sequence_numbers(path: Path) -> tuple[int, int] | None:
+    """Primary and secondary sequence numbers of a regf hive; they differ when it is dirty."""
+    with path.open("rb") as handle:
+        header = handle.read(12)
+    if len(header) < 12 or not header.startswith(b"regf"):
+        return None
+    primary, secondary = struct.unpack_from("<II", header, 4)
+    return primary, secondary
+
+
 def parse_pe_structure(path: Path) -> dict[str, Any]:
     machine_names = {
         0x014C: "x86",

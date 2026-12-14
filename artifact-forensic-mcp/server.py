@@ -122,6 +122,7 @@ from artifact_forensic.budget import (  # noqa: F401
 )
 from artifact_forensic.paths import (  # noqa: F401
     archive_member_candidate_types,
+    hive_logs_beside,
     is_under_roots,
     normalize_archive_member,
     select_zip_member,
@@ -142,6 +143,7 @@ from artifact_forensic.binary import (  # noqa: F401
     file_hashes_and_entropy,
     inspect_binary_file_impl,
     parse_pe_structure,
+    registry_hive_sequence_numbers,
     sha256_file,
     stream_region_entropy,
 )
@@ -678,14 +680,19 @@ def parse_windows_artifact_with_eztools_impl(
 
     run_dir = cfg.work_dir / ("eztool_" + uuid.uuid4().hex)
     source_digest_before = sha256_file(source)
+    hive_sequences = (
+        registry_hive_sequence_numbers(source) if normalized in ("registry", "amcache") else None
+    )
+    hive_dirty = hive_sequences[0] != hive_sequences[1] if hive_sequences else None
+    replay_logs = bool(use_registry_transaction_logs or (hive_dirty and hive_logs_beside(source)))
     args = ["-f", str(source)]
     if normalized == "prefetch":
         args.append("-q")
     if normalized == "registry" and batch_path is not None:
         args.extend(["--bn", str(batch_path)])
-        if not use_registry_transaction_logs:
+        if not replay_logs:
             args.append("--nl")
-    if normalized == "amcache" and not use_registry_transaction_logs:
+    if normalized == "amcache" and not replay_logs:
         # Without its .LOG1/.LOG2 files a dirty Amcache.hve fails to parse; --nl reads
         # the hive as it is on disk instead.
         args.append("--nl")
@@ -744,6 +751,12 @@ def parse_windows_artifact_with_eztools_impl(
         warnings.extend(paging_warnings(parsed, record_limit))
         if source_digest_before != source_digest_after:
             warnings.append("The source artifact changed during analysis.")
+        if hive_sequences and hive_dirty and not replay_logs:
+            warnings.append(
+                f"The hive is dirty (sequence numbers {hive_sequences[0]} and {hive_sequences[1]}) "
+                f"and was read without {source.name}.LOG1/.LOG2; "
+                "rows may miss the most recent writes."
+            )
         return {
             "schema_version": "1.0",
             "status": "DEGRADED" if warnings else "SUCCESS",
@@ -752,10 +765,11 @@ def parse_windows_artifact_with_eztools_impl(
             "artifact_type": normalized,
             "profile": normalized_profile,
             "registry_transaction_logs_requested": (
-                bool(use_registry_transaction_logs)
+                replay_logs
                 if normalized in ("registry", "amcache")
                 else None
             ),
+            "registry_hive_dirty": hive_dirty,
             "input": {
                 "path": str(source),
                 "size_bytes": source.stat().st_size,
@@ -781,7 +795,7 @@ def parse_windows_artifact_with_eztools_impl(
                 "profile": normalized_profile,
                 "profile_sha256": actual_batch_sha256,
                 "registry_transaction_logs_requested": (
-                    bool(use_registry_transaction_logs)
+                    replay_logs
                     if normalized in ("registry", "amcache")
                     else None
                 ),
@@ -1672,6 +1686,9 @@ def parse_windows_artifact_with_eztools(
     parsing uses a fixed bundled RECmd profile: dfir, registry_aseps,
     system_aseps, software_aseps, or user_activity. Source artifacts are never
     executed or modified; bounded derived CSV output is deleted after return.
+    A dirty Registry hive or Amcache.hve is replayed with the hive.LOG1/hive.LOG2
+    files beside it; without them it is read as it is on disk and the result is
+    DEGRADED, since rows may miss the most recent writes.
     Paging and filtering: record_offset skips that many matching rows; contains_any keeps
     rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
     columns. The response's matched_record_count and next_record_offset say how to
@@ -1719,7 +1736,8 @@ def parse_archive_member_with_eztools(
     artifact_type and Registry profile semantics match
     parse_windows_artifact_with_eztools. For Registry hives and Amcache.hve,
     companion_member_paths may contain only the same-directory hive.LOG1 and
-    hive.LOG2 members; without them a dirty Amcache.hve is read as it is on disk.
+    hive.LOG2 members; without them a dirty hive is read as it is on disk and the
+    result is DEGRADED, since rows may miss the most recent writes.
     Paging and filtering: record_offset skips that many matching rows; contains_any keeps
     rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
     columns. The response's matched_record_count and next_record_offset say how to
