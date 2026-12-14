@@ -1,5 +1,5 @@
 {
-  "core_version": "1.8.5",
+  "core_version": "1.9.0",
   "dataset": {
     "archives": [
       {
@@ -28,25 +28,25 @@
         "size": 206764324
       }
     ],
-    "circularity": "The engine's Linux Guided Hunt rules (v0.27.0) were tuned while this data was in view: each review round checked their output on these collections. Phase C therefore shows that the pipeline works and which attack steps the rules surface; it is not a hold-out detection rate. The answer key was written by the maintainers from the attacker's own command log, and repackaging keeps only /etc and /var/log, so steps whose evidence lies elsewhere are coverage gaps, not misses.",
+    "circularity": "The engine's Linux Guided Hunt rules (v0.27.0 and v0.28.0) were tuned while this data was in view: each review round checked their output on these collections, and the command rules of v0.28.0 were written for attack steps that v0.27.0 missed here. Phase C therefore shows that the pipeline works and which attack steps the rules surface; it is not a hold-out detection rate. The answer key was written by the maintainers from the attacker's own command log, and repackaging keeps only /etc and /var/log, so steps whose evidence lies elsewhere are coverage gaps, not misses.",
     "id": "cam-lds",
     "license": "CC-BY-4.0",
     "role": "labeled_attack_unix",
     "title": "CAM-LDS (AIT cyber attack Linux dataset)",
     "url": "https://zenodo.org/records/18861762"
   },
-  "ended_at_utc": "2026-12-11T09:33:14.988431+00:00",
+  "ended_at_utc": "2026-12-13T08:57:37.278496+00:00",
   "engine": {
     "path_name": "9SEC_EvidW.exe",
-    "sha256": "c2b3f714e047128e55d687876bccaaa61cd7084c0e9a6a6291fa58a027e6cbd7",
-    "version": "0.27.0.0"
+    "sha256": "b263987449c60c2bf9bb4e89b0144269516f4478b2cc29e8a4d5c0aa33c739ad",
+    "version": "0.28.0.0"
   },
-  "external_tools_manifest_sha256": "cc21684ad22b55f638ce5c9ec3de30e51198c296571e08818181c552c9c75fe2",
+  "external_tools_manifest_sha256": "cd2d6f02c8802111594207316b15c33fcea900493f39e49a78829e8ff79d3db9",
   "git": {
-    "commit": "7022179187e195374d687a4b311b940d89636664",
+    "commit": "0f5c86c29365e50501bb93c8267f3c43522b1b3f",
     "dirty": false
   },
   "platform": "Windows-11-10.0.26300-SP0",
   "python_version": "3.14.2 (tags/v3.14.2:df79316, Dec  5 2025, 17:18:21) [MSC v.1944 64 bit (AMD64)]",
-  "started_at_utc": "2026-12-11T09:25:11.709343+00:00"
+  "started_at_utc": "2026-12-13T08:43:01.678910+00:00"
 }

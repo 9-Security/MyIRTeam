@@ -1,7 +1,7 @@
 [
   {
     "error": null,
-    "fact_count": 18783,
+    "fact_count": 18782,
     "host": "scenario_1_cron_localaccount/corpdns",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -25,11 +25,17 @@
       "parser_eligible_count": 1,
       "raw_only_count": 1661
     },
-    "rule_matches": []
+    "rule_matches": [
+      {
+        "id": "GH-UNIX-IMPACT-002",
+        "severity": "Medium",
+        "title": "Command to stop a logging or security service"
+      }
+    ]
   },
   {
     "error": null,
-    "fact_count": 22681,
+    "fact_count": 22555,
     "host": "scenario_1_cron_localaccount/videoserver",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -44,12 +50,22 @@
         "id": "GH-UNIX-ACCT-003",
         "severity": "Medium",
         "title": "Unix account or group creation/modification event observed"
+      },
+      {
+        "id": "GH-UNIX-CRED-001",
+        "severity": "Medium",
+        "title": "Command read or copied the Unix password hash file"
+      },
+      {
+        "id": "GH-UNIX-RECON-001",
+        "severity": "Medium",
+        "title": "Unix privilege escalation enumeration tool executed"
       }
     ]
   },
   {
     "error": null,
-    "fact_count": 18804,
+    "fact_count": 18803,
     "host": "scenario_1_sudo_sshkey/corpdns",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -77,7 +93,7 @@
   },
   {
     "error": null,
-    "fact_count": 22990,
+    "fact_count": 22852,
     "host": "scenario_1_sudo_sshkey/videoserver",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -87,11 +103,32 @@
       "parser_eligible_count": 1,
       "raw_only_count": 1621
     },
-    "rule_matches": []
+    "rule_matches": [
+      {
+        "id": "GH-UNIX-CRED-001",
+        "severity": "Medium",
+        "title": "Command read or copied the Unix password hash file"
+      },
+      {
+        "id": "GH-UNIX-RECON-001",
+        "severity": "Medium",
+        "title": "Unix privilege escalation enumeration tool executed"
+      },
+      {
+        "id": "GH-UNIX-PRIVESC-001",
+        "severity": "Medium",
+        "title": "Root shell after sudo of a program with a shell escape"
+      },
+      {
+        "id": "GH-UNIX-SSHKEY-002",
+        "severity": "Medium",
+        "title": "Command wrote an SSH authorized_keys file"
+      }
+    ]
   },
   {
     "error": null,
-    "fact_count": 8460,
+    "fact_count": 8459,
     "host": "scenario_2_cron/corpdns",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -119,7 +156,7 @@
   },
   {
     "error": null,
-    "fact_count": 13382,
+    "fact_count": 13263,
     "host": "scenario_2_cron/videoserver",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -133,7 +170,7 @@
   },
   {
     "error": null,
-    "fact_count": 8338,
+    "fact_count": 8337,
     "host": "scenario_2_rootkit/corpdns",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -157,11 +194,17 @@
       "parser_eligible_count": 1,
       "raw_only_count": 1661
     },
-    "rule_matches": []
+    "rule_matches": [
+      {
+        "id": "GH-UNIX-IMPACT-002",
+        "severity": "Medium",
+        "title": "Command to stop a logging or security service"
+      }
+    ]
   },
   {
     "error": null,
-    "fact_count": 13937,
+    "fact_count": 13842,
     "host": "scenario_2_rootkit/videoserver",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -171,11 +214,22 @@
       "parser_eligible_count": 1,
       "raw_only_count": 1620
     },
-    "rule_matches": []
+    "rule_matches": [
+      {
+        "id": "GH-UNIX-PRELOAD-001",
+        "severity": "High",
+        "title": "Command wrote /etc/ld.so.preload"
+      },
+      {
+        "id": "GH-UNIX-PERSIST-004",
+        "severity": "Medium",
+        "title": "Systemd unit starts a background program through a shell"
+      }
+    ]
   },
   {
     "error": null,
-    "fact_count": 8433,
+    "fact_count": 8432,
     "host": "scenario_3_ssh_apt/corpdns",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -199,11 +253,17 @@
       "parser_eligible_count": 1,
       "raw_only_count": 1661
     },
-    "rule_matches": []
+    "rule_matches": [
+      {
+        "id": "GH-UNIX-IMPACT-002",
+        "severity": "Medium",
+        "title": "Command to stop a logging or security service"
+      }
+    ]
   },
   {
     "error": null,
-    "fact_count": 16944,
+    "fact_count": 16854,
     "host": "scenario_3_ssh_apt/linuxshare",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -223,12 +283,22 @@
         "id": "GH-UNIX-SHELL-001",
         "severity": "High",
         "title": "Suspicious Unix shell command pattern observed (reverse shell or download-exec)"
+      },
+      {
+        "id": "GH-UNIX-IMPACT-001",
+        "severity": "High",
+        "title": "Command deleted backups or snapshots"
+      },
+      {
+        "id": "GH-UNIX-EXEC-001",
+        "severity": "Medium",
+        "title": "Dynamic loader executed a program outside the system folders"
       }
     ]
   },
   {
     "error": null,
-    "fact_count": 25101,
+    "fact_count": 25050,
     "host": "scenario_3_ssh_apt/reposerver",
     "input_layout_kind": "uac",
     "parse_coverage": {
@@ -243,6 +313,11 @@
         "id": "GH-UNIX-SSHBRUTE-001",
         "severity": "High",
         "title": "SSH authentication failures followed by accepted login from the same IP"
+      },
+      {
+        "id": "GH-UNIX-CRED-001",
+        "severity": "Medium",
+        "title": "Command read or copied the Unix password hash file"
       }
     ]
   }
