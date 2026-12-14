@@ -69,8 +69,8 @@ def _pin(m, exe: Path) -> str | None:
 
 
 def _check_foreign_layout(m, case_root: Path) -> None:
-    """A KAPE-style raw collection gets no engine facts and an unrecognized layout,
-    which is the signal deep-analysis uses to route it to artifact-forensic."""
+    """A KAPE-style raw collection is a windows_tree: deep-analysis keeps its engine
+    facts and sends what the engine does not read to artifact-forensic."""
     kape = case_root / "KAPE-STYLE"
     for relative in (
         "C/Windows/System32/winevt/Logs/Security.evtx",
@@ -82,10 +82,10 @@ def _check_foreign_layout(m, case_root: Path) -> None:
         target.write_bytes(b"synthetic placeholder, not real evidence")
     result = m.analyze_artifact_folder_impl(m.CONFIG, str(kape))
     # The bytes are placeholders: an engine error is acceptable, a missing layout is not.
-    assert result["input_layout"]["kind"] == "unrecognized", result
+    assert result["input_layout"]["kind"] == "windows_tree", result
     outcome = f"engine error ({result['error']})" if "error" in result else f"engine facts={result['fact_count']}"
     assert "error" in result or result["fact_count"] == 0, result.get("fact_count")
-    print(f"[layout] KAPE-style folder: input_layout=unrecognized, {outcome} -> raw-artifact route")
+    print(f"[layout] KAPE-style folder: input_layout=windows_tree, {outcome}")
 
 
 def _run_minimal_smoke(m, exe: Path) -> int:

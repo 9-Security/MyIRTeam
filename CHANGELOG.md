@@ -12,6 +12,37 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Added
+
+- `input_layout.kind` has a new value, `windows_tree`, for Windows files under their original
+  paths, as KAPE, Velociraptor, CyLR, or a manual copy leave them. Such a package was
+  `unrecognized` before and got no engine facts. `deep-analysis` now keeps its engine result
+  (facts, Guided Hunt, correlation) and sends only what the engine does not read, such as
+  registry hives, Amcache, scheduled tasks, and other installations, to `artifact-forensic`.
+  Tested with a real public KAPE package; Velociraptor and CyLR only by their path formats.
+
+### Changed
+
+- The pinned IR_Collect engine is now Evidence-Workbench v0.29.0 (`9SEC_EvidW.exe` SHA-256
+  `8b15e425…44c80a2`). It reads the packages above. It reads one Windows installation per
+  input and names other hosts, drives, shadow copies, and unread event logs in load warnings.
+
+### Fixed
+
+- Engine v0.28.0 and earlier silently lost the newest events of a Windows event log with more
+  than 10,000 events in the analysis window, so leads near the end of an incident could be
+  missing. The newest events are kept now, and a load warning names what was skipped. Analyze
+  important Windows cases again; the engine reads a cut log again from the EVTX file.
+- Routine events of the Remote Desktop client and other sources no longer give the High lead
+  `GH-LOGCLEAR-001` (event log cleared).
+
+### Upgrade notes
+
+- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
+  USB kit) with the v0.29.0 release, for example with
+  `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
+  `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
+
 ## 1.10.0 — 2026-12-14
 
 More reliable Linux and macOS analysis through IR_Collect engine v0.28.0. It closes a way to

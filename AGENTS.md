@@ -112,9 +112,11 @@ Available workflow IDs (the AGY adapter also provides slash aliases):
   sent to the raw route, and a TAR never goes to the ZIP-only archive tools.
   When a non-UAC ZIP has a substantive raw-artifact coverage gap,
   `artifact-forensic` inventories it and parses the exact member. A package from
-  another collector, such as KAPE or Velociraptor, gets no engine facts: its
-  `input_layout` routes its raw artifacts (folders and ZIPs) to
-  `artifact-forensic` instead (read-only, never touching the live host).
+  another collector that keeps the original Windows paths, such as KAPE,
+  Velociraptor, or CyLR (`input_layout.kind` is `windows_tree`), gets engine
+  facts; what the engine does not read, such as registry hives and Amcache, goes
+  to `artifact-forensic` (read-only, never touching the live host). A package
+  without engine facts goes there entirely (folders and ZIPs).
 - `/offline-artifact-investigation <path> <type>`: inventory and parse a single
   allowlisted standalone artifact with `artifact-forensic`. If the source is in a
   ZIP, give the ZIP path, the exact member path, and the type instead; the

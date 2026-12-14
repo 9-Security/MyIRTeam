@@ -143,9 +143,9 @@ The tool records the source archive SHA-256 before and
 after (`source_zip_sha256_before` and `_after`, named for compatibility). Guided Hunt matches retain engine facts but are explicitly marked
 `UNCONFIRMED` and as requiring correlation; they remain **leads, not verdicts**.
 
-The engine builds facts only from IR_Collect output and UAC collections. A package
-from another collector (KAPE, Velociraptor, a manual copy) gets an empty or sparse
-result. `analyze_artifact_folder` and `analyze_triage_zip` therefore return
+The engine builds facts only from IR_Collect output, UAC collections, and Windows
+files under their original paths (KAPE, Velociraptor, CyLR, a manual copy). Any
+other package gets an empty or sparse result. `analyze_artifact_folder` and `analyze_triage_zip` therefore return
 `input_layout`, classified from file names only before the engine runs (for a ZIP,
 from member names before extraction; for a TAR, from the member names read during
 extraction) and returned with errors too:
@@ -154,7 +154,10 @@ extraction) and returned with errors too:
 - `uac`: `uac.log` covers the files.
 - `mixed`: markers are present, but the subtrees listed in `unmarked_subtrees` carry
   none, for example a KAPE folder beside an IR_Collect case.
-- `unrecognized`: no marker.
+- `windows_tree`: no marker, but Windows files under their original paths, such as
+  `Windows/System32/winevt/Logs/*.evtx`. The engine reads selected event logs, Prefetch,
+  `$MFT`, and SRUM of one installation, and its load warnings name what it left out.
+- `unrecognized`: neither.
 - `undetermined`: the scan was truncated or failed, the archive could not be read, or a
   name too deep or long to classify was left out (`omitted_name_count`) and no marker was
   found.
@@ -163,7 +166,8 @@ A marker covers the files in its own folder and below; loose files in a folder a
 the marked ones (a case README) are not counted as unmarked. The `deep-analysis`
 workflow routes `unrecognized`, `undetermined`, and `mixed` input, any result without
 facts, and an engine or extraction failure to `artifact-forensic` for its raw
-artifacts, one input at a time.
+artifacts, one input at a time. For `windows_tree` it keeps the engine result and sends
+only what the engine does not read there.
 
 For a UAC collection, the summary also carries `uac`:
 
@@ -189,7 +193,7 @@ For a UAC collection, the summary also carries `uac`:
 | `ir_collect/workspace.py` | Evidence-root checks and safe copy/ZIP extraction into work folders |
 | `ir_collect/integrity.py` | IR_Collect integrity and tool info |
 | `ir_collect/shaping.py` | Bounded shaping of summary/correlation/graph output and report ingest |
-| `ir_collect/layout.py` | Name-based `input_layout` classification of folders and ZIP member names (IR_Collect, UAC, mixed, unrecognized) |
+| `ir_collect/layout.py` | Name-based `input_layout` classification of folders and ZIP member names (IR_Collect, UAC, Windows tree, mixed, unrecognized) |
 
 `server.py` re-exports these names. Only `CONFIG` and `run_ircollect` are meant to be replaced at runtime; patch other names in their `ir_collect.*` module. The collection gates intentionally stay in `server.py` next to the gated tool so the safety path reads in one place.
 

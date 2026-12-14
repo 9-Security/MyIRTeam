@@ -145,6 +145,8 @@ def test_unparsed_layouts_route_to_artifact_forensic() -> None:
         "fact_count 0",
         "failed",
         "mixed",
+        "windows_tree",
+        "one Windows installation only",
         "unmarked_subtrees",
         "UAC",
         "never as evidence",

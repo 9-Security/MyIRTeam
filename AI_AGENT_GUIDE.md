@@ -320,9 +320,10 @@ Use for: an explicit single Windows file path provided by the user.
 Use for: an extracted IR_Collect case, a Linux/macOS UAC collection (folder,
 `.tar`, `.tar.gz`, `.tgz`, or ZIP; `input_kind="unix_collection"`), a triage
 ZIP, or a package from another collector such as KAPE or Velociraptor. The
-engine builds facts only from IR_Collect output and UAC collections (not macOS
-unified logs, disk images, or memory analysis); step 5 routes other Windows
-packages to `artifact-forensic`.
+engine builds facts only from IR_Collect output, UAC collections, and Windows
+files under their original paths (not macOS unified logs, disk images, or
+memory analysis); step 5 sends other Windows packages, and artifacts the engine
+does not read, to `artifact-forensic`.
 
 1. `get_ircollect_info` confirms the exe, version, SHA-256, schema, and evidence
    roots. The engine is verified only when it exists, a trusted SHA-256 pin is
@@ -400,7 +401,18 @@ packages to `artifact-forensic`.
    collection, is never sent to the Windows raw-folder route, and is recorded as
    a coverage limitation. For non-UAC inputs, when the engine is unavailable,
    route every non-UAC folder and ZIP straight to raw-artifact analysis here (no
-   `input_layout`). For a non-UAC input whose `kind` is `unrecognized` or
+   `input_layout`).
+   When `input_layout.kind` is `windows_tree` (Windows files under their
+   original paths, such as a KAPE, Velociraptor, or CyLR collection or a
+   manual copy) and the engine returned facts, keep the engine result: facts,
+   cross-host correlation, and Guided Hunt apply as for an IR_Collect case.
+   The engine reads selected event logs, Prefetch, `$MFT`, and SRUM of one
+   Windows installation only. Report each load warning (unread logs, skipped
+   events, other installations) as a coverage limitation, never as evidence
+   that activity did not occur, and analyze what it does not read with
+   `artifact-forensic`: registry hives, Amcache, scheduled tasks, unread logs
+   that matter, and other installations.
+   For a non-UAC input whose `kind` is `unrecognized` or
    `undetermined`, or a non-UAC input where `fact_count` is 0 or the engine or
    ZIP extraction failed, the engine cannot parse the package: state that engine
    facts, Guided Hunt, cross-host correlation, and graph expansion do not cover
