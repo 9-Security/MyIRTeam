@@ -33,6 +33,13 @@ Changes to the standalone ledger package are listed in
   than 10,000 events in the analysis window, so leads near the end of an incident could be
   missing. The newest events are kept now, and a load warning names what was skipped. Analyze
   important Windows cases again; the engine reads a cut log again from the EVTX file.
+- `analyze_artifact_folder` and the multi-host tools refused a folder with long paths, as KAPE
+  packages have, when the work folder made them too long for Windows. Such files now go to a
+  short path, and the engine gets their original place; `copy_summary.relocated_file_count`
+  reports them.
+- A ZIP with a small file of zeros, such as a Windows `$TxfLog` file, was refused as a possible
+  ZIP bomb. The compression ratio now counts only for members above 16 MiB; the limits for
+  member size, total size, and member count are unchanged.
 - Routine events of the Remote Desktop client and other sources no longer give the High lead
   `GH-LOGCLEAR-001` (event log cleared).
 

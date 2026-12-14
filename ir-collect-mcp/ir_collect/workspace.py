@@ -10,9 +10,9 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ir_collect.config import Config, is_link_or_junction, resolve_untrusted
-from ir_collect.members import MemberNamer, split_member_name, utf16_units
+from ir_collect.members import MAX_TARGET_PATH_CHARS, MemberNamer, long_path_place, split_member_name, utf16_units
 from ir_collect.members import shown_name as _shown
-from ir_collect.unwrap import unwrap_collection
+from ir_collect.unwrap import add_to_entry_index, unwrap_collection
 from ir_collect.zipguard import open_bounded_zip
 from ir_collect.limits import (
     DEFAULT_MAX_ZIP_BYTES,
@@ -20,6 +20,7 @@ from ir_collect.limits import (
     DEFAULT_MAX_ZIP_TOTAL_BYTES,
     MAX_ZIP_COMPRESSION_RATIO,
     MAX_ZIP_MEMBERS,
+    ZIP_RATIO_CHECK_MIN_BYTES,
 )
 
 
@@ -83,8 +84,13 @@ def _path_is_link_or_junction(path: Path) -> bool:
     return is_link_or_junction(path)
 
 
-def _safe_copy_evidence_tree(source: Path, destination: Path) -> dict[str, int]:
-    """Copy a directory without following symlinks or Windows junctions."""
+def _safe_copy_evidence_tree(source: Path, destination: Path) -> dict[str, Any]:
+    """Copy a directory without following symlinks or Windows junctions.
+
+    A file whose path would be too long for the engine goes under
+    ``__longpath__/<hash of the original path>``, as in an extracted archive, and
+    the entry index tells the engine where it came from. All other names stay.
+    """
     source = source.resolve()
     destination = destination.resolve()
     if _path_is_link_or_junction(source):
@@ -94,11 +100,15 @@ def _safe_copy_evidence_tree(source: Path, destination: Path) -> dict[str, int]:
     destination.mkdir(parents=True, exist_ok=False)
     copied_files = 0
     copied_bytes = 0
+    root_chars = utf16_units(str(destination))
+    relocated: list[tuple[str, str]] = []
     for current, directory_names, file_names in os.walk(source, followlinks=False):
         current_path = Path(current)
         relative = current_path.relative_to(source)
         destination_current = destination / relative
-        destination_current.mkdir(parents=True, exist_ok=True)
+        # Windows refuses to create a folder without room for a short file name in it.
+        if root_chars + 1 + utf16_units(str(relative)) <= MAX_TARGET_PATH_CHARS:
+            destination_current.mkdir(parents=True, exist_ok=True)
         for directory_name in directory_names:
             directory_path = current_path / directory_name
             if _path_is_link_or_junction(directory_path):
@@ -114,10 +124,24 @@ def _safe_copy_evidence_tree(source: Path, destination: Path) -> dict[str, int]:
             if not source_file.resolve().is_relative_to(source) or not source_file.is_file():
                 raise ValueError(f"evidence file is unsafe or not regular: {source_file}")
             size = source_file.stat().st_size
-            shutil.copy2(source_file, destination_current / file_name)
+            original = (relative / file_name).as_posix()
+            target = destination_current / file_name
+            if root_chars + 1 + utf16_units(original) > MAX_TARGET_PATH_CHARS:
+                place = long_path_place(original, root_chars)
+                relocated.append((original, place))
+                target = destination / place
+                target.parent.mkdir(parents=True, exist_ok=True)
+            # The evidence can hold a file at the place of a relocated one; neither may replace the other.
+            if target.exists():
+                raise ValueError(f"two evidence files need the same path in the work folder: {_shown(original)}")
+            shutil.copy2(source_file, target)
             copied_files += 1
             copied_bytes += size
-    return {"copied_file_count": copied_files, "copied_bytes": copied_bytes}
+    summary: dict[str, Any] = {"copied_file_count": copied_files, "copied_bytes": copied_bytes}
+    if relocated:
+        add_to_entry_index(destination, relocated, "relocated-for-windows")
+        summary["relocated_file_count"] = len(relocated)
+    return summary
 
 
 def _safe_extract_zip(
@@ -160,7 +184,7 @@ def _safe_extract_zip(
             if info.file_size and info.compress_size <= 0:
                 raise ValueError(f"ZIP member has an invalid compressed size: {_shown(normalized)}")
             ratio = info.file_size / max(info.compress_size, 1)
-            if ratio > MAX_ZIP_COMPRESSION_RATIO:
+            if info.file_size > ZIP_RATIO_CHECK_MIN_BYTES and ratio > MAX_ZIP_COMPRESSION_RATIO:
                 raise ValueError(
                     f"ZIP member compression ratio {ratio:.1f} exceeds "
                     f"the safety limit {MAX_ZIP_COMPRESSION_RATIO:.1f}: {_shown(normalized)}"

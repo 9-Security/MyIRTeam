@@ -133,6 +133,25 @@ def split_member_name(name: str, *, backslash_is_separator: bool = True) -> list
     return parts
 
 
+def long_path_place(original: str, root_chars: int) -> str:
+    """A short path under ``__longpath__`` for a file that already has a Windows name."""
+    digest = _hash_text(original)
+    holder = f"{LONG_PATH_DIR}/{digest[:24]}"
+    leaf = original.rsplit("/", 1)[-1]
+    if root_chars + 1 + utf16_units(f"{holder}/{leaf}") > MAX_TARGET_PATH_CHARS:
+        suffix = PurePosixPath(leaf).suffix
+        if utf16_units(suffix) > MAX_KEPT_SUFFIX_CHARS:
+            suffix = ""
+        head = leaf[: 40 - utf16_units(suffix)]
+        while utf16_units(head + suffix) > 40:
+            head = head[:-1]
+        leaf = f"{head}~{digest[24:44]}{suffix}"
+    place = f"{holder}/{leaf}"
+    if root_chars + 1 + utf16_units(place) > MAX_TARGET_PATH_CHARS:
+        raise ValueError(f"evidence file path is too long for the work folder: {shown_name(original)}")
+    return place
+
+
 _RESERVED_OWNER: tuple[str, str] = ("\x00reserved", "")
 
 

@@ -59,7 +59,13 @@ def check_windows_child_dies_with_launcher(launcher_path: Path) -> None:
                     assert parent.poll() is None, "launcher exited before the server started"
                     assert time.monotonic() < deadline, "child never started"
                     time.sleep(0.1)
-                child_pid = int(pid_file.read_text())
+                while True:
+                    try:
+                        child_pid = int(pid_file.read_text())
+                        break
+                    except PermissionError:  # a virus scanner can hold a new file for a moment
+                        assert time.monotonic() < deadline, "the PID file stayed locked"
+                        time.sleep(0.1)
             finally:
                 parent.kill()  # TerminateProcess: no Python cleanup runs in the launcher
                 parent.wait(timeout=30)
