@@ -47,6 +47,12 @@ YARA_RULE_ROOTS=yara-rules
 
 `ARTIFACT_EVIDENCE_ROOTS` 與 `YARA_RULE_ROOTS` 可用作業系統 path separator 設定多個根目錄。未設定對應 allowlist 時分析一律拒絕。另可用 `ARTIFACT_WORK_DIR`、`HAYABUSA_TIMEOUT`、`STATIC_ANALYSIS_TIMEOUT`、`ARTIFACT_MAX_FILE_BYTES`、`ARTIFACT_MAX_ARCHIVE_BYTES` 與 `ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES` 控制暫存、逾時與檔案上限；每次執行的 member 副本與衍生輸出會在回傳前刪除。
 
+**分析主機上的防毒軟體。** EZ Tools 與 Hayabusa 會把攻擊者留在日誌中的內容（例如 PowerShell
+腳本）寫進工作資料夾的檔案，防毒軟體可能把該檔案移除。此時結果會有 `output_blocked`，列出每個檔案與狀態
+（`locked` 或 `removed`），且不會把任何列回報為已讀。請把這份證物視為優先線索：它很可能含有惡意文字。
+原始證據不受影響。若要讀取，請在專用的分析主機上，把 `ARTIFACT_WORK_DIR` 設為沒有其他用途的空資料夾，
+並只將該資料夾排除於即時掃描。伺服器絕不會變更防毒設定。
+
 目前 pinned `yr.exe` 版本是 YARA-X 1.19.0。若日後更新，請從 [VirusTotal/yara-x releases](https://github.com/VirusTotal/yara-x/releases) 下載 Windows x64 ZIP，更新 `External Tools/external_tools_manifest.json` 的版本／雜湊（唯一來源）與 `server.py` 的 `BUNDLED_*` 備援常數，再執行 `python portable_setup.py --write-reference` 重產 MCP 設定。傳統 YARA 可透過 `YARA_EXE` 與 `YARA_EXPECTED_SHA256` 選用為 fallback；未 pin 雜湊的 backend 不會被選用。
 
 Hayabusa、capa、YARA 與 YARA-X 由各自原專案授權；此目錄只提供受限的 MCP 整合層。

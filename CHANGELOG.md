@@ -41,6 +41,11 @@ Changes to the standalone ledger package are listed in
 - A ZIP with a small file of zeros, such as a Windows `$TxfLog` file, was refused as a possible
   ZIP bomb. The compression ratio now counts only for members above 16 MiB; the limits for
   member size, total size, and member count are unchanged.
+- When the antivirus of the analysis host took away the output of EZ Tools or Hayabusa,
+  `artifact-forensic` reported `Permission denied`, or even 0 rows from a complete scan. This
+  hits the logs that matter most, such as a PowerShell log with the attacker's script. The
+  result now has `output_blocked`, says that the artifact is a priority lead and not an empty
+  one, and names the work folder to exclude on a dedicated analysis host.
 - Routine events of the Remote Desktop client and other sources no longer give the High lead
   `GH-LOGCLEAR-001` (event log cleared).
 

@@ -36,6 +36,48 @@ def decode_output(output: bytes) -> str:
     return output.decode("utf-8", errors="replace")
 
 
+# A scanner that finds malicious text in a tool's output first denies access to the file
+# and removes it a few seconds later. A harmless file is free again before that.
+OUTPUT_WAIT_SECONDS = 10.0
+
+
+class OutputBlockedError(OSError):
+    """Another program keeps or removed the output file that an analyzer just wrote."""
+
+    def __init__(self, name: str, state: str) -> None:
+        super().__init__(f"{name} was {state} by another program on this analysis host")
+        self.blocked = {"name": name, "state": state}
+
+
+def wait_for_output(path: Path, deadline: float | None = None) -> None:
+    """Return when ``path`` can be read; raise OutputBlockedError when it stays locked or vanishes."""
+    if deadline is None:
+        deadline = time.monotonic() + OUTPUT_WAIT_SECONDS
+    denied = False
+    while True:
+        try:
+            with open(path, "rb"):
+                return
+        except FileNotFoundError:
+            raise OutputBlockedError(path.name, "removed") from None
+        except PermissionError:
+            denied = True
+        if denied and time.monotonic() >= deadline:
+            raise OutputBlockedError(path.name, "locked")
+        time.sleep(0.25)
+
+
+def output_blocked_message(label: str, blocked: list[dict[str, str]], work_dir: Path) -> str:
+    names = ", ".join(f"{item['name']} ({item['state']})" for item in blocked[:5])
+    return (
+        f"Another program on this analysis host, most likely the antivirus, blocked the output of {label}: "
+        f"{names}. The source evidence is unchanged, but this result is incomplete and never shows that "
+        "activity did not occur. Antivirus reacts to malicious text in the output, so treat this artifact as a "
+        "priority lead and check the antivirus history of the analysis host. To read it, the operator can "
+        f"exclude only the work folder {work_dir} from real-time scanning on a dedicated analysis host."
+    )
+
+
 def _bounded_lines(handle: Any) -> Iterator[str]:
     """Yield lines for csv.reader, refusing one longer than MAX_CSV_LINE_CHARS."""
     while True:
@@ -59,7 +101,7 @@ def read_csv_outputs(
     the first ``offset`` matching rows; counts cover every row read. Lines are length
     bounded and only the first MAX_CSV_COLUMNS columns are kept. When
     ``time_budget_seconds`` runs out the scan stops and ``scan_complete`` is False, so
-    the counts are lower bounds.
+    the counts are lower bounds. ``output_blocked`` lists files another program took away.
     """
     selection = selection or RowSelection()
     deadline = None if time_budget_seconds is None else time.monotonic() + time_budget_seconds
@@ -72,10 +114,13 @@ def read_csv_outputs(
     scan_complete = True
     seen_fields: set[str] = {"source_csv"}
     file_summaries: list[dict[str, Any]] = []
+    blocked: list[dict[str, str]] = []
+    blocked_deadline = time.monotonic() + OUTPUT_WAIT_SECONDS
     for path in output_files:
         if not scan_complete:
             break
         try:
+            wait_for_output(path, blocked_deadline)
             file_summaries.append({"name": path.name, "size_bytes": path.stat().st_size})
             with open(path, "r", encoding="utf-8-sig", errors="replace", newline="") as handle:
                 reader = csv.reader(_bounded_lines(handle))
@@ -105,9 +150,13 @@ def read_csv_outputs(
                     if cut.intersection(projected):
                         shortened_rows.append(len(records))
                     records.append({"source_csv": path.name, **projected})
+        except OutputBlockedError as exc:
+            blocked.append(exc.blocked)
         except (OSError, csv.Error) as exc:
             if len(errors) < MAX_PARSE_ERRORS:
                 errors.append(f"{path.name}: {exc}")
+    if blocked:
+        scan_complete = False
     summary = page_summary(matched, selection, len(records))
     return {
         "output_files": file_summaries,
@@ -115,6 +164,7 @@ def read_csv_outputs(
         "returned_record_count": len(records),
         **summary,
         "scan_complete": scan_complete,
+        "output_blocked": blocked,
         "unknown_fields": selection.unknown_fields(seen_fields),
         "records": records,
         # Indexes into records of rows with a value cut to MAX_TEXT_FIELD characters.
@@ -283,6 +333,7 @@ def read_jsonl(
     line_count = 0
     seen_fields: set[str] = set()
     title_counter = RuleTitleCounter()
+    wait_for_output(path)
     with open(path, "rb") as handle:
         for line_number, raw_line in enumerate(handle, start=1):
             line_count += 1

@@ -105,9 +105,10 @@ Get-FileHash "<path>" -Algorithm SHA256
 | 4.2 | 產生設定並指定證據根目錄 | `python portable_setup.py --evidence-root evidence --yara-rule-root yara-rules`；證據放在其他位置時以 `--evidence-root` 明確加入 | ☐ |
 | 4.3 | 確認設定含 `IRCOLLECT_EVIDENCE_ROOTS`、`ARTIFACT_EVIDENCE_ROOTS`、`YARA_RULE_ROOTS` 與所有 `*_EXPECTED_SHA256`（EZ Tools 若用非測試版的已簽章版本，另需 `*_EXPECTED_TREE_SHA256`） | 未設定 evidence roots 時分析工具拒絕所有路徑，這是安全預設 | ☐ |
 | 4.4 | 匯入對應 client 的設定並**重新載入 MCP** | `mcp-config.claude.generated.json`、`mcp-config.cursor.generated.json`、`mcp-config.codex.generated.toml` 等 | ☐ |
-| 4.5 | **不設定** `IRCOLLECT_ALLOW_COLLECTION` | 實驗室不需要即時採集，保持預設關閉 | ☐ |
-| 4.6 | **不設定** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | 新部署只使用 `evidence_v1` | ☐ |
-| 4.7 | 不把整顆磁碟或 USB 根目錄設為 evidence root | 見 [`PORTABLE.zh-TW.md`](PORTABLE.zh-TW.md) 安全邊界 | ☐ |
+| 4.5 | 僅限分析專用主機：把 `ARTIFACT_WORK_DIR` 設為專用的空資料夾，並只將該資料夾排除於防毒即時掃描 | 否則含惡意文字的日誌，其解析輸出可能被防毒移除（`output_blocked`）；不要為此排除證據資料夾或整顆磁碟 | ☐ |
+| 4.6 | **不設定** `IRCOLLECT_ALLOW_COLLECTION` | 實驗室不需要即時採集，保持預設關閉 | ☐ |
+| 4.7 | **不設定** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | 新部署只使用 `evidence_v1` | ☐ |
+| 4.8 | 不把整顆磁碟或 USB 根目錄設為 evidence root | 見 [`PORTABLE.zh-TW.md`](PORTABLE.zh-TW.md) 安全邊界 | ☐ |
 
 專案搬移或 USB 磁碟代號改變後，重新執行 4.2 與 4.4。
 

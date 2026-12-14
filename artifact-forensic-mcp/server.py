@@ -99,7 +99,9 @@ from artifact_forensic.common import (  # noqa: F401
     MAX_TRACKED_RULE_TITLES,
     RuleTitleCounter,
     _match_count,
+    OutputBlockedError,
     decode_output,
+    output_blocked_message,
     read_csv_outputs,
     read_jsonl,
     utc_now,
@@ -688,6 +690,12 @@ def parse_windows_artifact_with_eztools_impl(
             time_budget_seconds=float(cfg.static_timeout),
         )
         source_digest_after = sha256_file(source)
+        if parsed["output_blocked"] and not parsed["record_count"]:
+            return {
+                "error": output_blocked_message(descriptor["label"], parsed["output_blocked"], cfg.work_dir),
+                "output_blocked": parsed["output_blocked"],
+                "integrity": integrity,
+            }
         if not parsed["output_files"]:
             detail = (execution["stderr"] or execution["stdout"]).strip()[:4000]
             return {
@@ -705,7 +713,9 @@ def parse_windows_artifact_with_eztools_impl(
             warnings.append("Derived output reached the configured byte limit.")
         if parsed["parse_errors"]:
             warnings.append("One or more CSV outputs could not be fully parsed.")
-        if not parsed["scan_complete"]:
+        if parsed["output_blocked"]:
+            warnings.append(output_blocked_message(descriptor["label"], parsed["output_blocked"], cfg.work_dir))
+        elif not parsed["scan_complete"]:
             warnings.append(
                 f"Reading the CSV output stopped after {cfg.static_timeout} seconds; "
                 "counts are lower bounds. Narrow the request with contains_any."
@@ -1005,6 +1015,12 @@ def analyze_evtx_with_hayabusa_impl(
         exit_code, stdout, stderr = run_hayabusa(cfg, args, run_dir=run_dir, pins=hayabusa_pins(cfg))
         if not output_path.is_file():
             detail = (stderr or stdout).strip()[:4000]
+            if exit_code == 0:
+                missing = [{"name": output_path.name, "state": "removed"}]
+                return {
+                    "error": output_blocked_message("Hayabusa", missing, cfg.work_dir),
+                    "output_blocked": missing,
+                }
             return {
                 "error": "Hayabusa did not produce the expected JSONL output.",
                 "details": detail or f"exit code: {exit_code}",
@@ -1079,6 +1095,11 @@ def analyze_evtx_with_hayabusa_impl(
         return {
             "error": str(exc),
             "details": "Raise min_level or analyze fewer EVTX files per call.",
+        }
+    except OutputBlockedError as exc:
+        return {
+            "error": output_blocked_message("Hayabusa", [exc.blocked], cfg.work_dir),
+            "output_blocked": [exc.blocked],
         }
     except (OSError, subprocess.SubprocessError) as exc:
         return {"error": f"Hayabusa execution failed: {exc}"}

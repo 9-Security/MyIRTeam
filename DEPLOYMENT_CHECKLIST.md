@@ -116,9 +116,10 @@ Notes:
 | 4.2 | Generate the configuration with the evidence roots | `python portable_setup.py --evidence-root evidence --yara-rule-root yara-rules`; when evidence is kept elsewhere, add it explicitly with `--evidence-root` | ☐ |
 | 4.3 | The configuration contains `IRCOLLECT_EVIDENCE_ROOTS`, `ARTIFACT_EVIDENCE_ROOTS`, `YARA_RULE_ROOTS`, and every `*_EXPECTED_SHA256` (plus `*_EXPECTED_TREE_SHA256` for a signed EZ Tools build other than the tested one) | Without evidence roots the analysis tools refuse every path; this is the safe default | ☐ |
 | 4.4 | Import the configuration for your client and **reload MCP** | `mcp-config.claude.generated.json`, `mcp-config.cursor.generated.json`, `mcp-config.codex.generated.toml`, and so on | ☐ |
-| 4.5 | **Do not set** `IRCOLLECT_ALLOW_COLLECTION` | The lab needs no live collection; keep the default (off) | ☐ |
-| 4.6 | **Do not set** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | New deployments use only `evidence_v1` | ☐ |
-| 4.7 | Never make a whole disk or a USB drive's root an evidence root | See the security boundary in [`PORTABLE.md`](PORTABLE.md) | ☐ |
+| 4.5 | Dedicated analysis host only: set `ARTIFACT_WORK_DIR` to an empty folder of its own and exclude only that folder from real-time antivirus scanning | Otherwise the antivirus can remove the parsed output of logs with malicious text (`output_blocked`); never exclude the evidence folder or the whole drive for this | ☐ |
+| 4.6 | **Do not set** `IRCOLLECT_ALLOW_COLLECTION` | The lab needs no live collection; keep the default (off) | ☐ |
+| 4.7 | **Do not set** `MYIRTEAM_LEGACY_RESPONSE_FORMAT` | New deployments use only `evidence_v1` | ☐ |
+| 4.8 | Never make a whole disk or a USB drive's root an evidence root | See the security boundary in [`PORTABLE.md`](PORTABLE.md) | ☐ |
 
 After the project moves or the USB drive letter changes, run 4.2 and 4.4 again.
 
