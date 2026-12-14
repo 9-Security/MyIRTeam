@@ -76,7 +76,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 
 | # | Tool | Version | Path (relative to the project root) | Pin environment variable | ☐ |
 |---|---|---|---|---|---|
-| 3.1 | IR_Collect (the lab needs a copy too) | 0.29.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
+| 3.1 | IR_Collect (the lab needs a copy too) | 0.30.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
 | 3.2 | Hayabusa | 3.10.0 | `External Tools/Hayabusa/hayabusa.exe` | `HAYABUSA_EXPECTED_SHA256` | ☐ |
 | 3.3 | EvtxECmd | 2026.11.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
 | 3.4 | PECmd | 2026.11.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |
@@ -101,8 +101,9 @@ Notes:
   investigations with `local-forensic`, which runs the 64-bit `autorunsc64.exe`,
   `sigcheck64.exe`, `tcpvcon64.exe` and `handle64.exe` from `Sysinternals Suite/`
   (`python bootstrap_tools.py --install autorunsc sigcheck tcpvcon handle --accept-licenses`).
-- Tool folders must hold no extra files: a DLL, `.manifest`, `.config` or unexpected folder
-  next to a tool makes the server refuse to run it.
+- Single-binary tool folders must hold no extra files: a DLL, `.manifest`, `.config` or unexpected folder
+  next to such a tool makes the server refuse to run it. EZ Tools require their full verified
+  distribution, including dependencies; install it with `bootstrap_tools.py`.
 - Only Administrators, SYSTEM and the analyst account may write to the MyIRTeam folder. On a
   non-system drive the root usually grants Authenticated Users write access, which another
   local user could use to drop a DLL next to a tool while it runs; remove that inherited

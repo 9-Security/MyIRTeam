@@ -222,6 +222,8 @@ decides which part of `X.Y.Z` goes up:
 - A renamed tool that keeps its old name as an alias is a minor change; removing
   the alias later is a major change.
 - Changes to documentation, tests, or CI alone do not need a release.
+- Collect other changes and release at most once a week. Only a security fix or a
+  bug that gives wrong or missing evidence is released sooner.
 
 ### Release steps
 

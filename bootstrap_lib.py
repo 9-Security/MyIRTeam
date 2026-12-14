@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import re
 import tempfile
+import time
+import urllib.error
 import zipfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -38,6 +41,44 @@ REDIRECT_HOSTS = frozenset(
 )
 
 Fetcher = Callable[[str, Path, int], Path]
+
+
+def download_archive(
+    opener: Any, request: Any, destination: Path, size: int,
+    validate_url: Callable[[str], None], *, exact_size: bool = False,
+) -> Path:
+    """Download with bounded size, visible progress, and one retry for transport errors."""
+    for attempt in range(2):
+        try:
+            _download_attempt(opener, request, destination, size, validate_url, exact_size)
+            return destination
+        except (OSError, urllib.error.URLError, http.client.HTTPException) as exc:
+            if attempt:
+                raise OSError(f"Download failed after one retry (socket timeout 60s): {exc}") from exc
+            print(f"Download interrupted ({exc}); retrying once (socket timeout 60s).", flush=True)
+    raise AssertionError("unreachable")
+
+
+def _download_attempt(
+    opener: Any, request: Any, destination: Path, size: int,
+    validate_url: Callable[[str], None], exact_size: bool,
+) -> None:
+    total = 0
+    last_progress = time.monotonic()
+    with opener.open(request, timeout=60) as response:
+        validate_url(response.geturl())
+        with open(destination, "wb") as handle:
+            while chunk := response.read(READ_CHUNK):
+                total += len(chunk)
+                if total > size:
+                    raise ValueError("archive download exceeded declared archive_size or max_archive_size")
+                handle.write(chunk)
+                if time.monotonic() - last_progress >= 2:
+                    print(f"  Downloaded {total:,} bytes (limit {size:,} bytes).", flush=True)
+                    last_progress = time.monotonic()
+    if exact_size and total != size:
+        raise ValueError(f"archive size {total} does not match declared archive_size {size}")
+    print(f"  Download complete: {total:,} bytes.", flush=True)
 
 
 def manifest_path(root: Path) -> Path:

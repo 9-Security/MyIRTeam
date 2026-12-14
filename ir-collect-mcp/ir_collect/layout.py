@@ -21,8 +21,8 @@ import zipfile
 from ir_collect.config import is_link_or_junction
 from ir_collect.zipguard import open_bounded_zip
 
-# File names that only IR_Collect writes (its collection coverage report and its
-# system information snapshot), compared case-insensitively.
+# Layout hints compared case-insensitively, not proof of engine intake. The engine
+# recognizes collection_coverage.json or EventLogs/*.evtx, not system_info alone.
 IR_COLLECT_MARKERS = frozenset({
     "collection_coverage.json",
     "system_info.txt",
@@ -51,7 +51,10 @@ LAYOUT_UNRECOGNIZED = "unrecognized"
 LAYOUT_UNDETERMINED = "undetermined"
 
 _NOTES = {
-    LAYOUT_IR_COLLECT: "IR_Collect output markers were observed; engine facts cover this input.",
+    LAYOUT_IR_COLLECT: (
+        "IR_Collect layout markers were observed; verify engine coverage from returned facts "
+        "and load warnings. A system_info snapshot alone does not establish engine intake."
+    ),
     LAYOUT_UAC: (
         "A UAC metadata log name was observed; the engine has a UAC intake for this input. "
         "artifact-forensic has no Unix raw-artifact parsers, so a UAC collection without "
@@ -160,6 +163,13 @@ def _classify_names(
                 bucket.append(relative)
 
     subtrees, uncovered = _unmarked_subtrees(relatives, marker_dirs) if marker_dirs else ([], 0)
+    windows_paths = [
+        name for name in relatives
+        if _WINDOWS_ARTIFACT.search(name) and "[root]" not in name.casefold().split("/")
+    ]
+    if marker_dirs and windows_paths:
+        subtrees = sorted(set(subtrees) | {name.split("/")[0] for name in windows_paths})
+        uncovered = max(uncovered, len(windows_paths))
     if marker_dirs and uncovered:
         kind = LAYOUT_MIXED
     elif ir_markers:

@@ -70,7 +70,8 @@
         "local-forensic/list_local_users_and_admins",
         "local-forensic/collect_network_context",
         "local-forensic/build_process_tree_snapshot",
-        "local-forensic/get_file_metadata"
+        "local-forensic/get_file_metadata",
+        "local-forensic/read_live_snapshot"
       ],
       "outputs": [
         "enrichment_evidence",

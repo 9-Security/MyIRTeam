@@ -209,6 +209,36 @@ def infer_status_and_messages(
             degraded = True
 
     producer = (tool or "").split("/", 1)[0]
+    if producer == "ir-collect":
+        provenance = data.get("provenance")
+        exit_code = provenance.get("exit_code") if isinstance(provenance, dict) else None
+        if isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code != 0:
+            errors.append(_message("ENGINE_EXIT_CODE", f"IR_Collect returned exit code {exit_code}."))
+            degraded = True
+        warnings = data.get("load_warnings")
+        if warnings:
+            warnings = warnings if isinstance(warnings, list) else [warnings]
+            limitations.append(_message("ENGINE_LOAD_WARNINGS", "; ".join(
+                _bounded_text(item, 500) for item in warnings[:10]
+            ), "Engine evidence coverage may be incomplete; see data.load_warnings."))
+            degraded = True
+    if producer == "local-forensic":
+        if data.get("not_elevated"):
+            limitations.append(_message(
+                "NOT_ELEVATED",
+                "The server does not run as administrator. Windows can leave out rows or values, such as "
+                "scheduled tasks, the DNS cache, and paths of other accounts, without an error.",
+                "Missing rows are not evidence of absence; run the MCP client as administrator for full coverage.",
+            ))
+        for result in (data, nested, data.get("host")):
+            if not isinstance(result, dict):
+                continue
+            if result.get("truncated"):
+                limitations.append(_message("LIST_TRUNCATED", "A live evidence list was truncated; see total counts."))
+                degraded = True
+            if result.get("errors"):
+                limitations.append(_message("LIVE_QUERY_ERRORS", str(result["errors"]), "Live evidence coverage is incomplete."))
+                degraded = True
     if data.get("shape_warnings") or data.get("shaping_limits"):
         limitations.append(
             _message(

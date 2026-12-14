@@ -49,9 +49,13 @@ YARA_RULE_ROOTS=yara-rules
 
 **分析主機上的防毒軟體。** EZ Tools 與 Hayabusa 會把攻擊者留在日誌中的內容（例如 PowerShell
 腳本）寫進工作資料夾的檔案，防毒軟體可能把該檔案移除。此時結果會有 `output_blocked`，列出每個檔案與狀態
-（`locked` 或 `removed`），且不會把任何列回報為已讀。請把這份證物視為優先線索：它很可能含有惡意文字。
+（`locked` 或 `removed`），且不會把受影響的檔案回報為完整讀取。請把這份證物視為優先線索：它很可能含有惡意文字。
 原始證據不受影響。若要讀取，請在專用的分析主機上，把 `ARTIFACT_WORK_DIR` 設為沒有其他用途的空資料夾，
 並只將該資料夾排除於即時掃描。伺服器絕不會變更防毒設定。
+
+若預期輸出從未在磁碟上被觀察到，狀態為 `missing`：原因不明，防毒只是其中一種可能，
+操作人員應檢查其歷程。僅有零退出碼無法證明防毒介入。結果不完整，絕不代表活動未發生；
+即使另一個 CSV 消失，仍會保留可讀的 CSV 輸出。
 
 目前 pinned `yr.exe` 版本是 YARA-X 1.19.0。若日後更新，請從 [VirusTotal/yara-x releases](https://github.com/VirusTotal/yara-x/releases) 下載 Windows x64 ZIP，更新 `External Tools/external_tools_manifest.json` 的版本／雜湊（唯一來源）與 `server.py` 的 `BUNDLED_*` 備援常數，再執行 `python portable_setup.py --write-reference` 重產 MCP 設定。傳統 YARA 可透過 `YARA_EXE` 與 `YARA_EXPECTED_SHA256` 選用為 fallback；未 pin 雜湊的 backend 不會被選用。
 

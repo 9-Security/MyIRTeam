@@ -11,7 +11,7 @@ from __future__ import annotations
 PS_COLLECT_EVENT_LOG_INTERNAL = r'''
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $channel = $env:FORENSIC_EVENT_CHANNEL
-$ids = @(ConvertFrom-Json $env:FORENSIC_EVENT_IDS_JSON)
+$ids = @(ConvertFrom-Json $env:FORENSIC_EVENT_IDS_JSON | ForEach-Object { $_ })
 $startRaw = $env:FORENSIC_START_TIME_UTC
 $endRaw = $env:FORENSIC_END_TIME_UTC
 $maxEvents = [int]$env:FORENSIC_MAX_EVENTS
@@ -24,11 +24,11 @@ try {
     if ($endRaw) { $filter.EndTime = [DateTimeOffset]::Parse($endRaw).UtcDateTime }
 
     $events = @(Get-WinEvent -FilterHashtable $filter -MaxEvents $maxEvents -ErrorAction Stop)
-    $rows = foreach ($event in ($events | Sort-Object TimeCreated)) {
+    $rows = foreach ($event in ($events | Sort-Object TimeCreated, RecordId -Descending)) {
         $message = $null
         try { $message = $event.FormatDescription() } catch { $message = $event.Message }
         if ($message -and $message.Length -gt 12000) { $message = $message.Substring(0, 12000) + "...[TRUNCATED]" }
-        $properties = @($event.Properties | ForEach-Object { $_.Value })
+        $properties = @($event.Properties | ForEach-Object { if ($_.Value -is [string] -and $_.Value.Length -gt 12000) { $_.Value.Substring(0, 12000) + "...[TRUNCATED]" } else { $_.Value } })
         [PSCustomObject]@{
             record_id = $event.RecordId
             time_created_utc = if ($event.TimeCreated) { $event.TimeCreated.ToUniversalTime().ToString('o') } else { $null }
@@ -44,11 +44,18 @@ try {
         status = "SUCCESS"
         channel = $channel
         count = $rows.Count
+        order = "newest_first"
         events = @($rows)
     } | ConvertTo-Json -Compress -Depth 7
 } catch {
     $message = $_.Exception.Message
-    if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*' -or $message -match 'No events were found') {
+    $noMatch = $_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*' -or $message -match 'No events were found'
+    if ($noMatch) {
+        # Get-WinEvent also says "no events" for a log that this account may not read.
+        try { (New-Object System.Diagnostics.Eventing.Reader.EventLogReader($channel)).Dispose() }
+        catch { $noMatch = $false; $message = "The $channel log cannot be read by this account; run elevated. $($_.Exception.Message)" }
+    }
+    if ($noMatch) {
         [PSCustomObject]@{
             status = "SUCCESS"
             channel = $channel
@@ -73,8 +80,9 @@ PS_GET_FORENSIC_CONTEXT_HOST = r'''
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
-$tz = Get-TimeZone -ErrorAction SilentlyContinue
+$errors = @(); $os = $null; $tz = $null
+try { $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch { $errors += "OperatingSystem: $($_.Exception.Message)" }
+try { $tz = Get-TimeZone -ErrorAction Stop } catch { $errors += "TimeZone: $($_.Exception.Message)" }
 [PSCustomObject]@{
     collected_at_utc = (Get-Date).ToUniversalTime().ToString('o')
     hostname = $env:COMPUTERNAME
@@ -86,6 +94,7 @@ $tz = Get-TimeZone -ErrorAction SilentlyContinue
     os_build = $os.BuildNumber
     architecture = $env:PROCESSOR_ARCHITECTURE
     timezone_id = $tz.Id
+    errors = $errors
 } | ConvertTo-Json -Compress
 '''
 
@@ -110,8 +119,8 @@ foreach ($path in $paths) {
 # Used by list_running_processes().
 PS_LIST_RUNNING_PROCESSES = r'''
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$filters = @(ConvertFrom-Json $env:FORENSIC_PROCESS_FILTERS_JSON)
-$rows = @(Get-CimInstance Win32_Process | Select-Object `
+$filters = @(ConvertFrom-Json $env:FORENSIC_PROCESS_FILTERS_JSON | ForEach-Object { $_ })
+$rows = @(Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object `
     ProcessId, ParentProcessId, Name, ExecutablePath, CommandLine, CreationDate, SessionId)
 
 if ($filters.Count -gt 0) {
@@ -180,8 +189,8 @@ try {
 # Used by list_services().
 PS_LIST_SERVICES = r'''
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$filters = @(ConvertFrom-Json $env:FORENSIC_SERVICE_FILTERS_JSON)
-$rows = @(Get-CimInstance Win32_Service | Select-Object Name, DisplayName, State, StartMode, StartName, PathName, ProcessId, ServiceType)
+$filters = @(ConvertFrom-Json $env:FORENSIC_SERVICE_FILTERS_JSON | ForEach-Object { $_ })
+$rows = @(Get-CimInstance Win32_Service -ErrorAction Stop | Select-Object Name, DisplayName, State, StartMode, StartName, PathName, ProcessId, ServiceType)
 if ($filters.Count -gt 0) {
     $rows = @($rows | Where-Object {
         $row = $_
@@ -191,13 +200,13 @@ if ($filters.Count -gt 0) {
         return $false
     })
 }
-@($rows | Select-Object -First 500) | ConvertTo-Json -Compress -Depth 4
+[PSCustomObject]@{ services = @($rows | Select-Object -First 500); total_count = $rows.Count; truncated = ($rows.Count -gt 500) } | ConvertTo-Json -Compress -Depth 4
 '''
 
 # Used by list_scheduled_tasks().
 PS_LIST_SCHEDULED_TASKS = r'''
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$filters = @(ConvertFrom-Json $env:FORENSIC_TASK_FILTERS_JSON)
+$filters = @(ConvertFrom-Json $env:FORENSIC_TASK_FILTERS_JSON | ForEach-Object { $_ })
 $maxTasks = [int]$env:FORENSIC_MAX_TASKS
 try {
     $tasks = @(Get-ScheduledTask -ErrorAction Stop)
@@ -210,9 +219,10 @@ try {
             return $false
         })
     }
+    $errors = @()
     $rows = foreach ($task in ($tasks | Select-Object -First $maxTasks)) {
         $info = $null
-        try { $info = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction Stop } catch {}
+        try { $info = Get-ScheduledTaskInfo -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction Stop } catch { $errors += "TaskInfo: $($_.Exception.Message)" }
         [PSCustomObject]@{
             task_name = $task.TaskName
             task_path = $task.TaskPath
@@ -233,7 +243,7 @@ try {
             last_task_result = if ($info) { $info.LastTaskResult } else { $null }
         }
     }
-    @($rows) | ConvertTo-Json -Compress -Depth 8
+    [PSCustomObject]@{ tasks = @($rows); total_count = $tasks.Count; truncated = ($tasks.Count -gt $maxTasks); error_count = $errors.Count; errors = @($errors | Select-Object -First 10) } | ConvertTo-Json -Compress -Depth 8
 } catch {
     [PSCustomObject]@{ error = $_.Exception.Message } | ConvertTo-Json -Compress
 }
@@ -242,20 +252,16 @@ try {
 # Used by list_wmi_subscriptions().
 PS_LIST_WMI_SUBSCRIPTIONS = r'''
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-try {
-    $filters = @(Get-CimInstance -Namespace root/subscription -ClassName __EventFilter -ErrorAction Stop | Select-Object Name, Query, QueryLanguage, EventNamespace)
-    $commandConsumers = @(Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -ErrorAction SilentlyContinue | Select-Object Name, CommandLineTemplate, ExecutablePath, WorkingDirectory)
-    $scriptConsumers = @(Get-CimInstance -Namespace root/subscription -ClassName ActiveScriptEventConsumer -ErrorAction SilentlyContinue | Select-Object Name, ScriptingEngine, ScriptFileName, ScriptText)
-    $bindings = @(Get-CimInstance -Namespace root/subscription -ClassName __FilterToConsumerBinding -ErrorAction SilentlyContinue | Select-Object Filter, Consumer)
-    [PSCustomObject]@{
-        filters = $filters
-        command_line_consumers = $commandConsumers
-        active_script_consumers = $scriptConsumers
-        bindings = $bindings
-    } | ConvertTo-Json -Compress -Depth 7
-} catch {
-    [PSCustomObject]@{ error = $_.Exception.Message } | ConvertTo-Json -Compress
-}
+$errors = @()
+$filters = @()
+try { $filters = @(Get-CimInstance -Namespace root/subscription -ClassName __EventFilter -ErrorAction Stop | Select-Object Name, Query, QueryLanguage, EventNamespace) } catch { $errors += "filters: $($_.Exception.Message)" }
+$commandConsumers = @()
+try { $commandConsumers = @(Get-CimInstance -Namespace root/subscription -ClassName CommandLineEventConsumer -ErrorAction Stop | Select-Object Name, CommandLineTemplate, ExecutablePath, WorkingDirectory) } catch { $errors += "commandConsumers: $($_.Exception.Message)" }
+$scriptConsumers = @()
+try { $scriptConsumers = @(Get-CimInstance -Namespace root/subscription -ClassName ActiveScriptEventConsumer -ErrorAction Stop | Select-Object Name, ScriptingEngine, ScriptFileName, ScriptText) } catch { $errors += "scriptConsumers: $($_.Exception.Message)" }
+$bindings = @()
+try { $bindings = @(Get-CimInstance -Namespace root/subscription -ClassName __FilterToConsumerBinding -ErrorAction Stop | Select-Object Filter, Consumer) } catch { $errors += "bindings: $($_.Exception.Message)" }
+[PSCustomObject]@{ filters = $filters; command_line_consumers = $commandConsumers; active_script_consumers = $scriptConsumers; bindings = $bindings; errors = $errors } | ConvertTo-Json -Compress -Depth 7
 '''
 
 # Used by collect_defender_context().
@@ -265,7 +271,7 @@ $maxDetections = [int]$env:FORENSIC_MAX_DETECTIONS
 $status = $null; $preference = $null; $detections = @(); $errors = @()
 try { $status = Get-MpComputerStatus -ErrorAction Stop } catch { $errors += "Get-MpComputerStatus: $($_.Exception.Message)" }
 try { $preference = Get-MpPreference -ErrorAction Stop } catch { $errors += "Get-MpPreference: $($_.Exception.Message)" }
-try { $detections = @(Get-MpThreatDetection -ErrorAction Stop | Sort-Object InitialDetectionTime -Descending | Select-Object -First $maxDetections) } catch { $errors += "Get-MpThreatDetection: $($_.Exception.Message)" }
+try { $detections = @(Get-MpThreatDetection -ErrorAction Stop | Sort-Object InitialDetectionTime -Descending) } catch { $errors += "Get-MpThreatDetection: $($_.Exception.Message)" }
 [PSCustomObject]@{
     status = if ($status) { [PSCustomObject]@{
         am_service_enabled = $status.AMServiceEnabled
@@ -287,7 +293,10 @@ try { $detections = @(Get-MpThreatDetection -ErrorAction Stop | Sort-Object Init
         extensions = @($preference.ExclusionExtension)
         ip_addresses = @($preference.ExclusionIpAddress)
     }} else { $null }
-    detections = @($detections | ForEach-Object {
+    total_detection_count = $detections.Count
+    detections_truncated = ($detections.Count -gt $maxDetections)
+    truncated = ($detections.Count -gt $maxDetections)
+    detections = @($detections | Select-Object -First $maxDetections | ForEach-Object {
         [PSCustomObject]@{
             threat_id = $_.ThreatID
             threat_name = $_.ThreatName
@@ -320,14 +329,23 @@ PS_COLLECT_NETWORK_CONTEXT = r'''
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $maxEntries = [int]$env:FORENSIC_MAX_ENTRIES
 $errors = @(); $dns = @(); $routes = @(); $neighbors = @(); $proxy = $null
-try { $dns = @(Get-DnsClientCache -ErrorAction Stop | Select-Object -First $maxEntries Entry, Name, Data, Type, Status, TimeToLive) } catch { $errors += "Get-DnsClientCache: $($_.Exception.Message)" }
-try { $routes = @(Get-NetRoute -ErrorAction Stop | Sort-Object RouteMetric | Select-Object -First $maxEntries DestinationPrefix, NextHop, InterfaceAlias, RouteMetric, State, Protocol) } catch { $errors += "Get-NetRoute: $($_.Exception.Message)" }
-try { $neighbors = @(Get-NetNeighbor -ErrorAction Stop | Select-Object -First $maxEntries IPAddress, LinkLayerAddress, State, InterfaceAlias) } catch { $errors += "Get-NetNeighbor: $($_.Exception.Message)" }
+try { $dns = @(Get-DnsClientCache -ErrorAction Stop | Select-Object Entry, Name, Data, Type, Status, TimeToLive) } catch { $errors += "Get-DnsClientCache: $($_.Exception.Message)" }
+try { $routes = @(Get-NetRoute -ErrorAction Stop | Sort-Object RouteMetric | Select-Object DestinationPrefix, NextHop, InterfaceAlias, RouteMetric, State, Protocol) } catch { $errors += "Get-NetRoute: $($_.Exception.Message)" }
+try { $neighbors = @(Get-NetNeighbor -ErrorAction Stop | Select-Object IPAddress, LinkLayerAddress, State, InterfaceAlias) } catch { $errors += "Get-NetNeighbor: $($_.Exception.Message)" }
 try {
     $proxyKey = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction Stop
     $proxy = [PSCustomObject]@{ proxy_enable = $proxyKey.ProxyEnable; proxy_server = $proxyKey.ProxyServer; auto_config_url = $proxyKey.AutoConfigURL }
 } catch { $errors += "ProxyContext: $($_.Exception.Message)" }
-[PSCustomObject]@{ dns_cache = $dns; routes = $routes; neighbors = $neighbors; proxy = $proxy; errors = $errors } | ConvertTo-Json -Compress -Depth 7
+[PSCustomObject]@{
+    dns_cache = @($dns | Select-Object -First $maxEntries)
+    routes = @($routes | Select-Object -First $maxEntries)
+    neighbors = @($neighbors | Select-Object -First $maxEntries)
+    dns_cache_total_count = $dns.Count; dns_cache_truncated = ($dns.Count -gt $maxEntries)
+    routes_total_count = $routes.Count; routes_truncated = ($routes.Count -gt $maxEntries)
+    neighbors_total_count = $neighbors.Count; neighbors_truncated = ($neighbors.Count -gt $maxEntries)
+    truncated = ($dns.Count -gt $maxEntries -or $routes.Count -gt $maxEntries -or $neighbors.Count -gt $maxEntries)
+    proxy = $proxy; errors = $errors
+} | ConvertTo-Json -Compress -Depth 7
 '''
 
 # Used by get_file_metadata().
@@ -341,8 +359,9 @@ try {
         exit 0
     }
     $item = Get-Item -LiteralPath $path -Force
+    $errors = @()
     $streams = @()
-    try { $streams = @(Get-Item -LiteralPath $path -Stream * -ErrorAction Stop | Select-Object Stream, Length) } catch {}
+    try { $streams = @(Get-Item -LiteralPath $path -Stream * -ErrorAction Stop | Select-Object Stream, Length) } catch { $errors += "AlternateDataStreams: $($_.Exception.Message)" }
     $hashes = $null
     if ($includeHashes) {
         $hashes = [PSCustomObject]@{
@@ -370,6 +389,7 @@ try {
         }
         hashes = $hashes
         alternate_data_streams = $streams
+        errors = $errors
     } | ConvertTo-Json -Compress -Depth 6
 } catch {
     [PSCustomObject]@{ error = $_.Exception.Message; path = $path } | ConvertTo-Json -Compress

@@ -133,6 +133,9 @@ PROTECTED_DIRS = frozenset(
         "External Tools",
     )
 )
+# Folders that the MCP configuration names for evidence, work files, and the ledger.
+ROOT_VARIABLE = re.compile(r"_(?:EVIDENCE_ROOTS|WORK_DIR|LEDGER_ROOT)$")
+CONFIG_PATTERNS = ("mcp-config*.generated.json", ".mcp.json")
 SESSION_RE = re.compile(r"[^A-Za-z0-9_.-]")
 
 
@@ -241,6 +244,29 @@ def _static_prefix(pattern: str) -> str:
     return "/".join(part for part in kept if part)
 
 
+def _configured_roots(root: Path) -> list[Path]:
+    """Evidence and work folders of the environment and the generated MCP configurations."""
+    environments: list[Any] = [dict(os.environ)]
+    for pattern in CONFIG_PATTERNS:
+        for path in root.glob(pattern):
+            try:
+                servers = json.loads(path.read_text(encoding="utf-8-sig"))["mcpServers"]
+                environments.extend(server.get("env") for server in servers.values())
+            except (OSError, ValueError, KeyError, AttributeError, TypeError):
+                continue  # the MCP client cannot load such a file either
+    found: list[Path] = []
+    for environment in environments:
+        for name, value in environment.items() if isinstance(environment, dict) else ():
+            if not ROOT_VARIABLE.search(str(name)) or not isinstance(value, str):
+                continue
+            for entry in filter(None, (part.strip() for part in value.split(os.pathsep))):
+                entry = os.path.expandvars(os.path.expanduser(entry))  # as the evidence servers do
+                folder = None if _is_network_path(entry) else _resolve(entry, root)
+                if folder is not None and folder != root:
+                    found.append(folder)
+    return found
+
+
 def _is_protected_path(raw_path: str, cwd: str) -> str | None:
     """Return a denial reason when a Read/Grep/Glob path may reach evidence."""
     if VARIABLE_SYNTAX.search(raw_path):
@@ -266,6 +292,13 @@ def _is_protected_path(raw_path: str, cwd: str) -> str | None:
             f"'{relative.parts[0]}/' holds evidence, case data, or tools; use the "
             "MyIRTeam MCP servers instead of direct file access."
         )
+    for folder in _configured_roots(root):
+        # A folder above it counts too, because Grep and Glob search downwards.
+        if resolved.is_relative_to(folder) or (resolved != root and folder.is_relative_to(resolved)):
+            return (
+                "the MCP configuration uses this folder for evidence or work files; use the "
+                "MyIRTeam MCP servers instead of direct file access."
+            )
     return None
 
 

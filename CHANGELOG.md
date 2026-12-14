@@ -21,15 +21,46 @@ Changes to the standalone ledger package are listed in
   the event logs, then what the engine does not read, such as registry hives, Amcache,
   scheduled tasks, and other installations.
   Tested with a real public KAPE package; Velociraptor and CyLR only by their path formats.
+- `local-forensic/read_live_snapshot` reads the rows that a large live result left out.
 
 ### Changed
 
-- The pinned IR_Collect engine is now Evidence-Workbench v0.29.0 (`9SEC_EvidW.exe` SHA-256
-  `8b15e425…44c80a2`). It reads the packages above. It reads one Windows installation per
+- The pinned IR_Collect engine is now Evidence-Workbench v0.30.0 (`9SEC_EvidW.exe` SHA-256
+  `c430cd0f…bb209ed`). It reads the packages above. It reads one Windows installation per
   input and names other hosts, drives, shadow copies, and unread event logs in load warnings.
 
 ### Fixed
 
+- **Live triage of a Windows host missed most of its evidence in every earlier version.** With
+  Windows PowerShell 5.1, `list_services`, `list_scheduled_tasks`, `list_running_processes`, and
+  `build_process_tree_snapshot` returned 0 rows with status `SUCCESS` when no filter was given,
+  and 0 rows for more than one filter. `collect_event_log_events` and `collect_ir_event_bundle`
+  always failed. Run an earlier live investigation again; its empty
+  lists are not evidence of absence. Offline evidence was not affected.
+- Large live results did not reach the AI, because MCP clients refuse them: an event bundle could
+  have 3 MB. A response over 40,000 characters now returns its first rows, and
+  `read_live_snapshot` reads the rest of the same collection, with an optional text filter.
+  Events are sorted newest first and have `event_id_counts`.
+- The event tools accept the full name of a supported log, not only its short name.
+- An event log that the account may not read, such as `Security` without elevation, was reported
+  as "no matching events". It is now a failed query that asks for elevation.
+- Without elevation, Windows leaves out part of the scheduled tasks, the DNS cache, and other rows
+  without an error. These results now carry the limitation `NOT_ELEVATED`.
+- Live lists report `total_count` and `truncated`. One failed WMI or context query no longer
+  hides the results of the others; it is listed in `errors` and degrades the envelope.
+- An IR_Collect exit code other than 0 and engine load warnings now degrade the envelope. They
+  were easy to miss in the data.
+- `analyze_artifact_folder` skipped folders that it could not read. It now stops and names them.
+- A KAPE or Velociraptor tree next to IR_Collect or UAC files was not reported; `input_layout`
+  is now `mixed`.
+- `deep-analysis` ran Hayabusa on an event log of a `windows_tree` only after EZ Tools could
+  parse it. The two are independent now.
+- Engine v0.29.0 and earlier read event log and other times without a zone in the zone of the
+  analysis machine, so the timeline and cross-host correlation were shifted for hosts in other
+  zones. They use the zone of the examined host now, and a load warning says when it is unknown.
+- Guided Hunt rules for Windows no longer rate normal activity, such as Remote Desktop logons
+  and administrative shares, as High. Services that write to a named pipe are a High lead now.
+- Linux `auth.log` and `secure` files over 20 MiB were skipped without a message.
 - Engine v0.28.0 and earlier silently lost the newest events of a Windows event log with more
   than 10,000 events in the analysis window, so leads near the end of an incident could be
   missing. The newest events are kept now, and a load warning names what was skipped. Analyze
@@ -48,11 +79,18 @@ Changes to the standalone ledger package are listed in
   one, and names the work folder to exclude on a dedicated analysis host.
 - Routine events of the Remote Desktop client and other sources no longer give the High lead
   `GH-LOGCLEAR-001` (event log cleared).
+- The Claude Code investigation guard protected only the default evidence folders. It now also
+  blocks direct reads of the evidence, work, and ledger folders inside the project that the MCP
+  configuration names.
+- Tool installation showed nothing for minutes. It now shows each tool and the download
+  progress, and retries a failed download once.
+- Portable and deployment guides: PowerShell needs `.\portable-mcp.cmd`, and EZ Tools must be
+  copied with all their files.
 
 ### Upgrade notes
 
 - Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
-  USB kit) with the v0.29.0 release, for example with
+  USB kit) with the v0.30.0 release, for example with
   `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
   `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
 

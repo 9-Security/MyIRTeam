@@ -138,7 +138,7 @@ def make_fixture(m: types.ModuleType, root: Path) -> tuple[Any, dict[str, Path]]
 
 
 def static_result(**overrides: Any) -> dict[str, Any]:
-    result = {"exit_code": 0, "stdout": "", "stderr": "", "timed_out": False, "output_limited": False}
+    result = {"exit_code": 0, "stdout": "", "stderr": "", "timed_out": False, "output_limited": False, "observed_outputs": []}
     result.update(overrides)
     return result
 
@@ -208,7 +208,7 @@ def check_runners(m: types.ModuleType, root: Path) -> None:
 def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
     state: dict[str, Any] = {"mode": "ok", "args": [], "run_dirs": []}
 
-    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None, pins=None):
+    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None, pins=None, observed_outputs=None):
         state["args"].append(list(args))
         state["run_dirs"].append(run_dir)
         mode = state["mode"]
@@ -218,6 +218,9 @@ def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> Non
             raise OSError("cannot start")
         if mode == "output_limit":
             raise m.HayabusaOutputLimitError("Hayabusa output passed the limit and the run was stopped.")
+        if mode == "removed":
+            observed_outputs.append("timeline.jsonl")
+            return (1, "", "")
         if mode in {"ok", "nonzero", "tamper"}:
             output = Path(args[args.index("-o") + 1])
             output.parent.mkdir(parents=True, exist_ok=True)
@@ -247,6 +250,14 @@ def check_hayabusa(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> Non
         missing = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "medium", 5)
         assert "did not produce" in missing["error"] and missing["details"] == "engine message"
         assert missing["provenance"]["exit_code"] == 1
+
+        state["mode"] = "zero_no_output"
+        missing = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "medium", 5)
+        assert missing["output_blocked"] == [{"name": "timeline.jsonl", "state": "missing"}]
+        assert "cause is unknown" in missing["error"] and "priority lead" not in missing["error"]
+        state["mode"] = "removed"
+        removed = m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]), "medium", 5)
+        assert removed["output_blocked"] == [{"name": "timeline.jsonl", "state": "removed"}]
 
         state["mode"] = "timeout"
         assert "exceeded the configured timeout" in m.analyze_evtx_with_hayabusa_impl(cfg, str(files["evtx"]))["error"]
@@ -450,6 +461,10 @@ def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None
         plan["result"] = {"exit_code": 5, "stderr": "parser crashed"}
         no_csv = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["evtx"]), "evtx")
         assert "did not produce CSV" in no_csv["error"] and no_csv["details"] == "parser crashed"
+        plan["result"] = {"exit_code": 0}
+        no_csv = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["evtx"]), "evtx")
+        assert no_csv["output_blocked"] == [{"name": "*.csv", "state": "missing"}]
+        assert "cause is unknown" in no_csv["error"]
         plan.clear()
 
         runs = len(seen)
@@ -504,7 +519,7 @@ def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None
 
 
 def check_info(m: types.ModuleType, cfg: Any) -> None:
-    def failing_probe(_cfg, args, *, timeout=None, run_dir=None, pins=None):
+    def failing_probe(_cfg, args, *, timeout=None, run_dir=None, pins=None, observed_outputs=None):
         raise OSError("probe blocked")
 
     original = m.run_hayabusa
@@ -535,7 +550,7 @@ def assert_envelope(envelope: Any, tool: str, target_type: str) -> dict:
 
 
 def check_tool_layer(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None:
-    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None, pins=None):
+    def fake_hayabusa(_cfg, args, *, timeout=None, run_dir=None, pins=None, observed_outputs=None):
         if args == ["help"]:
             return 0, "Hayabusa v3.10.0", ""
         Path(args[args.index("-o") + 1]).parent.mkdir(parents=True, exist_ok=True)

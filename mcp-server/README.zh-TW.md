@@ -38,6 +38,7 @@
 | `local_forensic/powershell_scripts.py` | 各工具執行的固定 PowerShell 腳本（raw string；輸入只經 `FORENSIC_*` 環境變數傳入，不做字串插補） |
 | `local_forensic/validation.py` | 工具參數驗證與 PowerShell 結果正規化 |
 | `local_forensic/limits.py` | 輸入上限、Autoruns category／view、允許的 event channel |
+| `local_forensic/paging.py` | 回應大小上限，以及 `read_live_snapshot` 讀取的記憶體快照 |
 | `local_forensic/common.py` | 主機識別、時間、輸出解碼、雜湊 |
 
 `autoruns_mcp.py` 會重新匯出子模組名稱；執行期只應替換 `run_*` 函式。新增執行外部程式的函式請放在 `autoruns_mcp.py`，新增 PowerShell 腳本請放在 `powershell_scripts.py`。
@@ -47,6 +48,7 @@
 - `get_forensic_context`
 - `collect_autoruns`（`view="full"` 原始輸出；`view="summary"` 摘要＋snapshot）
 - `read_autoruns_snapshot`（同一 snapshot 分頁，不重新採集）
+- `read_live_snapshot`（讀取其他即時工具因回應過大而未顯示的列，不重新採集）
 - `check_file_signatures`
 - `check_file_signatures_batch`
 - `list_running_processes`

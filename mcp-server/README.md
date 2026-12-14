@@ -44,6 +44,7 @@ whose working directory is the project root; for the full example see
 | `local_forensic/powershell_scripts.py` | The fixed PowerShell script each tool runs (raw strings; input arrives only through `FORENSIC_*` environment variables, never by string interpolation) |
 | `local_forensic/validation.py` | Tool argument validation and PowerShell result normalization |
 | `local_forensic/limits.py` | Input limits, Autoruns categories / views, allowed event channels |
+| `local_forensic/paging.py` | Size limit of responses and the in-memory snapshots behind `read_live_snapshot` |
 | `local_forensic/common.py` | Host identity, time, output decoding, hashing |
 
 `autoruns_mcp.py` re-exports the submodule names; at runtime only the `run_*`
@@ -55,6 +56,7 @@ functions should be replaced. Put new functions that run external programs in
 - `get_forensic_context`
 - `collect_autoruns` (`view="full"` raw output; `view="summary"` summary plus snapshot)
 - `read_autoruns_snapshot` (pages the same snapshot without collecting again)
+- `read_live_snapshot` (reads the rows that a large response of another live tool left out, without collecting again)
 - `check_file_signatures`
 - `check_file_signatures_batch`
 - `list_running_processes`

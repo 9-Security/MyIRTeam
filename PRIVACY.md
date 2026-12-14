@@ -66,6 +66,7 @@ tools expose parameters.
 | `get_forensic_context` | Host identifier, tool versions, configured paths | Environment metadata only |
 | `collect_autoruns` (`view="full"`) | Raw Autorunsc TSV: paths, command lines, registry locations, publishers | Full Sysinternals text returned; prefer `view="summary"` and `read_autoruns_snapshot` paging (`CLAUDE.md`) |
 | `collect_autoruns` (`view="summary"`), `read_autoruns_snapshot` | Autorun rows: paths, command lines, registry values, image paths | Snapshot parse limit `MAX_SNAPSHOT_ROWS` = 50,000 rows; paging `limit` 1–500 (`MAX_PAGE_LIMIT`) |
+| `read_live_snapshot` | The same values as the tool that made the snapshot | Responses over `MAX_RESPONSE_CHARS` = 40,000 characters return their first rows; the full rows stay in server memory only (at most 16 snapshots) and are read in pages |
 | `check_file_signatures`, `check_file_signatures_batch` | Sigcheck text: paths, hashes, publisher strings, signature status | Batch at most `MAX_BATCH_FILES` = 32 paths |
 | `list_running_processes` | Process names, PIDs, image paths, command lines, user names | `process_identifiers` optional filter of at most `MAX_IDENTIFIER_COUNT` = 64 names; with no filter, all running processes (no row cap) |
 | `list_network_connections` | IP addresses, ports, process names, connection state | Raw Tcpvcon CSV (`-a`, `-c`, `-n`; no VirusTotal switches) |
@@ -120,7 +121,8 @@ With `work_on_copy=False`, IR_Collect may leave derived CSVs in the source
 artifact folder (see section 1).
 
 Several tools still return **complete textual output** for their scope in the
-Evidence Envelope rather than a shaped JSON cap:
+Evidence Envelope. Only the first part is in the response when it is large; the rest is
+available through `read_live_snapshot`:
 
 - `collect_autoruns` with `view="full"` returns the full Autorunsc TSV;
 - `check_file_signatures`, `check_file_signatures_batch`, `list_network_connections`,

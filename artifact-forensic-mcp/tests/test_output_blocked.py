@@ -60,6 +60,17 @@ def main() -> None:
 
         # A scanner that only looks at the file delays the result.
         write("result.csv")
+        partial = common.read_csv_outputs(run, 10, observed_outputs=["result.csv", "gone.csv"])
+        assert partial["record_count"] == 1 and not partial["scan_complete"]
+        assert partial["output_blocked"] == [{"name": "gone.csv", "state": "removed"}]
+        message = common.output_blocked_message("Tool", [{"name": "timeline.jsonl", "state": "missing"}], run)
+        assert "cause is unknown" in message and "priority lead" not in message
+        try:
+            common.wait_for_output(run / "never_created.jsonl")
+        except common.OutputBlockedError as exc:
+            assert exc.blocked["state"] == "missing"
+        else:
+            raise AssertionError("missing output was accepted")
         parsed = with_opener({"result.csv": 5}, rows)
         assert parsed["record_count"] == 1 and parsed["output_blocked"] == [] and parsed["scan_complete"], parsed
 

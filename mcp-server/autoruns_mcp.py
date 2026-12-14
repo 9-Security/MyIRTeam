@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 import ctypes
 from datetime import datetime
 import hashlib
@@ -15,7 +16,8 @@ from typing import Any
 SERVER_INSTRUCTIONS = (
     "MyIRTeam local-forensic provides bounded live Windows host evidence, not verdicts. "
     "Use it only after myirteam-core resolves a workflow. Evidence Envelope v1 is "
-    "the default. Never replace a failed call with Shell, PowerShell, Python, or "
+    "the default. When a response has data.paging, read the rest with read_live_snapshot. "
+    "Never replace a failed call with Shell, PowerShell, Python, or "
     "a direct forensic CLI."
 )
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -57,6 +59,7 @@ from local_forensic.common import (  # noqa: F401
     bounded_capture,
     current_host_identifier,
     decode_output,
+    is_elevated,
     sha256_file,
     utc_now,
 )
@@ -74,6 +77,7 @@ from local_forensic.powershell_scripts import (
     PS_LIST_SERVICES,
     PS_LIST_WMI_SUBSCRIPTIONS,
 )
+from local_forensic import paging
 from local_forensic.validation import (  # noqa: F401
     normalize_event_ids,
     normalize_file_path,
@@ -96,6 +100,14 @@ from myirteam_common.tool_pins import (
 
 LEDGER = EvidenceLedger("local-forensic")
 AUTORUNS_SNAPSHOTS = autoruns_view.AutorunsSnapshotStore()
+LIVE_SNAPSHOTS = paging.LiveSnapshotStore()
+# Windows leaves rows or values out of these without an error when the account is not elevated.
+ELEVATION_TOOLS = frozenset({
+    "build_process_tree_snapshot", "collect_autoruns", "collect_network_context", "list_loaded_dlls",
+    "list_open_handles", "list_running_processes", "list_scheduled_tasks",
+})
+# These have their own paging over an Autoruns snapshot, or return a page already.
+SELF_PAGED_TOOLS = frozenset({"collect_autoruns", "read_autoruns_snapshot", "read_live_snapshot"})
 
 
 TOOLS_DIR = BASE_DIR / "Sysinternals Suite"
@@ -134,6 +146,11 @@ def local_response(
     target_identifier: str = "",
     snapshot_id: str | None = None,
 ) -> Any:
+    if tool_name in ELEVATION_TOOLS and isinstance(data, dict) and "error" not in data and not is_elevated():
+        data = {**data, "not_elevated": True}
+    if response_format == EVIDENCE_RESPONSE_FORMAT and tool_name not in SELF_PAGED_TOOLS:
+        data, live_snapshot_id = paging.fit_response(LIVE_SNAPSHOTS, tool_name, data)
+        snapshot_id = snapshot_id or live_snapshot_id
     return format_tool_response(
         response_format,
         tool=f"local-forensic/{tool_name}",
@@ -334,6 +351,9 @@ def collect_event_log_internal(
     max_events: int,
 ) -> dict[str, Any]:
     normalized_channel = channel.strip().lower()
+    # The full log name is accepted too.
+    full_names = {name.lower(): key for key, name in ALLOWED_EVENT_CHANNELS.items()}
+    normalized_channel = full_names.get(normalized_channel, normalized_channel)
     if normalized_channel not in ALLOWED_EVENT_CHANNELS:
         return {
             "error": "Unsupported event channel.",
@@ -362,6 +382,10 @@ def collect_event_log_internal(
         },
         timeout_seconds=180,
     )
+    events = result.get("events") if isinstance(result, dict) else None
+    if isinstance(events, list):
+        counts = Counter(str(event.get("event_id")) for event in events if isinstance(event, dict))
+        result = {**result, "event_id_counts": dict(counts.most_common())}
     return {
         "schema_version": "1.0",
         "collected_at_utc": utc_now(),
@@ -672,12 +696,57 @@ def read_autoruns_snapshot(
         category=str(category or "")[:128],
         flagged_only=bool(flagged_only),
     )
+    if response_format == EVIDENCE_RESPONSE_FORMAT:
+        fitting = paging.take_rows(page["rows"], paging.MAX_RESPONSE_CHARS, paging.PAGE_STRING_CHARS, limit)
+        if len(fitting) < len(page["rows"]):
+            page.update(rows=fitting, returned=len(fitting), next_offset=offset + len(fitting))
     return local_response(
         response_format,
         "read_autoruns_snapshot",
         page,
         snapshot_id=normalized_id,
     )
+
+
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
+@audited(LEDGER)
+def read_live_snapshot(
+    snapshot_id: str,
+    section: str,
+    offset: int = 0,
+    limit: int = 200,
+    contains: str = "",
+    response_format: str = EVIDENCE_RESPONSE_FORMAT,
+) -> Any:
+    """Read the rows that another live tool left out. When a response has data.paging,
+    pass its live_snapshot_id and a section from incomplete_sections, and continue with
+    next_offset. contains keeps only rows with that text in any value (case-insensitive).
+    Does NOT query the host again. Snapshots are kept in this server process only (the 16
+    most recent); if one is gone, call the original tool again.
+    Set response_format='evidence_v1' for the common Evidence Envelope."""
+    normalized_id = str(snapshot_id or "").strip()
+    error = None
+    if not paging.SNAPSHOT_ID_RE.fullmatch(normalized_id):
+        error = {"error": "snapshot_id must be a live_snapshot_id from data.paging of another live tool."}
+    elif not isinstance(offset, int) or offset < 0:
+        error = {"error": "offset must be >= 0."}
+    elif not isinstance(limit, int) or not 1 <= limit <= paging.MAX_PAGE_ROWS:
+        error = {"error": f"limit must be between 1 and {paging.MAX_PAGE_ROWS}."}
+    if error:
+        return local_response(response_format, "read_live_snapshot", error)
+    snapshot = LIVE_SNAPSHOTS.get(normalized_id)
+    if snapshot is None:
+        error = {
+            "error": "This live snapshot is not available in this server process (evicted, or the server "
+            "restarted). Call the original tool again; do not mix rows of different snapshots.",
+            "code": "LIVE_SNAPSHOT_NOT_FOUND",
+        }
+    elif section not in snapshot["sections"]:
+        error = {"error": "Unknown section.", "available_sections": sorted(snapshot["sections"])}
+    if error or snapshot is None:
+        return local_response(response_format, "read_live_snapshot", error, snapshot_id=normalized_id)
+    page = paging.read_page(snapshot, normalized_id, section, offset, limit, str(contains or "")[:256])
+    return local_response(response_format, "read_live_snapshot", page, snapshot_id=normalized_id)
 
 
 SIGCHECK_OK_EXIT_CODES = frozenset({0, 1})
@@ -1074,7 +1143,10 @@ def list_services(
     )
     if isinstance(rows, dict) and "error" in rows:
         return local_response(response_format, "list_services", rows)
-    if isinstance(rows, dict):
+    metadata = rows if isinstance(rows, dict) and "services" in rows else {}
+    if metadata:
+        rows = metadata["services"]
+    elif isinstance(rows, dict):
         rows = [rows]
     rows = rows if isinstance(rows, list) else []
     response = {
@@ -1082,6 +1154,9 @@ def list_services(
         "collected_at_utc": utc_now(),
         "filters": names,
         "service_count": len(rows),
+        "total_count": metadata.get("total_count", len(rows)),
+        "truncated": metadata.get("truncated", False),
+        "errors": metadata.get("errors", []),
         "services": rows,
     }
     return local_response(response_format, "list_services", response)
@@ -1113,7 +1188,10 @@ def list_scheduled_tasks(
     )
     if isinstance(rows, dict) and "error" in rows:
         return local_response(response_format, "list_scheduled_tasks", rows)
-    if isinstance(rows, dict):
+    metadata = rows if isinstance(rows, dict) and "tasks" in rows else {}
+    if metadata:
+        rows = metadata["tasks"]
+    elif isinstance(rows, dict):
         rows = [rows]
     rows = rows if isinstance(rows, list) else []
     response = {
@@ -1121,6 +1199,9 @@ def list_scheduled_tasks(
         "collected_at_utc": utc_now(),
         "filters": names,
         "task_count": len(rows),
+        "total_count": metadata.get("total_count", len(rows)),
+        "truncated": metadata.get("truncated", False),
+        "errors": metadata.get("errors", []),
         "tasks": rows,
     }
     return local_response(response_format, "list_scheduled_tasks", response)

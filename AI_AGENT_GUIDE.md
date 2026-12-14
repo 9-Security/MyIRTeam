@@ -294,7 +294,9 @@ change, RDP, Defender, WMI, or log-clearing events.
 
 1. `get_forensic_context`.
 2. `collect_ir_event_bundle`; without a specified time range use the last 24
-   hours. Use `collect_event_log_events` for targeted needs.
+   hours. Use `collect_event_log_events` for targeted needs. Events are newest
+   first; when a response has `data.paging`, read the rest of the same snapshot
+   with `read_live_snapshot` (a section, `next_offset`, and optional `contains`).
 3. Follow the leads into services, tasks, WMI, Defender, accounts, or the current
    network context.
 4. Correlate in UTC: Event → Account → Process/CommandLine → Persistence/File →
@@ -578,3 +580,5 @@ MyIRTeam provides only the Evidence Envelope adapter (`myirteam_common/ledger.py
 
 An adapter may change command names or the UI, but not the evidence boundary,
 the tool error semantics, or the "leads are not verdicts" principle.
+
+For `windows_tree` EVTX, Hayabusa is required independently of EZ Tools parsing. Select EVTX enrichment directly even when the parser is unavailable or fails. Root collection markers alongside original Windows artifact paths form a `mixed` layout; analyze the reported Windows subtrees with artifact-forensic.

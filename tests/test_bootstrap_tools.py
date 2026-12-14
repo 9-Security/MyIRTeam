@@ -417,6 +417,37 @@ def run_network_fetcher(module: object, chunks: list[bytes], final_url: str, siz
 
 def test_network_fetcher_limits() -> None:
     module = load_bootstrap_module()
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from unittest.mock import patch
+
+    import bootstrap_lib as lib
+
+    class RetryOpener:
+        calls = 0
+
+        def open(self, request, timeout):
+            assert timeout == 60
+            self.calls += 1
+            if self.calls == 1:
+                raise TimeoutError("synthetic timeout")
+            return _FakeResponse([b"abc", b"def"], "https://example.invalid/archive.zip")
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        output = StringIO()
+        opener = RetryOpener()
+        with redirect_stdout(output), patch.object(lib.time, "monotonic", side_effect=range(0, 100, 3)):
+            path = lib.download_archive(opener, object(), Path(temp_dir) / "retry.zip", 6, lambda url: None, exact_size=True)
+        assert opener.calls == 2 and path.read_bytes() == b"abcdef"
+        assert "retrying once" in output.getvalue() and "Downloaded" in output.getvalue()
+        with patch.object(opener, "open", side_effect=TimeoutError("synthetic timeout")) as failing:
+            try:
+                lib.download_archive(opener, object(), path, 6, lambda url: None)
+            except OSError as exc:
+                assert "after one retry" in str(exc)
+            else:
+                raise AssertionError("timeout was ignored")
+            assert failing.call_count == 2
     asset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/x"
     assert run_network_fetcher(module, [b"abcd", b"ef"], asset, 6) == "ok"
     assert "exceeded" in run_network_fetcher(module, [b"abcd", b"efgh"], asset, 6)

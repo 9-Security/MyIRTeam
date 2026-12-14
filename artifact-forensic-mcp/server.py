@@ -425,6 +425,7 @@ def run_hayabusa(
     timeout: int | None = None,
     run_dir: Path | None = None,
     pins: ToolPins | _Unpinned,
+    observed_outputs: list[str] | None = None,
 ) -> tuple[int, str, str]:
     """Run Hayabusa; with ``run_dir``, output under it is bounded.
 
@@ -437,6 +438,8 @@ def run_hayabusa(
         execution = run_static_tool(
             cfg.exe_path, args, run_dir, limit, output_limit=MAX_HAYABUSA_OUTPUT_BYTES, pins=pins
         )
+        if observed_outputs is not None:
+            observed_outputs.extend(execution.get("observed_outputs", []))
         if execution["timed_out"]:
             raise subprocess.TimeoutExpired([str(cfg.exe_path), *args], limit)
         if execution["output_limited"]:
@@ -521,6 +524,7 @@ def run_static_tool(
     stderr_path = run_dir / "stderr.bin"
     timed_out = False
     output_limited = False
+    observed_outputs: set[str] = set()
     with (
         hold_verified(pins) as integrity,
         open(stdout_path, "wb") as stdout_handle,
@@ -538,6 +542,7 @@ def run_static_tool(
         )
         deadline = time.monotonic() + timeout
         while process.poll() is None:
+            observed_outputs.update(_final_output_names(run_dir))
             output_size = _tree_bytes(run_dir)
             if output_size > disk_limit or _stream_bytes(run_dir) > MAX_STATIC_OUTPUT_BYTES:
                 output_limited = True
@@ -549,6 +554,8 @@ def run_static_tool(
                 break
             time.sleep(0.05)
         exit_code = process.wait(timeout=10)
+
+    observed_outputs.update(_final_output_names(run_dir))
 
     if _tree_bytes(run_dir) > disk_limit or _stream_bytes(run_dir) > MAX_STATIC_OUTPUT_BYTES:
         # A burst just before exit can pass a limit between two polls.
@@ -562,7 +569,17 @@ def run_static_tool(
         "stderr": decode_output(stderr_bytes),
         "timed_out": timed_out,
         "output_limited": output_limited,
+        "observed_outputs": sorted(observed_outputs),
     }
+
+
+def _final_output_names(run_dir: Path) -> list[str]:
+    """Track final CSV and timeline names only, excluding tool temporary files."""
+    try:
+        return [path.name for path in run_dir.iterdir()
+                if path.suffix.lower() == ".csv" or path.name == "timeline.jsonl"]
+    except OSError:
+        return []
 
 
 def paging_warnings(parsed: dict[str, Any], record_limit: int) -> list[str]:
@@ -688,6 +705,7 @@ def parse_windows_artifact_with_eztools_impl(
             record_limit,
             selection,
             time_budget_seconds=float(cfg.static_timeout),
+            observed_outputs=execution.get("observed_outputs", []),
         )
         source_digest_after = sha256_file(source)
         if parsed["output_blocked"] and not parsed["record_count"]:
@@ -698,8 +716,11 @@ def parse_windows_artifact_with_eztools_impl(
             }
         if not parsed["output_files"]:
             detail = (execution["stderr"] or execution["stdout"]).strip()[:4000]
+            missing = [{"name": "*.csv", "state": "missing"}]
             return {
-                "error": f"{descriptor['label']} did not produce CSV output.",
+                "error": f"{descriptor['label']} did not produce CSV output. "
+                + output_blocked_message(descriptor["label"], missing, cfg.work_dir),
+                "output_blocked": missing,
                 "details": detail or f"exit code: {execution['exit_code']}",
                 "integrity": integrity,
             }
@@ -1012,11 +1033,15 @@ def analyze_evtx_with_hayabusa_impl(
             "standard",
             "-A",
         ]
-        exit_code, stdout, stderr = run_hayabusa(cfg, args, run_dir=run_dir, pins=hayabusa_pins(cfg))
+        observed_outputs: list[str] = []
+        exit_code, stdout, stderr = run_hayabusa(
+            cfg, args, run_dir=run_dir, pins=hayabusa_pins(cfg), observed_outputs=observed_outputs
+        )
         if not output_path.is_file():
             detail = (stderr or stdout).strip()[:4000]
-            if exit_code == 0:
-                missing = [{"name": output_path.name, "state": "removed"}]
+            if exit_code == 0 or output_path.name in observed_outputs:
+                state = "removed" if output_path.name in observed_outputs else "missing"
+                missing = [{"name": output_path.name, "state": state}]
                 return {
                     "error": output_blocked_message("Hayabusa", missing, cfg.work_dir),
                     "output_blocked": missing,
@@ -1035,7 +1060,7 @@ def analyze_evtx_with_hayabusa_impl(
                 },
             }
 
-        parsed = read_jsonl(output_path, record_limit, selection)
+        parsed = read_jsonl(output_path, record_limit, selection, observed=True)
         source_digest_after = sha256_file(source) if source_kind == "file" else None
         warnings: list[str] = []
         if exit_code != 0:

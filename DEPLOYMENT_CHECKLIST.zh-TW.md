@@ -71,7 +71,7 @@ Get-FileHash "<path>" -Algorithm SHA256
 
 | # | 工具 | 版本 | 放置路徑（相對專案根目錄） | Pin 環境變數 | ☐ |
 |---|---|---|---|---|---|
-| 3.1 | IR_Collect（實驗室也需要一份） | 0.29.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
+| 3.1 | IR_Collect（實驗室也需要一份） | 0.30.0 | `External Tools/IR_Collect/9SEC_EvidW.exe` | `IRCOLLECT_EXPECTED_SHA256` | ☐ |
 | 3.2 | Hayabusa | 3.10.0 | `External Tools/Hayabusa/hayabusa.exe` | `HAYABUSA_EXPECTED_SHA256` | ☐ |
 | 3.3 | EvtxECmd | 2026.11.0 | `External Tools/EZTools/EvtxECmd/EvtxECmd.exe` | `EVTXECMD_EXPECTED_SHA256` | ☐ |
 | 3.4 | PECmd | 2026.11.0 | `External Tools/EZTools/PECmd/PECmd.exe` | `PECMD_EXPECTED_SHA256` | ☐ |
@@ -91,8 +91,9 @@ Get-FileHash "<path>" -Algorithm SHA256
 - 實驗室分析不需要 Sysinternals；它只用於 `local-forensic` 即時調查，執行
   `Sysinternals Suite/` 中的 64 位元 `autorunsc64.exe`、`sigcheck64.exe`、`tcpvcon64.exe`
   與 `handle64.exe`（`python bootstrap_tools.py --install autorunsc sigcheck tcpvcon handle --accept-licenses`）。
-- 工具資料夾不可有多餘檔案：工具旁出現 DLL、`.manifest`、`.config` 或非預期資料夾時，
-  server 會拒絕執行。
+- 單一執行檔工具的資料夾不可有多餘檔案：工具旁出現 DLL、`.manifest`、`.config` 或非預期資料夾時，
+  server 會拒絕執行。EZ Tools 需要完整且已驗證的發行套件（包含相依檔案）；
+  請使用 `bootstrap_tools.py` 安裝。
 - 只有 Administrators、SYSTEM 與分析人員帳號可寫入 MyIRTeam 資料夾。非系統磁碟的根目錄
   通常允許 Authenticated Users 寫入，其他本機使用者可藉此在工具執行時放入 DLL；請移除
   MyIRTeam 資料夾繼承的寫入權限（`icacls` 或資料夾的「安全性」頁籤）。

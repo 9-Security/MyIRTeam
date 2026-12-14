@@ -449,6 +449,19 @@ def main() -> None:
         cfg = m.Config(exe_path=Path("nonexistent.exe"), evidence_roots=roots, work_dir=root / "work")
 
         (inside / "artifact.txt").write_text("synthetic", encoding="utf-8")
+        from unittest.mock import patch
+
+        def unreadable_walk(source, *, onerror, followlinks):
+            onerror(PermissionError(13, "Access denied", str(source / "unreadable")))
+            return iter(())
+
+        with patch("ir_collect.workspace.os.walk", unreadable_walk):
+            try:
+                m._safe_copy_evidence_tree(inside, root / "unreadable_copy")
+            except ValueError as exc:
+                assert str(inside / "unreadable") in str(exc)
+            else:
+                raise AssertionError("unreadable folder was silently omitted")
         copy_summary = m._safe_copy_evidence_tree(inside, root / "safe_copy")
         assert copy_summary["copied_file_count"] == 1
         assert copy_summary["copied_bytes"] == len("synthetic")

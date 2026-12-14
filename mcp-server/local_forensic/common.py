@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import os
 from datetime import datetime, timezone
@@ -17,6 +18,14 @@ MAX_CAPTURED_STDERR_BYTES = 1024 * 1024
 
 def current_host_identifier() -> str:
     return os.environ.get("COMPUTERNAME", "CURRENT_HOST") or "CURRENT_HOST"
+
+
+def is_elevated() -> bool:
+    """True when this process runs as administrator, or when Windows cannot tell."""
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())  # type: ignore[attr-defined,unused-ignore]
+    except (AttributeError, OSError):
+        return True
 
 
 def utc_now() -> str:

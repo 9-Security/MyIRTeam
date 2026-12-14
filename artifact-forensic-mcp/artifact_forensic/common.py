@@ -45,11 +45,11 @@ class OutputBlockedError(OSError):
     """Another program keeps or removed the output file that an analyzer just wrote."""
 
     def __init__(self, name: str, state: str) -> None:
-        super().__init__(f"{name} was {state} by another program on this analysis host")
+        super().__init__(f"{name} output state: {state}")
         self.blocked = {"name": name, "state": state}
 
 
-def wait_for_output(path: Path, deadline: float | None = None) -> None:
+def wait_for_output(path: Path, deadline: float | None = None, *, observed: bool = False) -> None:
     """Return when ``path`` can be read; raise OutputBlockedError when it stays locked or vanishes."""
     if deadline is None:
         deadline = time.monotonic() + OUTPUT_WAIT_SECONDS
@@ -59,7 +59,7 @@ def wait_for_output(path: Path, deadline: float | None = None) -> None:
             with open(path, "rb"):
                 return
         except FileNotFoundError:
-            raise OutputBlockedError(path.name, "removed") from None
+            raise OutputBlockedError(path.name, "removed" if denied or observed else "missing") from None
         except PermissionError:
             denied = True
         if denied and time.monotonic() >= deadline:
@@ -69,6 +69,11 @@ def wait_for_output(path: Path, deadline: float | None = None) -> None:
 
 def output_blocked_message(label: str, blocked: list[dict[str, str]], work_dir: Path) -> str:
     names = ", ".join(f"{item['name']} ({item['state']})" for item in blocked[:5])
+    if all(item["state"] == "missing" for item in blocked):
+        return (
+            f"{label} output is missing: {names}. The cause is unknown; antivirus is one possibility, "
+            "so check its history. This result is incomplete, never evidence of absence."
+        )
     return (
         f"Another program on this analysis host, most likely the antivirus, blocked the output of {label}: "
         f"{names}. The source evidence is unchanged, but this result is incomplete and never shows that "
@@ -94,6 +99,7 @@ def read_csv_outputs(
     max_records: int,
     selection: RowSelection | None = None,
     time_budget_seconds: float | None = None,
+    observed_outputs: list[str] | None = None,
 ) -> dict[str, Any]:
     """Read bounded rows from one or more EZ Tools CSV outputs.
 
@@ -105,7 +111,11 @@ def read_csv_outputs(
     """
     selection = selection or RowSelection()
     deadline = None if time_budget_seconds is None else time.monotonic() + time_budget_seconds
-    output_files = sorted(run_dir.glob("*.csv"), key=lambda item: item.name.lower())
+    output_files = sorted(
+        set(run_dir.glob("*.csv")) | {run_dir / name for name in (observed_outputs or [])
+                                     if Path(name).name == name and name.lower().endswith(".csv")},
+        key=lambda item: item.name.lower(),
+    )
     records: list[dict[str, Any]] = []
     shortened_rows: list[int] = []
     errors: list[str] = []
@@ -120,7 +130,7 @@ def read_csv_outputs(
         if not scan_complete:
             break
         try:
-            wait_for_output(path, blocked_deadline)
+            wait_for_output(path, blocked_deadline, observed=True)
             file_summaries.append({"name": path.name, "size_bytes": path.stat().st_size})
             with open(path, "r", encoding="utf-8-sig", errors="replace", newline="") as handle:
                 reader = csv.reader(_bounded_lines(handle))
@@ -323,6 +333,8 @@ def read_jsonl(
     path: Path,
     max_records: int,
     selection: RowSelection | None = None,
+    *,
+    observed: bool = False,
 ) -> dict[str, Any]:
     """Read bounded JSON object rows; ``selection`` works as in read_csv_outputs."""
     selection = selection or RowSelection()
@@ -333,7 +345,7 @@ def read_jsonl(
     line_count = 0
     seen_fields: set[str] = set()
     title_counter = RuleTitleCounter()
-    wait_for_output(path)
+    wait_for_output(path, observed=observed)
     with open(path, "rb") as handle:
         for line_number, raw_line in enumerate(handle, start=1):
             line_count += 1
