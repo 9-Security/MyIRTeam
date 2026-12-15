@@ -575,15 +575,16 @@ def main() -> None:
                 }
             if path.name == "RECmd.exe":
                 source_hive = Path(args[1])
+                assert source_hive.name == "hive.dat", source_hive
                 registry_companion_observations.append(
                     (
-                        (source_hive.parent / "SYSTEM.LOG1").is_file(),
-                        (source_hive.parent / "SYSTEM.LOG2").is_file(),
+                        (source_hive.parent / f"{source_hive.name}.LOG1").is_file(),
+                        (source_hive.parent / f"{source_hive.name}.LOG2").is_file(),
                     )
                 )
                 run_dir.mkdir(parents=True, exist_ok=False)
                 (run_dir / "result.csv").write_text(
-                    "Hive,KeyPath,ValueName\nSYSTEM,ControlSet001\\Services,AnonValue\n",
+                    f"HivePath,Hive,KeyPath,ValueName\n{source_hive},SYSTEM,ControlSet001\\Services,AnonValue\n",
                     encoding="utf-8",
                 )
                 return {
@@ -676,7 +677,29 @@ def main() -> None:
             )
             assert registry_result["status"] == "SUCCESS", registry_result
             assert registry_result["record_count"] == 1
+            assert registry_result["records"][0]["HivePath"] == (
+                f"{enrichment_archive.resolve()}::ANON/Registry/SYSTEM"
+            ), registry_result["records"]
             assert registry_result["registry_transaction_logs_requested"] is True
+            assert registry_result["registry_transaction_logs_applied"] is False
+            assert registry_result["provenance"]["registry_transaction_logs_applied"] is False
+            assert registry_result["provenance"]["analyzed_copy_sha256"] == (
+                registry_result["input"]["member_sha256_before"]
+            )
+            assert [
+                row["path"] for row in registry_result["input"]["transaction_logs"]
+            ] == [
+                f"{enrichment_archive.resolve()}::ANON/Registry/SYSTEM.LOG1",
+                f"{enrichment_archive.resolve()}::ANON/Registry/SYSTEM.LOG2",
+            ]
+            assert [
+                row["path"] for row in registry_result["provenance"]["transaction_logs"]
+            ] == [
+                f"{enrichment_archive.resolve()}::ANON/Registry/SYSTEM.LOG1",
+                f"{enrichment_archive.resolve()}::ANON/Registry/SYSTEM.LOG2",
+            ]
+            assert str(cfg.work_dir) not in json.dumps(registry_result)
+            assert "internal work directory" not in json.dumps(registry_result)
             assert "--nl" not in static_args[-1][1]
             assert registry_result["artifact_coverage"]["registry"]["parse_status"] == "PARSED"
             assert registry_result["artifact_coverage"]["registry"]["companion_member_count"] == 2

@@ -391,15 +391,12 @@ def check_archive_cleanup_on_crash(m: types.ModuleType, cfg: Any, files: dict[st
         raise KeyError("unexpected")
 
     before = set(cfg.work_dir.glob("archive_member_*")) if cfg.work_dir.exists() else set()
-    try:
-        m.run_archive_member_analysis_impl(
-            cfg, str(files["zip"]), "HOST/sample.bin", crashing,
-            analysis_mode="test", coverage_type="test",
-        )
-    except KeyError:
-        pass
-    else:
-        raise AssertionError("the analyzer's exception must propagate")
+    result = m.run_archive_member_analysis_impl(
+        cfg, str(files["zip"]), "HOST/sample.bin", crashing,
+        analysis_mode="test", coverage_type="test",
+    )
+    assert "unexpected" in result["error"]
+    assert result["private_cleanup_complete"] is False
     assert set(cfg.work_dir.glob("archive_member_*")) == before
 
     # An interrupt during the ZIP re-hash after analysis also removes the copies.
@@ -506,11 +503,20 @@ def check_eztools(m: types.ModuleType, cfg: Any, files: dict[str, Path]) -> None
             m.RECMD_PROFILES = {"test": ("Test.reb", digest)}
             registry = m.parse_windows_artifact_with_eztools_impl(cfg, str(registry_hive), "registry", "TEST")
             assert registry["status"] == "SUCCESS" and registry["provenance"]["profile_sha256"] == digest
-            assert "--nl" in seen[-1][1], "transaction logs are not replayed unless requested"
-            m.parse_windows_artifact_with_eztools_impl(
-                cfg, str(registry_hive), "registry", "test", use_registry_transaction_logs=True
-            )
-            assert "--nl" not in seen[-1][1]
+            assert registry["provenance"]["analyzed_copy"] is True
+            assert registry["provenance"]["analyzed_copy_sha256"] == registry["input"]["sha256_before"]
+            assert Path(seen[-1][1][1]) != registry_hive.resolve(), "hive must be parsed from a private copy"
+            assert Path(seen[-1][1][1]).name == "hive.dat", seen[-1][1][1]
+            assert "--nl" in seen[-1][1], "no transaction logs beside hive must keep --nl"
+            registry_log = registry_hive.with_name(registry_hive.name + ".LOG1")
+            try:
+                registry_log.write_bytes(b"HvLE")
+                with_log = m.parse_windows_artifact_with_eztools_impl(cfg, str(registry_hive), "registry", "test")
+                assert "--nl" not in seen[-1][1]
+                assert with_log["registry_transaction_logs_requested"] is True
+                assert with_log["input"]["transaction_logs"][0]["path"] == str(registry_log.resolve())
+            finally:
+                registry_log.unlink(missing_ok=True)
         finally:
             m.DEFAULT_RECMD_BATCH_DIR, m.RECMD_PROFILES = original_dir, original_profiles
     finally:

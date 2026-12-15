@@ -470,10 +470,11 @@ Prefetch, Amcache, Registry, or NTFS artifact under the allowlist.
    ZIP digest, safety status, and artifact coverage.
 3. Use `parse_windows_artifact_with_eztools` for a standalone artifact and
    `parse_archive_member_with_eztools` for a ZIP member, choosing EvtxECmd, PECmd,
-   AmcacheParser, RECmd, or MFTECmd by `artifact_type`. Registry and Amcache may
-   additionally take only `.LOG1/.LOG2` files from the same directory with the
-   same hive name; RECmd and AmcacheParser replay transaction logs only when
-   companions are given explicitly, and mark it in the provenance.
+   AmcacheParser, RECmd, or MFTECmd by `artifact_type`. For Registry and Amcache,
+   standalone parsing runs on a private copy with vetted same-directory
+   `.LOG1/.LOG2` files, while ZIP-member parsing replays transaction logs only
+   when those same-directory companions are given explicitly; both record replay
+   status and log digests in provenance.
 4. Registry may use only the fixed `dfir`, `registry_aseps`, `system_aseps`,
    `software_aseps`, and `user_activity` profiles.
 5. Add Hayabusa, capa, or allowlisted YARA only when they would change the
@@ -583,3 +584,5 @@ An adapter may change command names or the UI, but not the evidence boundary,
 the tool error semantics, or the "leads are not verdicts" principle.
 
 For `windows_tree` EVTX, Hayabusa is required independently of EZ Tools parsing. Select EVTX enrichment directly even when the parser is unavailable or fails. Root collection markers alongside original Windows artifact paths form a `mixed` layout; analyze the reported Windows subtrees with artifact-forensic.
+
+Hive parsing falls back without logs only when the first run prints the bad-signature line in its anchored preamble or writes no CSV; never after timeout, output limit, or blocked output. Windows final-path checks fail closed on volumes without a drive letter or providers where `GetFinalPathNameByHandleW` fails. The work directory must not be readable by other users; Windows ACLs are inherited.

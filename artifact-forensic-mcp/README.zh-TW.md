@@ -14,8 +14,8 @@
 - `inventory_archive_members`：不解壓內容地盤點 allowlisted ZIP member、大小、CRC、壓縮比、候選 artifact 類型，以及 `PRESENT`／`NOT_OBSERVED`、可解析與被阻擋數量。
 - `verify_sha256_manifest`：驗證 `.sha256` sidecar 或 sha256sum manifest；所有 target 必須留在 evidence roots。
 - `inspect_binary_file`：不執行檔案，回傳格式、MD5／SHA-1／SHA-256、entropy、PE header／sections／overlay 與 bounded ASCII／UTF-16 strings。
-- `parse_windows_artifact_with_eztools`：依 `artifact_type` 選用 EvtxECmd（EVTX）、PECmd（Prefetch）、AmcacheParser、RECmd（Registry）或 MFTECmd（MFT／USN），回傳 bounded CSV facts。Registry 與 `Amcache.hve` 的回應以 `registry_hive_dirty` 表示 hive header 的兩個 sequence number 是否不同。dirty 的 `Amcache.hve`（AmcacheParser 以 `--nl` 執行，略過旁邊的 `.LOG1/.LOG2`）以及旁邊沒有 `.LOG1/.LOG2` 的 dirty Registry hive，結果為 `DEGRADED` 並附警告，因為資料列可能缺少最近的寫入。
-- `parse_archive_member_with_eztools`：只將一個明確 ZIP member 串流到內部暫存副本，經 Zip-Slip／symlink／加密／重名／大小／壓縮比檢查後交給同一組 EZ Tools；Registry 與 `Amcache.hve` 可明確加帶同目錄、同 hive 名稱的 `.LOG1/.LOG2`，此時 RECmd 與 AmcacheParser 才重播 transaction log（未提供時保留 `--nl`，dirty hive 依磁碟上的內容讀取，結果為 `DEGRADED` 並附警告），所有副本回傳前刪除並核對來源 ZIP 前後 SHA-256。
+- `parse_windows_artifact_with_eztools`：依 `artifact_type` 選用 EvtxECmd（EVTX）、PECmd（Prefetch）、AmcacheParser、RECmd（Registry）或 MFTECmd（MFT／USN），回傳 bounded CSV facts。Registry hive 與 `Amcache.hve` 會以僅內部使用的私有副本（固定中性檔名）解析，並一併複製同目錄中通過檢核的 `.LOG1/.LOG2`（檔名不分大小寫；須為非空、非連結、非硬連結且未超過檔案大小上限的一般檔案，複製前後以 SHA-256 核對；空的 log 靜默略過不警告）。有複製到通過檢核的 log 時，RECmd 與 AmcacheParser 不帶 `--nl` 執行（`registry_transaction_logs_requested` 為 true），僅當第一次執行在錨定的前導輸出區段印出完整 bad-signature 列或未產出 CSV，則退回只對 hive 副本加上 `--nl` 解析（`DEGRADED`），但第一次執行逾時、達輸出上限或輸出遭阻擋時不重試。`registry_transaction_logs_applied` 僅依解析器錨定前導區段內完整的已複製 log 名稱摘要及正數套用筆數確認重播，`registry_hive_dirty` 表示 hive header 的兩個 sequence number 是否不同，`provenance.analyzed_copy_sha256` 記錄私有 hive 副本的 SHA-256，`input.transaction_logs`／`provenance.transaction_logs` 記錄各 log 的路徑、大小與 SHA-256。dirty hive 若未確認完成重播，結果為 `DEGRADED` 並附警告，因為資料列可能缺少最近的寫入。
+- `parse_archive_member_with_eztools`：只將一個明確 ZIP member 串流到內部暫存副本，經 Zip-Slip／symlink／加密／重名／大小／壓縮比檢查後交給同一組 EZ Tools；Registry 與 `Amcache.hve` 可透過 `companion_member_paths` 明確加帶同目錄、同 hive 名稱的 `.LOG1/.LOG2`，非空且通過檢核的 companions 會不帶 `--nl` 執行（空的 companion 直接略過），僅當第一次執行的前導區段出現 bad-signature 列或未產出 CSV 時退回只對 hive 副本加上 `--nl`（`DEGRADED`），但第一次執行逾時、達輸出上限或輸出遭阻擋時不重試。`registry_transaction_logs_applied` 回報解析器輸出是否確認重播，`input.transaction_logs`／`provenance.transaction_logs` 只列出實際交給解析器的 log，`provenance.analyzed_copy_sha256` 記錄私有 hive 副本的 SHA-256，dirty hive 若未確認重播則為 `DEGRADED` 並附警告；所有副本回傳前嘗試刪除（若無法完成清理會附警告）並核對來源 ZIP 前後 SHA-256。
 - `inspect_archive_member_binary`：對單一安全 ZIP member 暫存副本執行 bounded binary／PE／strings 檢查。
 - `analyze_evtx_archive_member_with_hayabusa`：對單一安全 EVTX member 暫存副本產生 bounded Hayabusa leads（與 `analyze_evtx_with_hayabusa` 相同，使用 Hayabusa `-A` / `--enable-all-rules`）。
 - `analyze_archive_member_with_capa`、`scan_archive_member_with_yara`：對單一安全檔案 member 暫存副本執行 capa 或 allowlisted YARA 靜態補證。
@@ -27,6 +27,8 @@
 所有工具預設使用 `response_format="evidence_v1"`。`response_format="legacy"`
 已預設關閉，僅在 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 時作舊 client
 暫時相容。
+
+獨立 EZ Tools 與 ZIP-member 工具在建立私有目錄後，會於回傳資料提供 `private_cleanup_complete`。此欄位涵蓋該次呼叫使用的 hive 副本、解析器輸出及 ZIP 解壓目錄。`false` 表示私有副本可能仍留存；警告會指出副本，但不揭露其路徑。若驗證錯誤發生於建立任何私有目錄之前，則不提供此欄位。只有清理成功時，才表示副本已刪除。
 
 ## 必要設定
 
@@ -45,7 +47,9 @@ YARA_RULE_ROOTS=yara-rules
 - `registry`：單一 hive，只能選固定且已驗證的 RECmd profile。
 - `ntfs`：MFTECmd 支援的 `$MFT`、`$J`、`$Boot`、`$SDS` 或 `$I30` artifact。
 
-`ARTIFACT_EVIDENCE_ROOTS` 與 `YARA_RULE_ROOTS` 可用作業系統 path separator 設定多個根目錄。未設定對應 allowlist 時分析一律拒絕。另可用 `ARTIFACT_WORK_DIR`、`HAYABUSA_TIMEOUT`、`STATIC_ANALYSIS_TIMEOUT`、`ARTIFACT_MAX_FILE_BYTES`、`ARTIFACT_MAX_ARCHIVE_BYTES` 與 `ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES` 控制暫存、逾時與檔案上限；每次執行的 member 副本與衍生輸出會在回傳前刪除。
+`ARTIFACT_EVIDENCE_ROOTS` 與 `YARA_RULE_ROOTS` 可用作業系統 path separator 設定多個根目錄。未設定對應 allowlist 時分析一律拒絕。另可用 `ARTIFACT_WORK_DIR`、`HAYABUSA_TIMEOUT`、`STATIC_ANALYSIS_TIMEOUT`、`ARTIFACT_MAX_FILE_BYTES`、`ARTIFACT_MAX_ARCHIVE_BYTES` 與 `ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES` 控制暫存、逾時與檔案上限；每次執行的 member 副本與衍生輸出會在回傳前嘗試刪除。
+
+`ARTIFACT_WORK_DIR` 會存放每次執行的暫存副本與衍生輸出，因此須保留足夠的可用暫存空間，以容納一份 Registry hive 或 `Amcache.hve` 加上最多兩個 transaction log（若是 ZIP member，另須先容納解壓後的 member 與所選 companions，再建立私有 hive 副本）以及衍生的 CSV 輸出。在 POSIX 系統上，每次執行的私有資料夾與複製檔案會以僅限擁有者存取的權限（`0o700` 與 `0o600`）建立；在 Windows 上則沿用 `ARTIFACT_WORK_DIR` 繼承的 ACL，因此應將 `ARTIFACT_WORK_DIR` 設為其他使用者不可讀取。
 
 **分析主機上的防毒軟體。** EZ Tools 與 Hayabusa 會把攻擊者留在日誌中的內容（例如 PowerShell
 腳本）寫進工作資料夾的檔案，防毒軟體可能把該檔案移除。此時結果會有 `output_blocked`，列出每個檔案與狀態
@@ -61,6 +65,8 @@ YARA_RULE_ROOTS=yara-rules
 
 Hayabusa、capa、YARA 與 YARA-X 由各自原專案授權；此目錄只提供受限的 MCP 整合層。
 
+Windows 開啟的檔案 handle 最終路徑必須位於證據根目錄內，交易日誌也必須與 hive 同目錄。POSIX 會比對檔案描述元與 `lstat` 的 device/inode；尚無法完全防止執行期間上層目錄遭替換。
+
 ## 程式結構
 
 | 位置 | 內容 |
@@ -75,6 +81,9 @@ Hayabusa、capa、YARA 與 YARA-X 由各自原專案授權；此目錄只提供�
 | `artifact_forensic/integrity.py` | 分析器完整性、版本探測、YARA backend 選擇 |
 | `artifact_forensic/inventory.py` | 證據資料夾與 ZIP 盤點 |
 | `artifact_forensic/archive.py` | ZIP member 受限抽取與隔離副本分析 |
+| `artifact_forensic/hive_text.py` | 診斷中私有路徑的遮蔽與文字長度限制 |
+| `artifact_forensic/eztools.py` | EZ Tools 描述器、CLI 參數、CSV 來源路徑改寫、警告、回應組裝與私有路徑清理 |
+| `artifact_forensic/hive_copy.py` | Hive 私有副本、POSIX 權限、final-path 檢查、transaction log 檢核、可驗證清理、重播確認與 dirty hive 警告 |
 | `artifact_forensic/shaping.py` | capa／YARA-X 輸出整形 |
 
 `server.py` 會重新匯出子模組名稱以維持相容；測試或維運若需替換執行期狀態（例如 `CONFIG`、`run_static_tool`），這些名稱刻意保留在 `server.py`。新增會執行外部程式或讀取 `CONFIG` 的函式時，請放在 `server.py`。
@@ -87,3 +96,5 @@ python -B tests\e2e_static_tools.py
 ```
 
 第二個測試會以 locally installed、已 pin 的 `yr.exe` 掃描 `tests/fixtures` 的無害固定字串與 ZIP member，並動態建立一個匿名、最小 NTFS FILE record ZIP，驗證 `MFT_Dump.bin` 經安全 member 副本交給 MFTECmd；工具未安裝時會 `SKIP`，且不讀取使用者證據或執行樣本。
+
+Windows final-path 驗證對沒有磁碟機代號的磁碟區，或 `GetFinalPathNameByHandleW` 失敗的 provider，一律拒絕。工作目錄不得讓其他使用者讀取；Windows ACL 採繼承方式。私有副本雜湊與複製前來源雜湊不符時拒絕解析。清理狀態涵蓋內層 hive 與 CSV 目錄。

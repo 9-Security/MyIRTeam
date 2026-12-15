@@ -158,7 +158,7 @@ resolver 在 `resolution.resolved_input_kind` 回報輸入類型，並以 `input
 
 1. `get_artifact_forensic_info` 驗證 parser 版本與 SHA-256。
 2. Standalone artifact 用 `inventory_evidence_path` 記錄來源大小、時間與 SHA-256；ZIP member 先用 `inventory_archive_members` 確認精確且唯一的 member、來源 ZIP digest、安全狀態與 artifact coverage。
-3. Standalone 用 `parse_windows_artifact_with_eztools`；ZIP member 用 `parse_archive_member_with_eztools`，依 `artifact_type` 選用 EvtxECmd、PECmd、AmcacheParser、RECmd 或 MFTECmd。Registry 與 Amcache 只可額外指定同目錄、同 hive 名稱的 `.LOG1/.LOG2`；有明確 companions 時 RECmd 與 AmcacheParser 才重播 transaction log，並在 provenance 標記。
+3. Standalone 用 `parse_windows_artifact_with_eztools`；ZIP member 用 `parse_archive_member_with_eztools`，依 `artifact_type` 選用 EvtxECmd、PECmd、AmcacheParser、RECmd 或 MFTECmd。針對 Registry 與 Amcache，standalone 解析會以私有副本搭配經檢核的同目錄 `.LOG1/.LOG2` 執行，而 ZIP member 僅在明確指定同目錄 companions 時才重播 transaction log；兩者皆於 provenance 記錄重播狀態與 log 雜湊。
 4. Registry 只能使用固定的 `dfir`、`registry_aseps`、`system_aseps`、`software_aseps`、`user_activity` profile。
 5. 只有會改變判讀時才補 Hayabusa、capa 或 allowlisted YARA；standalone 與 ZIP member 必須使用各自對應工具。最後由主 AI agent 做因果與反證覆核。
 
@@ -233,3 +233,5 @@ Ledger 是保管鏈 metadata，不是報告；對話報告仍只回在聊天中�
 Adapter 可以改變命令名稱或 UI，但不得改變證據邊界、工具錯誤語意及「線索不是判決」原則。
 
 對於 `windows_tree` EVTX，無論 EZ Tools 解析結果如何，都必須執行 Hayabusa。即使解析器無法使用或失敗，也要直接選擇 EVTX 延伸分析。根目錄收集標記與 Windows 原始證物路徑並存時，屬於 `mixed` 佈局；請以 artifact-forensic 分析回報的 Windows 子樹。
+
+Hive 解析只在第一次執行的錨定前導區段出現 bad-signature 列或未寫出 CSV 時退回不使用 log；逾時、輸出上限或輸出遭阻擋時不重試。Windows final-path 驗證對無磁碟機代號的磁碟區或 `GetFinalPathNameByHandleW` 失敗的 provider 一律拒絕。工作目錄不得供其他使用者讀取；Windows ACL 採繼承方式。

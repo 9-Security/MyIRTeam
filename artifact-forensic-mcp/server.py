@@ -122,7 +122,6 @@ from artifact_forensic.budget import (  # noqa: F401
 )
 from artifact_forensic.paths import (  # noqa: F401
     archive_member_candidate_types,
-    hive_logs_beside,
     is_under_roots,
     normalize_archive_member,
     select_zip_member,
@@ -136,6 +135,33 @@ from artifact_forensic.paths import (  # noqa: F401
     validate_rule_files,
     validate_zip_member_info,
     zip_info_is_symlink,
+)
+from artifact_forensic.hive_copy import (  # noqa: F401
+    PRIVATE_COPY_MARKER,
+    CopiedTransactionLog,
+    HiveCopy,
+    console_applied_transaction_logs,
+    console_reports_bad_transaction_log,
+    dirty_hive_warning,
+    prepare_hive_copy,
+    remove_private_dir,
+    verify_original_logs_unchanged,
+)
+from artifact_forensic.eztools import (  # noqa: F401
+    HIVE_SOURCE_PATH_COLUMNS,
+    _finalize_eztool_cleanup,
+    apply_cleanup_warning,
+    build_eztool_response,
+    build_eztool_success_response,
+    eztool_args,
+    eztool_descriptor,
+    eztool_missing_output_error,
+    eztool_path_replacements,
+    eztool_warnings,
+    hive_csv_rewrites,
+    paging_warnings,
+    sanitize_response_fields,
+    should_retry_hive_without_logs,
 )
 from artifact_forensic.binary import (  # noqa: F401
     detect_file_format,
@@ -183,6 +209,7 @@ from artifact_forensic.archive import (  # noqa: F401
     extract_archive_member_copies,
     inspect_archive_member_binary_impl,
     run_archive_member_analysis_impl,
+    run_archive_member_analysis_with_target_impl,
     stream_archive_member_copy,
     validate_archive_companion_paths,
 )
@@ -192,7 +219,6 @@ from artifact_forensic.shaping import (  # noqa: F401
 )
 
 LEDGER = EvidenceLedger("artifact-forensic")
-
 
 SERVER_INSTRUCTIONS = (
     "MyIRTeam artifact-forensic reads only allowlisted offline Windows artifacts and "
@@ -260,7 +286,6 @@ RECMD_PROFILES = {
     "software_aseps": ("SoftwareASEPs.reb", BUNDLED_RECMD_SOFTWARE_ASEPS_PROFILE_SHA256),
     "user_activity": ("UserActivity.reb", BUNDLED_RECMD_USER_ACTIVITY_PROFILE_SHA256),
 }
-
 
 def load_config() -> Config:
     roots: list[Path] = []
@@ -412,13 +437,10 @@ def load_config() -> Config:
         max_archive_member_bytes=max_archive_member_bytes,
     )
 
-
 CONFIG = load_config()
-
 
 class HayabusaOutputLimitError(Exception):
     """Hayabusa wrote more than MAX_HAYABUSA_OUTPUT_BYTES and was stopped."""
-
 
 def run_hayabusa(
     cfg: Config,
@@ -464,7 +486,6 @@ def run_hayabusa(
         )
     return completed.returncode, decode_output(completed.stdout), decode_output(completed.stderr)
 
-
 def _tree_bytes(run_dir: Path) -> int:
     """Bytes of the files under run_dir; a file that cannot be read is skipped,
     not the whole count, so one failed stat does not skip the limit check."""
@@ -481,7 +502,6 @@ def _tree_bytes(run_dir: Path) -> int:
             continue
     return total
 
-
 def _stream_bytes(run_dir: Path) -> int:
     total = 0
     for name in ("stdout.bin", "stderr.bin"):
@@ -491,13 +511,11 @@ def _stream_bytes(run_dir: Path) -> int:
             continue
     return total
 
-
 def _read_prefix(path: Path, limit: int) -> bytes:
     if limit <= 0:
         return b""
     with open(path, "rb") as handle:
         return handle.read(limit)
-
 
 def run_static_tool(
     path: Path,
@@ -574,7 +592,6 @@ def run_static_tool(
         "observed_outputs": sorted(observed_outputs),
     }
 
-
 def _final_output_names(run_dir: Path) -> list[str]:
     """Track final CSV and timeline names only, excluding tool temporary files."""
     try:
@@ -583,51 +600,175 @@ def _final_output_names(run_dir: Path) -> list[str]:
     except OSError:
         return []
 
+def _resolve_recmd_profile(profile: str) -> tuple[str, Path, str]:
+    normalized_profile = str(profile or "dfir").strip().lower()
+    batch_spec = RECMD_PROFILES.get(normalized_profile)
+    if batch_spec is None:
+        raise ValueError(f"profile must be one of: {', '.join(sorted(RECMD_PROFILES))}")
+    batch_name, expected_batch_sha256 = batch_spec
+    batch_path = (DEFAULT_RECMD_BATCH_DIR / batch_name).resolve()
+    if not batch_path.is_relative_to(DEFAULT_RECMD_BATCH_DIR.resolve()) or not batch_path.is_file():
+        raise ValueError(f"bundled RECmd profile is missing or unsafe: {batch_path}")
+    actual_batch_sha256 = sha256_file(batch_path)
+    if actual_batch_sha256.lower() != expected_batch_sha256.lower():
+        raise ValueError(f"bundled RECmd profile SHA-256 mismatch: {batch_path.name}")
+    return normalized_profile, batch_path, actual_batch_sha256
 
-def paging_warnings(parsed: dict[str, Any], record_limit: int) -> list[str]:
-    """Warnings for rows left out of this page, with the offset to continue from."""
-    if not parsed["truncated"]:
-        return []
-    following = parsed.get("next_record_offset")
-    if following is not None:
-        return [
-            f"Returned records were truncated at max_records={record_limit}; "
-            f"continue with record_offset={following}."
-        ]
-    unreachable = parsed.get("unreachable_record_count") or 0
-    if unreachable:
-        return [
-            f"{unreachable} matching record(s) lie beyond the largest record_offset; "
-            "narrow the request with contains_any."
-        ]
-    return []
-
-
-def eztool_descriptor(cfg: Config, artifact_type: str) -> dict[str, Any]:
-    normalized = str(artifact_type or "").strip().lower()
-    specs = {
-        "evtx": ("EvtxECmd", cfg.evtxecmd_exe_path, cfg.evtxecmd_expected_sha256),
-        "prefetch": ("PECmd", cfg.pecmd_exe_path, cfg.pecmd_expected_sha256),
-        "amcache": (
-            "AmcacheParser",
-            cfg.amcacheparser_exe_path,
-            cfg.amcacheparser_expected_sha256,
-        ),
-        "registry": ("RECmd", cfg.recmd_exe_path, cfg.recmd_expected_sha256),
-        "ntfs": ("MFTECmd", cfg.mftecmd_exe_path, cfg.mftecmd_expected_sha256),
+def _run_eztool_once(
+    cfg: Config,
+    descriptor: dict[str, Any],
+    args: list[str],
+    run_dir: Path,
+    record_limit: int,
+    selection: Any,
+    column_path_rewrites: tuple[frozenset[str], tuple[tuple[str, str], ...]] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    execution = run_static_tool(
+        descriptor["path"],
+        args,
+        run_dir,
+        cfg.static_timeout,
+        output_limit=MAX_EZTOOL_OUTPUT_BYTES,
+        pins=descriptor["pins"],
+    )
+    reader_kwargs: dict[str, Any] = {
+        "time_budget_seconds": float(cfg.static_timeout),
+        "observed_outputs": execution.get("observed_outputs", []),
     }
-    if normalized not in specs:
-        raise ValueError(f"artifact_type must be one of: {', '.join(EZTOOL_ARTIFACT_TYPES)}")
-    label, path, expected = specs[normalized]
-    tree = getattr(cfg, f"{label.lower()}_expected_tree_sha256")
+    if column_path_rewrites is not None:
+        reader_kwargs["column_path_rewrites"] = column_path_rewrites
+    parsed = read_csv_outputs(run_dir, record_limit, selection, **reader_kwargs)
+    return execution, parsed
+
+def _run_eztool_with_fallback(
+    cfg: Config,
+    descriptor: dict[str, Any],
+    normalized: str,
+    target: Path,
+    batch_path: Path | None,
+    record_limit: int,
+    selection: Any,
+    hive_copy: HiveCopy | None,
+    public_source: str,
+    all_run_dirs: list[Path],
+    pending_run_dirs: list[Path],
+) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    logs_requested = bool(hive_copy.logs) if hive_copy is not None else False
+    csv_rewrites = hive_csv_rewrites(hive_copy, public_source)
+    run_dir = cfg.work_dir / ("eztool_" + uuid.uuid4().hex)
+    all_run_dirs.append(run_dir)
+    pending_run_dirs.append(run_dir)
+    args = eztool_args(normalized, target, batch_path, run_dir, with_logs=logs_requested)
+    execution, parsed = _run_eztool_once(
+        cfg, descriptor, args, run_dir, record_limit, selection, csv_rewrites
+    )
+    if hive_copy is None or not logs_requested or not should_retry_hive_without_logs(execution, parsed, target):
+        return execution, parsed, False
+    if remove_private_dir(run_dir) is not None:
+        raise OSError("Could not delete first-run CSV directory before hive fallback")
+    pending_run_dirs.remove(run_dir)
+    hive_copy.remove_copied_logs()
+    fallback_run_dir = cfg.work_dir / ("eztool_" + uuid.uuid4().hex)
+    all_run_dirs.append(fallback_run_dir)
+    pending_run_dirs.append(fallback_run_dir)
+    fallback_args = eztool_args(normalized, target, batch_path, fallback_run_dir, with_logs=False)
+    execution, parsed = _run_eztool_once(
+        cfg, descriptor, fallback_args, fallback_run_dir, record_limit, selection, csv_rewrites
+    )
+    return execution, parsed, True
+
+def _validate_eztool_source(source: Path, normalized: str) -> str | None:
+    if normalized == "evtx" and source.suffix.lower() != ".evtx":
+        return f"artifact_type=evtx requires a .evtx file: {source}"
+    if normalized == "prefetch" and source.suffix.lower() != ".pf":
+        return f"artifact_type=prefetch requires a .pf file: {source}"
+    if normalized == "amcache" and source.name.lower() != "amcache.hve":
+        return f"artifact_type=amcache requires a file named Amcache.hve: {source}"
+    return None
+
+def _eztool_source_metadata(source: Path, normalized: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    try:
+        source_size = source.stat().st_size
+        source_digest_before = sha256_file(source)
+    except OSError as exc:
+        return {}, {"error": _bounded_text(f"could not hash the source artifact: {exc}") or ""}
+    is_hive = normalized in ("registry", "amcache")
+    hive_sequences: tuple[int, int] | None = None
     return {
-        "artifact_type": normalized,
-        "label": label,
-        "path": path,
-        "expected_sha256": expected,
-        "pins": eztool_pins(label, path, expected, tree),
-    }
+        "source_size": source_size, "source_digest_before": source_digest_before,
+        "is_hive": is_hive, "hive_sequences": hive_sequences,
+        "hive_dirty": hive_sequences[0] != hive_sequences[1] if hive_sequences else None,
+    }, None
 
+def _prepare_eztool_request(
+    cfg: Config,
+    input_path: str,
+    artifact_type: str,
+    profile: str,
+    max_records: int,
+    record_offset: int,
+    contains_any: list[str] | None,
+    fields: list[str] | None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    try:
+        source = validate_artifact_file(input_path, cfg)
+        record_limit = validate_max_records(max_records)
+        selection = validate_row_selection(record_offset, contains_any, fields)
+        descriptor = eztool_descriptor(cfg, artifact_type)
+    except (OSError, ValueError) as exc:
+        return None, {"error": _bounded_text(str(exc)) or ""}
+    normalized = descriptor["artifact_type"]
+    name_error = _validate_eztool_source(source, normalized)
+    if name_error is not None:
+        return None, {"error": _bounded_text(name_error) or ""}
+    integrity = verify_pins(descriptor["pins"])
+    if integrity["status"] == "FAILED":
+        return None, {"error": integrity["error"], "integrity": integrity}
+    normalized_profile: str | None = None
+    batch_path: Path | None = None
+    actual_batch_sha256: str | None = None
+    if normalized == "registry":
+        try:
+            normalized_profile, batch_path, actual_batch_sha256 = _resolve_recmd_profile(profile)
+        except (OSError, ValueError) as exc:
+            return None, {"error": _bounded_text(str(exc)) or ""}
+    metadata, error = _eztool_source_metadata(source, normalized)
+    if error is not None:
+        return None, error
+    return {
+        "source": source, "record_limit": record_limit,
+        "selection": selection, "descriptor": descriptor,
+        "normalized": normalized, "integrity": integrity,
+        "normalized_profile": normalized_profile,
+        "batch_path": batch_path,
+        "actual_batch_sha256": actual_batch_sha256,
+        **metadata,
+    }, None
+
+def _finish_eztool_run(
+    cfg: Config, req: dict[str, Any], hive_copy: HiveCopy | None,
+    execution: dict[str, Any], parsed: dict[str, Any], logs_requested: bool,
+    logs_fallback_skipped: bool,
+) -> dict[str, Any]:
+    source, descriptor, normalized = req["source"], req["descriptor"], req["normalized"]
+    source_digest_after = sha256_file(source)
+    missing_error = eztool_missing_output_error(
+        cfg, descriptor["label"], execution, parsed, req["integrity"]
+    )
+    return (
+        missing_error
+        if missing_error is not None
+        else build_eztool_success_response(
+            cfg, ez_tested_version(descriptor["label"], descriptor["expected_sha256"]), normalized=normalized, normalized_profile=req["normalized_profile"],
+            actual_batch_sha256=req["actual_batch_sha256"], descriptor=descriptor,
+            integrity=req["integrity"], source=source, source_size=req["source_size"],
+            source_digest_before=req["source_digest_before"],
+            source_digest_after=source_digest_after, record_limit=req["record_limit"],
+            execution=execution, parsed=parsed, is_hive=req["is_hive"], hive_copy=hive_copy,
+            hive_sequences=req["hive_sequences"], hive_dirty=req["hive_dirty"],
+            logs_requested=logs_requested, logs_fallback_skipped=logs_fallback_skipped,
+        )
+    )
 
 def parse_windows_artifact_with_eztools_impl(
     cfg: Config,
@@ -635,188 +776,66 @@ def parse_windows_artifact_with_eztools_impl(
     artifact_type: str,
     profile: str = "dfir",
     max_records: int = 500,
-    use_registry_transaction_logs: bool = False,
     record_offset: int = 0,
     contains_any: list[str] | None = None,
     fields: list[str] | None = None,
+    *,
+    public_source_path: str | None = None,
 ) -> dict[str, Any]:
     """Parse one allowlisted Windows artifact with a pinned EZ Tools backend."""
+    req, error = _prepare_eztool_request(
+        cfg, input_path, artifact_type, profile, max_records, record_offset, contains_any, fields
+    )
+    if error is not None or req is None:
+        return error or {"error": "invalid EZ Tools request"}
+
+    source: Path = req["source"]
+    normalized: str = req["normalized"]
+    descriptor: dict[str, Any] = req["descriptor"]
+    is_hive: bool = req["is_hive"]
+    hive_work_dir = cfg.work_dir / ("hive_copy_" + uuid.uuid4().hex) if is_hive else None
+    public_source = public_source_path or str(source)
+    hive_copy: HiveCopy | None = None
+    all_run_dirs: list[Path] = []
+    pending_run_dirs: list[Path] = []
+    response: dict[str, Any] | None = None
     try:
-        source = validate_artifact_file(input_path, cfg)
-        record_limit = validate_max_records(max_records)
-        selection = validate_row_selection(record_offset, contains_any, fields)
-        descriptor = eztool_descriptor(cfg, artifact_type)
-    except (OSError, ValueError) as exc:
-        return {"error": str(exc)}
-
-    normalized = descriptor["artifact_type"]
-    if normalized == "evtx" and source.suffix.lower() != ".evtx":
-        return {"error": f"artifact_type=evtx requires a .evtx file: {source}"}
-    if normalized == "prefetch" and source.suffix.lower() != ".pf":
-        return {"error": f"artifact_type=prefetch requires a .pf file: {source}"}
-    if normalized == "amcache" and source.name.lower() != "amcache.hve":
-        return {"error": f"artifact_type=amcache requires a file named Amcache.hve: {source}"}
-
-    integrity = verify_pins(descriptor["pins"])
-    if integrity["status"] == "FAILED":
-        return {"error": integrity["error"], "integrity": integrity}
-
-    batch_path = None
-    if normalized == "registry":
-        normalized_profile = str(profile or "dfir").strip().lower()
-        batch_spec = RECMD_PROFILES.get(normalized_profile)
-        if batch_spec is None:
-            return {"error": f"profile must be one of: {', '.join(sorted(RECMD_PROFILES))}"}
-        batch_name, expected_batch_sha256 = batch_spec
-        batch_path = (DEFAULT_RECMD_BATCH_DIR / batch_name).resolve()
-        if not batch_path.is_relative_to(DEFAULT_RECMD_BATCH_DIR.resolve()) or not batch_path.is_file():
-            return {"error": f"bundled RECmd profile is missing or unsafe: {batch_path}"}
-        actual_batch_sha256 = sha256_file(batch_path)
-        if actual_batch_sha256.lower() != expected_batch_sha256.lower():
-            return {"error": f"bundled RECmd profile SHA-256 mismatch: {batch_path.name}"}
-    else:
-        normalized_profile = None
-        actual_batch_sha256 = None
-
-    run_dir = cfg.work_dir / ("eztool_" + uuid.uuid4().hex)
-    source_digest_before = sha256_file(source)
-    hive_sequences = None
-    if normalized in ("registry", "amcache"):
-        try:
-            hive_sequences = registry_hive_sequence_numbers(source)
-        except OSError as exc:
-            return {"error": f"could not read the hive header: {exc}"}
-    hive_dirty = hive_sequences[0] != hive_sequences[1] if hive_sequences else None
-    args = ["-f", str(source)]
-    if normalized == "prefetch":
-        args.append("-q")
-    if normalized == "registry" and batch_path is not None:
-        args.extend(["--bn", str(batch_path)])
-        if not use_registry_transaction_logs:
-            args.append("--nl")
-    if normalized == "amcache" and not use_registry_transaction_logs:
-        # Without its .LOG1/.LOG2 files a dirty Amcache.hve fails to parse; --nl reads
-        # the hive as it is on disk instead.
-        args.append("--nl")
-    args.extend(["--csv", str(run_dir), "--csvf", "result.csv"])
-
-    try:
-        execution = run_static_tool(
-            descriptor["path"],
-            args,
-            run_dir,
-            cfg.static_timeout,
-            output_limit=MAX_EZTOOL_OUTPUT_BYTES,
-            pins=descriptor["pins"],
-        )
-        parsed = read_csv_outputs(
-            run_dir,
-            record_limit,
-            selection,
-            time_budget_seconds=float(cfg.static_timeout),
-            observed_outputs=execution.get("observed_outputs", []),
-        )
-        source_digest_after = sha256_file(source)
-        if parsed["output_blocked"] and not parsed["record_count"]:
-            return {
-                "error": output_blocked_message(descriptor["label"], parsed["output_blocked"], cfg.work_dir),
-                "output_blocked": parsed["output_blocked"],
-                "integrity": integrity,
-            }
-        if not parsed["output_files"]:
-            detail = (execution["stderr"] or execution["stdout"]).strip()[:4000]
-            missing = [{"name": "*.csv", "state": "missing"}]
-            return {
-                "error": f"{descriptor['label']} did not produce CSV output. "
-                + output_blocked_message(descriptor["label"], missing, cfg.work_dir),
-                "output_blocked": missing,
-                "details": detail or f"exit code: {execution['exit_code']}",
-                "integrity": integrity,
-            }
-
-        warnings: list[str] = []
-        if execution["exit_code"] != 0:
-            warnings.append(f"{descriptor['label']} returned exit code {execution['exit_code']}.")
-        if execution["timed_out"]:
-            warnings.append(f"Analysis exceeded the {cfg.static_timeout}-second timeout.")
-        if execution["output_limited"]:
-            warnings.append("Derived output reached the configured byte limit.")
-        if parsed["parse_errors"]:
-            warnings.append("One or more CSV outputs could not be fully parsed.")
-        if parsed["output_blocked"]:
-            warnings.append(output_blocked_message(descriptor["label"], parsed["output_blocked"], cfg.work_dir))
-        elif not parsed["scan_complete"]:
-            warnings.append(
-                f"Reading the CSV output stopped after {cfg.static_timeout} seconds; "
-                "counts are lower bounds. Narrow the request with contains_any."
+        if is_hive:
+            assert hive_work_dir is not None
+            try:
+                hive_copy = prepare_hive_copy(
+                    source, cfg, artifact_type=normalized, work_dir=hive_work_dir, public_source=public_source
+                )
+            except (OSError, ValueError) as exc:
+                response = {"error": f"could not prepare private hive copy: {exc}"}
+        if hive_copy is not None and hive_copy.hive_copy_sha256 != req["source_digest_before"]:
+            response = {"error": "the hive changed while it was being copied; parse it again"}
+        if response is None and hive_copy is not None:
+            try:
+                sequences = registry_hive_sequence_numbers(hive_copy.hive_path)
+                req["hive_sequences"] = sequences
+                req["hive_dirty"] = sequences[0] != sequences[1] if sequences else None
+            except OSError as exc:
+                response = {"error": f"could not read the hive header: {exc}"}
+        if response is None:
+            target = hive_copy.hive_path if hive_copy is not None else source
+            logs_requested = bool(hive_copy.logs) if hive_copy is not None else False
+            execution, parsed, logs_fallback_skipped = _run_eztool_with_fallback(
+                cfg, descriptor, normalized, target, req["batch_path"], req["record_limit"],
+                req["selection"], hive_copy, public_source, all_run_dirs, pending_run_dirs,
             )
-        warnings.extend(paging_warnings(parsed, record_limit))
-        if source_digest_before != source_digest_after:
-            warnings.append("The source artifact changed during analysis.")
-        if hive_sequences and hive_dirty and not use_registry_transaction_logs:
-            dirty = f"The hive is dirty (sequence numbers {hive_sequences[0]} and {hive_sequences[1]})"
-            if not hive_logs_beside(source):
-                warnings.append(
-                    f"{dirty} and no regular {source.name}.LOG1/.LOG2 file is beside it; "
-                    "rows may miss the most recent writes."
-                )
-            elif normalized == "amcache":
-                warnings.append(
-                    f"{dirty} and AmcacheParser ran with --nl, which skips the "
-                    f"{source.name}.LOG1/.LOG2 beside it; rows may miss the most recent writes. "
-                    "To replay them, pass the hive and its logs to "
-                    "parse_archive_member_with_eztools as ZIP members."
-                )
-        return {
-            "schema_version": "1.0",
-            "status": "DEGRADED" if warnings else "SUCCESS",
-            "collected_at_utc": utc_now(),
-            "analysis_mode": "offline_windows_artifact_parser",
-            "artifact_type": normalized,
-            "profile": normalized_profile,
-            "registry_transaction_logs_requested": (
-                bool(use_registry_transaction_logs)
-                if normalized in ("registry", "amcache")
-                else None
-            ),
-            "registry_hive_dirty": hive_dirty,
-            "input": {
-                "path": str(source),
-                "size_bytes": source.stat().st_size,
-                "sha256_before": source_digest_before,
-                "sha256_after": source_digest_after,
-            },
-            **parsed,
-            "warnings": warnings,
-            "note": "; ".join(warnings) if warnings else None,
-            "disclaimer": (
-                "Parsed artifact rows are bounded forensic facts. Their absence or presence is not "
-                "a malicious verdict and must be correlated with collection coverage and timestamps."
-            ),
-            "provenance": {
-                "tool_name": descriptor["label"],
-                "tool_version": ez_tested_version(descriptor["label"], descriptor["expected_sha256"]),
-                "evidence_digest": source_digest_before,
-                "source_folder": str(source.parent),
-                "analyzed_copy": False,
-                "exit_code": execution["exit_code"],
-                "analyzer_sha256": integrity["sha256"],
-                "output_format": "csv",
-                "profile": normalized_profile,
-                "profile_sha256": actual_batch_sha256,
-                "registry_transaction_logs_requested": (
-                    bool(use_registry_transaction_logs)
-                    if normalized in ("registry", "amcache")
-                    else None
-                ),
-            },
-        }
-    except (OSError, subprocess.SubprocessError) as exc:
-        return {"error": f"{descriptor['label']} execution failed: {exc}"}
+            response = _finish_eztool_run(
+                cfg, req, hive_copy, execution, parsed, logs_requested, logs_fallback_skipped,
+            )
+    except Exception as exc:
+        response = {"error": f"{descriptor['label']} execution failed: {exc}"}
     finally:
-        if run_dir.exists():
-            shutil.rmtree(run_dir, ignore_errors=True)
-
+        _finalize_eztool_cleanup(
+            response, hive_copy=hive_copy, hive_work_dir=hive_work_dir, normalized=normalized,
+            public_source=public_source, all_run_dirs=all_run_dirs, pending_run_dirs=pending_run_dirs,
+        )
+    assert response is not None
+    return response
 
 def parse_archive_member_with_eztools_impl(
     cfg: Config,
@@ -841,21 +860,21 @@ def parse_archive_member_with_eztools_impl(
                 "companion_member_paths is supported only for artifact_type=registry or amcache."
             )
     except ValueError as exc:
-        return {"error": str(exc)}
-    return run_archive_member_analysis_impl(
+        return {"error": _bounded_text(str(exc)) or ""}
+    return run_archive_member_analysis_with_target_impl(
         cfg,
         archive_path,
         member_path,
-        lambda member_cfg, extracted_path: parse_windows_artifact_with_eztools_impl(
+        lambda member_cfg, extracted_path, public_target: parse_windows_artifact_with_eztools_impl(
             member_cfg,
             extracted_path,
             normalized_type,
             profile,
             record_limit,
-            bool(companion_member_paths),
             record_offset=record_offset,
             contains_any=contains_any,
             fields=fields,
+            public_source_path=public_target,
         ),
         analysis_mode="offline_zip_member_windows_artifact_parser",
         coverage_type=normalized_type,
@@ -1638,7 +1657,13 @@ def inspect_archive_member_binary(
     max_strings: int = 100,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
-    """Inspect one exact ZIP member from a deleted private copy without execution."""
+    """Inspect one exact ZIP member from a private copy without execution; cleanup is reported.
+
+    private_cleanup_complete appears in returned data after private directories exist;
+    it covers hive copies, parser output, and (for ZIP tools) ZIP extraction directories.
+    False means a private copy may remain; warnings name it without exposing its path.
+    The field is absent on validation errors before any private directory exists.
+    """
     data = inspect_archive_member_binary_impl(
         CONFIG,
         archive_path,
@@ -1695,11 +1720,26 @@ def parse_windows_artifact_with_eztools(
     artifact_type is one of evtx, prefetch, amcache, registry, or ntfs. Registry
     parsing uses a fixed bundled RECmd profile: dfir, registry_aseps,
     system_aseps, software_aseps, or user_activity. Source artifacts are never
-    executed or modified; bounded derived CSV output is deleted after return.
-    registry_hive_dirty says whether a Registry hive or Amcache.hve is dirty. The
-    result is DEGRADED, since rows may miss the most recent writes, for a dirty
-    Amcache.hve (its hive.LOG1/hive.LOG2 are not replayed here) and for a dirty
-    Registry hive with no hive.LOG1/hive.LOG2 beside it.
+    executed or modified; bounded derived CSV output is scheduled for cleanup before return.
+    Registry hives and Amcache.hve are parsed from a private copy (under a
+    fixed neutral name), along with any vetted same-directory
+    <hive>.LOG1/<hive>.LOG2 files (case-insensitive match, plain regular non-empty
+    non-link non-hard-link files within the file-size limit, verified by SHA-256).
+    With vetted logs, the parser runs without --nl
+    (registry_transaction_logs_requested=true) and falls back to the hive copy alone
+    with --nl (DEGRADED) if the first run prints the bad-signature line in its preamble or writes no CSV;
+    never after timeout, output limit, or blocked output. registry_transaction_logs_applied
+    confirms replay only from the anchored parser preamble,
+    registry_hive_dirty reports whether the hive header's two sequence numbers
+    differ, provenance.analyzed_copy_sha256 records the private hive copy SHA-256,
+    and input.transaction_logs / provenance.transaction_logs record each log's
+    path, size, and SHA-256. A dirty hive without confirmed replay is DEGRADED,
+    since rows may miss the most recent writes. Work-directory ACLs must exclude other users.
+    Windows final-path checks fail closed without drive letters or on provider API failure.
+    private_cleanup_complete appears in returned data after private directories exist;
+    it covers hive copies, parser output, and (for ZIP tools) ZIP extraction directories.
+    False means a private copy may remain; warnings name it without exposing its path.
+    The field is absent on validation errors before any private directory exists.
     Paging and filtering: record_offset skips that many matching rows; contains_any keeps
     rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
     columns. The response's matched_record_count and next_record_offset say how to
@@ -1742,13 +1782,22 @@ def parse_archive_member_with_eztools(
 
     The selected member is validated against traversal, symlink, encryption,
     duplicate-name, size, and compression-ratio limits, streamed to an internal
-    temporary copy, parsed with the pinned EZ Tools backend, and deleted before
-    return. The source ZIP is hashed before and after and is never modified.
+    temporary copy, parsed with the pinned EZ Tools backend, and cleaned up before
+    return when possible. The source ZIP is hashed before and after and is never modified.
     artifact_type and Registry profile semantics match
     parse_windows_artifact_with_eztools. For Registry hives and Amcache.hve,
     companion_member_paths may contain only the same-directory hive.LOG1 and
-    hive.LOG2 members; without them a dirty hive is read as it is on disk and the
-    result is DEGRADED, since rows may miss the most recent writes.
+    hive.LOG2 members; non-empty vetted companions are passed to the parser without
+    --nl (empty companions are ignored) and recorded in input.transaction_logs and
+    provenance.transaction_logs with <zip>::<member> paths, alongside
+    provenance.analyzed_copy_sha256. Fallback uses --nl (DEGRADED) only for a preamble bad-signature line or no CSV,
+    never after timeout, output limit, or blocked output. registry_transaction_logs_applied reports whether replay
+    was confirmed from the anchored parser preamble; a dirty hive without
+    confirmed replay is DEGRADED, since rows may miss the most recent writes.
+    private_cleanup_complete appears in returned data after private directories exist;
+    it covers hive copies, parser output, and (for ZIP tools) ZIP extraction directories.
+    False means a private copy may remain; warnings name it without exposing its path.
+    The field is absent on validation errors before any private directory exists.
     Paging and filtering: record_offset skips that many matching rows; contains_any keeps
     rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
     columns. The response's matched_record_count and next_record_offset say how to
@@ -1824,8 +1873,12 @@ def analyze_evtx_archive_member_with_hayabusa(
     contains_any: list[str] | None = None,
     fields: list[str] | None = None,
 ) -> Any:
-    """Analyze one exact EVTX ZIP member through a deleted private copy.
+    """Analyze one exact EVTX ZIP member through a private copy with reported cleanup.
 
+    private_cleanup_complete appears in returned data after private directories exist;
+    it covers hive copies, parser output, and (for ZIP tools) ZIP extraction directories.
+    False means a private copy may remain; warnings name it without exposing its path.
+    The field is absent on validation errors before any private directory exists.
     Paging and filtering: record_offset skips that many matching rows; contains_any keeps
     rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
     top-level keys. The response's matched_record_count and next_record_offset say how to
@@ -1876,7 +1929,13 @@ def analyze_archive_member_with_capa(
     max_capabilities: int = 200,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
-    """Infer static capabilities from one exact ZIP member private copy."""
+    """Infer static capabilities from one exact ZIP member private copy.
+
+    private_cleanup_complete appears in returned data after private directories exist;
+    it covers hive copies, parser output, and (for ZIP tools) ZIP extraction directories.
+    False means a private copy may remain; warnings name it without exposing its path.
+    The field is absent on validation errors before any private directory exists.
+    """
     data = analyze_archive_member_with_capa_impl(
         CONFIG,
         archive_path,
@@ -1928,7 +1987,13 @@ def scan_archive_member_with_yara(
     max_matches: int = 200,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
-    """Scan one exact ZIP member private copy with allowlisted YARA rules."""
+    """Scan one exact ZIP member private copy with allowlisted YARA rules.
+
+    private_cleanup_complete appears in returned data after private directories exist;
+    it covers hive copies, parser output, and (for ZIP tools) ZIP extraction directories.
+    False means a private copy may remain; warnings name it without exposing its path.
+    The field is absent on validation errors before any private directory exists.
+    """
     data = scan_archive_member_with_yara_impl(
         CONFIG,
         archive_path,
