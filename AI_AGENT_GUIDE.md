@@ -284,7 +284,8 @@ Use for: whether a live Windows host is infected or has suspicious persistence.
 6. Build the Autorun → Persistence object → File → Signature → Process → Network
    → DLL causal chain.
 7. Review counter-evidence, and separate per-item risk, the overall conclusion,
-   and confidence.
+   and confidence. A result with the limitation `NOT_ELEVATED` can miss rows:
+   report it, and never read a missing row as absence.
 8. Return the dialog report first; ask separately about HTML.
 
 ### `event-investigation`
@@ -301,8 +302,8 @@ change, RDP, Defender, WMI, or log-clearing events.
    network context.
 4. Correlate in UTC: Event → Account → Process/CommandLine → Persistence/File →
    Network.
-5. Review counter-evidence and report the timeline, channel status, limitations,
-   conclusion, and confidence.
+5. Review counter-evidence and report the timeline, channel status, limitations
+   (including `NOT_ELEVATED`), conclusion, and confidence.
 
 ### `file-investigation`
 

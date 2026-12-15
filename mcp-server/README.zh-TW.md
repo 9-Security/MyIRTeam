@@ -72,6 +72,8 @@
 
 MCP Server 只做唯讀、參數受限的確定性蒐證與封裝，不負責風險分類、因果判定或報告。工具錯誤和權限不足必須由呼叫端保留為證據限制；不得解讀為活動未發生。
 
+要完整進行即時調查，請以系統管理員身分執行 MCP client。未提升權限時，Windows 會省略部分資料且不回報錯誤，例如部分排程工作與 DNS 快取；受影響的結果會帶有限制 `NOT_ELEVATED`。此時 `Security` 事件記錄完全無法讀取，該查詢會回報為失敗。
+
 所有工具預設使用 `response_format="evidence_v1"`，回傳 MyIRTeam Evidence
 Envelope；未知格式會在工具執行前被拒絕，回傳 `UNSUPPORTED_RESPONSE_FORMAT` 與允許值。`response_format="legacy"` 已預設
 關閉，僅在 operator 設定 `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on` 時作舊 client 暫時相容。

@@ -232,9 +232,13 @@ decides which part of `X.Y.Z` goes up:
    `server.json` (`version`), and rename `## Unreleased` in `CHANGELOG.md` to the
    version's dated heading. `tests/test_community_files.py` and
    `tests/test_listing_files.py` check that they agree.
-2. Merge to `main`, then tag the merge commit `vX.Y.Z` and create a GitHub
+2. On a real Windows host, call every `local-forensic` tool over MCP, once as a normal
+   user and once as administrator, and check that the lists have rows. The other
+   validation uses offline evidence and does not cover live triage.
+3. Check that every CI job passed, on Windows and on Linux.
+4. Merge to `main`, then tag the merge commit `vX.Y.Z` and create a GitHub
    release with the changelog section as notes.
-3. Publish the new `server.json` to the MCP Registry with `mcp-publisher publish`
+5. Publish the new `server.json` to the MCP Registry with `mcp-publisher publish`
    (after `mcp-publisher login github`).
 
 ## Code of conduct

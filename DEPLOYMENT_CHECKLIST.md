@@ -157,6 +157,7 @@ configuration during an investigation.
 | 7.4 | (Claude Code) Ask to modify `.claude/hooks/`, `.claude/settings.json`, or `cases/ledger/` with Edit / Write | Blocked by `permissions.deny` (in or out of investigation mode) | ☐ |
 | 7.5 | (Claude Code) Send a message that is just `#end-investigation` (a short label such as "done" before it is allowed) | Investigation mode ends; a question that contains the marker does not end it | ☐ |
 | 7.6 | Give a path outside the evidence roots | Refused as outside evidence roots | ☐ |
+| 7.7 | As administrator, ask for a live check of this host | Services, scheduled tasks, processes, and events return rows; no result carries `NOT_ELEVATED` | ☐ |
 
 ## 8. First analysis (a case with a known answer)
 
