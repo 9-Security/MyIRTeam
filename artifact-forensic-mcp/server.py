@@ -122,6 +122,7 @@ from artifact_forensic.budget import (  # noqa: F401
 )
 from artifact_forensic.paths import (  # noqa: F401
     archive_member_candidate_types,
+    hive_logs_beside,
     is_under_roots,
     normalize_archive_member,
     select_zip_member,
@@ -142,6 +143,7 @@ from artifact_forensic.binary import (  # noqa: F401
     file_hashes_and_entropy,
     inspect_binary_file_impl,
     parse_pe_structure,
+    registry_hive_sequence_numbers,
     sha256_file,
     stream_region_entropy,
 )
@@ -678,6 +680,13 @@ def parse_windows_artifact_with_eztools_impl(
 
     run_dir = cfg.work_dir / ("eztool_" + uuid.uuid4().hex)
     source_digest_before = sha256_file(source)
+    hive_sequences = None
+    if normalized in ("registry", "amcache"):
+        try:
+            hive_sequences = registry_hive_sequence_numbers(source)
+        except OSError as exc:
+            return {"error": f"could not read the hive header: {exc}"}
+    hive_dirty = hive_sequences[0] != hive_sequences[1] if hive_sequences else None
     args = ["-f", str(source)]
     if normalized == "prefetch":
         args.append("-q")
@@ -744,6 +753,20 @@ def parse_windows_artifact_with_eztools_impl(
         warnings.extend(paging_warnings(parsed, record_limit))
         if source_digest_before != source_digest_after:
             warnings.append("The source artifact changed during analysis.")
+        if hive_sequences and hive_dirty and not use_registry_transaction_logs:
+            dirty = f"The hive is dirty (sequence numbers {hive_sequences[0]} and {hive_sequences[1]})"
+            if not hive_logs_beside(source):
+                warnings.append(
+                    f"{dirty} and no regular {source.name}.LOG1/.LOG2 file is beside it; "
+                    "rows may miss the most recent writes."
+                )
+            elif normalized == "amcache":
+                warnings.append(
+                    f"{dirty} and AmcacheParser ran with --nl, which skips the "
+                    f"{source.name}.LOG1/.LOG2 beside it; rows may miss the most recent writes. "
+                    "To replay them, pass the hive and its logs to "
+                    "parse_archive_member_with_eztools as ZIP members."
+                )
         return {
             "schema_version": "1.0",
             "status": "DEGRADED" if warnings else "SUCCESS",
@@ -756,6 +779,7 @@ def parse_windows_artifact_with_eztools_impl(
                 if normalized in ("registry", "amcache")
                 else None
             ),
+            "registry_hive_dirty": hive_dirty,
             "input": {
                 "path": str(source),
                 "size_bytes": source.stat().st_size,
@@ -1672,6 +1696,10 @@ def parse_windows_artifact_with_eztools(
     parsing uses a fixed bundled RECmd profile: dfir, registry_aseps,
     system_aseps, software_aseps, or user_activity. Source artifacts are never
     executed or modified; bounded derived CSV output is deleted after return.
+    registry_hive_dirty says whether a Registry hive or Amcache.hve is dirty. The
+    result is DEGRADED, since rows may miss the most recent writes, for a dirty
+    Amcache.hve (its hive.LOG1/hive.LOG2 are not replayed here) and for a dirty
+    Registry hive with no hive.LOG1/hive.LOG2 beside it.
     Paging and filtering: record_offset skips that many matching rows; contains_any keeps
     rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
     columns. The response's matched_record_count and next_record_offset say how to
@@ -1719,7 +1747,8 @@ def parse_archive_member_with_eztools(
     artifact_type and Registry profile semantics match
     parse_windows_artifact_with_eztools. For Registry hives and Amcache.hve,
     companion_member_paths may contain only the same-directory hive.LOG1 and
-    hive.LOG2 members; without them a dirty Amcache.hve is read as it is on disk.
+    hive.LOG2 members; without them a dirty hive is read as it is on disk and the
+    result is DEGRADED, since rows may miss the most recent writes.
     Paging and filtering: record_offset skips that many matching rows; contains_any keeps
     rows holding any of up to 10 strings (case-insensitive); fields keeps only the named
     columns. The response's matched_record_count and next_record_offset say how to

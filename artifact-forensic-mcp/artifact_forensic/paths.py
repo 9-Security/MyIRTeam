@@ -73,6 +73,15 @@ def first_link_inside(folder: Path) -> Path | None:
     return None
 
 
+def hive_logs_beside(hive: Path) -> bool:
+    """True when a regular hive.LOG1 or hive.LOG2 file lies next to the hive."""
+    for suffix in (".LOG1", ".LOG2"):
+        candidate = hive.with_name(hive.name + suffix)
+        if candidate.is_file() and not _is_link(candidate):
+            return True
+    return False
+
+
 def reject_link(path_str: str) -> None:
     """Refuse a path whose last component is a link.
 

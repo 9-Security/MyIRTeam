@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import types
@@ -198,6 +200,75 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
         assert "--nl" not in seen[-1] and with_logs["registry_transaction_logs_requested"] is True
         prefetch = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["pf"]), "prefetch")
         assert "--nl" not in seen[-1] and prefetch["registry_transaction_logs_requested"] is None
+        assert amcache["registry_hive_dirty"] is None and prefetch["registry_hive_dirty"] is None
+
+        def hive(primary: int, secondary: int) -> bytes:
+            return b"regf" + struct.pack("<II", primary, secondary) + b"\x00" * 52
+
+        log1 = files["amcache"].with_name("Amcache.hve.LOG1")
+        try:
+            files["amcache"].write_bytes(hive(256, 255))
+            dirty = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
+            assert dirty["status"] == "DEGRADED" and dirty["registry_hive_dirty"] is True, dirty
+            assert "no regular Amcache.hve.LOG1/.LOG2 file" in dirty["note"] and "--nl" in seen[-1], dirty
+            log1.write_bytes(b"HvLE")
+            skipped = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
+            assert skipped["status"] == "DEGRADED" and "--nl" in seen[-1], skipped
+            assert "skips the Amcache.hve.LOG1/.LOG2 beside it" in skipped["note"], skipped["note"]
+            assert skipped["registry_transaction_logs_requested"] is False
+            log1.unlink()
+            try:
+                os.symlink(files["outside"], log1)
+            except (OSError, NotImplementedError):
+                pass  # creating symlinks needs a privilege on some Windows hosts
+            else:
+                linked = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
+                assert linked["status"] == "DEGRADED" and "--nl" in seen[-1], linked
+                assert "no regular Amcache.hve.LOG1/.LOG2 file" in linked["note"], linked["note"]
+                log1.unlink()
+            files["amcache"].write_bytes(hive(256, 256))
+            clean = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
+            assert clean["status"] == "SUCCESS" and clean["registry_hive_dirty"] is False, clean
+            assert "--nl" in seen[-1] and clean["registry_transaction_logs_requested"] is False
+
+            def unreadable(path: Path) -> None:
+                raise OSError("header unreadable")
+
+            read_header, m.registry_hive_sequence_numbers = m.registry_hive_sequence_numbers, unreadable
+            try:
+                expect_error(
+                    m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache"),
+                    "could not read the hive header",
+                )
+            finally:
+                m.registry_hive_sequence_numbers = read_header
+        finally:
+            log1.unlink(missing_ok=True)
+            files["amcache"].write_bytes(b"regf")
+
+        # RECmd replays the logs beside a hive even with --nl, so only a hive without them is flagged.
+        system = files["amcache"].with_name("SYSTEM")
+        system_log = system.with_name("SYSTEM.LOG1")
+        profile_dir = cfg.work_dir.parent / "selection_profiles"
+        profile_dir.mkdir()
+        (profile_dir / "Test.reb").write_text("Description: test\n", encoding="utf-8")
+        original_dir, original_profiles = m.DEFAULT_RECMD_BATCH_DIR, m.RECMD_PROFILES
+        m.DEFAULT_RECMD_BATCH_DIR = profile_dir
+        m.RECMD_PROFILES = {"test": ("Test.reb", m.sha256_file(profile_dir / "Test.reb"))}
+        try:
+            system.write_bytes(hive(256, 255))
+            alone = m.parse_windows_artifact_with_eztools_impl(cfg, str(system), "registry", "test")
+            assert alone["status"] == "DEGRADED" and "--nl" in seen[-1], alone
+            assert "no regular SYSTEM.LOG1/.LOG2 file" in alone["note"], alone["note"]
+            system_log.write_bytes(b"HvLE")
+            beside = m.parse_windows_artifact_with_eztools_impl(cfg, str(system), "registry", "test")
+            assert beside["status"] == "SUCCESS" and "--nl" in seen[-1], beside
+            assert beside["registry_hive_dirty"] is True
+            assert beside["registry_transaction_logs_requested"] is False
+        finally:
+            m.DEFAULT_RECMD_BATCH_DIR, m.RECMD_PROFILES = original_dir, original_profiles
+            system_log.unlink(missing_ok=True)
+            system.unlink(missing_ok=True)
 
         archive = files["zip"].parent / "amcache.zip"
         with zipfile.ZipFile(archive, "w") as handle:
@@ -210,6 +281,19 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
         member = "C/Windows/AppCompat/Programs/Amcache.hve"
         plain = m.parse_archive_member_with_eztools_impl(cfg, str(archive), member, "amcache")
         assert plain["status"] == "SUCCESS" and "--nl" in seen[-1], plain
+        dirty_archive = files["zip"].parent / "dirty.zip"
+        with zipfile.ZipFile(dirty_archive, "w") as handle:
+            handle.writestr(member, hive(256, 255))
+            handle.writestr(logs[0], b"HvLE")
+            handle.writestr(logs[1], b"HvLE")
+        without_logs = m.parse_archive_member_with_eztools_impl(cfg, str(dirty_archive), member, "amcache")
+        assert without_logs["status"] == "DEGRADED" and "--nl" in seen[-1], without_logs
+        assert any("no regular Amcache.hve.LOG1" in warning for warning in without_logs["warnings"])
+        with_companions = m.parse_archive_member_with_eztools_impl(
+            cfg, str(dirty_archive), member, "amcache", companion_member_paths=logs
+        )
+        assert with_companions["status"] == "SUCCESS" and "--nl" not in seen[-1], with_companions
+        dirty_archive.unlink()
         expect_error(
             m.parse_archive_member_with_eztools_impl(
                 cfg, str(archive), member, "amcache", companion_member_paths=["C/Windows/Prefetch/APP.EXE-11111111.pf"]
