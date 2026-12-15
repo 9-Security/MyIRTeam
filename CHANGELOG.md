@@ -16,10 +16,11 @@ Changes to the standalone ledger package are listed in
 
 - `parse_windows_artifact_with_eztools` and `parse_archive_member_with_eztools` read a dirty
   Registry hive or `Amcache.hve` without its transaction logs and returned the older rows
-  with status `SUCCESS`. The result is now `DEGRADED` with a warning that names the missing
+  with status `SUCCESS`. The result is now `DEGRADED` with a warning that names the
   `hive.LOG1`/`hive.LOG2`, and the new field `registry_hive_dirty` says whether the hive
-  header's two sequence numbers differ. For a standalone dirty hive, the logs beside it are
-  now replayed; `registry_transaction_logs_requested` is `true` then.
+  header's two sequence numbers differ. A standalone dirty `Amcache.hve` is flagged even
+  with its logs beside it, because AmcacheParser skips them under `--nl`; a standalone
+  dirty Registry hive is flagged only when no log is beside it, because RECmd replays them.
 
 ## 1.11.0 — 2026-12-14
 
