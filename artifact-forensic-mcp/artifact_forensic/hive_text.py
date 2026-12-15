@@ -83,9 +83,36 @@ def sanitize_private_text(
     text = str(value)
     maxlen = max(map(len, replacements), default=0)
     prefix = text[:limit + maxlen]
-    cleaned = replace_private_paths(prefix, replacements)
-    if len(text) > len(prefix) and maxlen:
-        cleaned = cleaned[:-maxlen]
     if len(text) > len(prefix):
-        return cleaned[:limit] + "...[TRUNCATED]"
-    return _bounded_text(cleaned, limit) or ""
+        # Only the last maxlen - 1 characters of the cut text can hold the start of
+        # a private path that the cut split. Drop them, unless a complete path
+        # crosses that point, which the replacement below removes whole.
+        return _cut_before_split_path(prefix, replacements, maxlen)[:limit] + "...[TRUNCATED]"
+    return _bounded_text(replace_private_paths(prefix, replacements), limit) or ""
+
+
+def _cut_before_split_path(prefix: str, replacements: dict[str, str], maxlen: int) -> str:
+    """Replace private paths in a cut text and drop the raw text the cut may have split.
+
+    One linear scan: complete paths become their public text wherever they are;
+    raw text in the last maxlen - 1 characters is dropped, because a private path
+    the cut split can only start there. This keeps no fragment and may lose up to
+    maxlen - 1 characters of ordinary text in an already truncated diagnostic.
+    Like replace_private_paths, it assumes keys do not overlap one another (they
+    are spellings of a few private directories) and relies on the input being
+    bounded to limit + maxlen for the regex scan.
+    """
+    pairs = sorted(((key, value) for key, value in replacements.items() if key),
+                   key=lambda item: len(item[0]), reverse=True)
+    if not pairs:
+        return prefix
+    unsafe = max(len(prefix) - max(maxlen - 1, 0), 0)
+    parts: list[str] = []
+    position = 0
+    for match in _replacement_pattern(tuple(key for key, _ in pairs)).finditer(prefix):
+        parts.append(prefix[position:min(match.start(), unsafe)] if position < unsafe else "")
+        parts.append(pairs[(match.lastindex or 1) - 1][1])
+        position = match.end()
+    if position < unsafe:
+        parts.append(prefix[position:unsafe])
+    return "".join(parts)

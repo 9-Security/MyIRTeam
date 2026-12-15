@@ -11,6 +11,7 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
+import time
 from types import ModuleType
 from typing import Any
 from unittest.mock import patch
@@ -250,6 +251,32 @@ def check_sanitization() -> None:
     prefix = "x" * (MAX_TEXT_FIELD - 3)
     bounded = H.sanitize_private_text(prefix + str(directory) + "suffix", replacements)
     assert str(directory) not in bounded and bounded.startswith(prefix)
+    # Short POSIX-style path, as on Linux CI: replacement shrinks nothing before it.
+    short = "/tmp/hive_copy_secret"
+    short_map = {short: H.PRIVATE_COPY_MARKER}
+    kept = H.sanitize_private_text(prefix + short + "suffix" * 10, short_map)
+    assert kept.startswith(prefix + H.PRIVATE_COPY_MARKER[:3]) and short not in kept, kept[-80:]
+    for offset in range(1, len(short)):
+        split = "y" * (MAX_TEXT_FIELD + len(short) - offset) + short + "z" * 50
+        cut = H.sanitize_private_text(split, short_map)
+        assert cut.endswith("...[TRUNCATED]") and "/tmp" not in cut and "hive_copy" not in cut, (offset, cut[-60:])
+        assert cut.startswith("y" * (MAX_TEXT_FIELD - len(short))), offset
+    # Complete paths are replaced anywhere; raw text that may hold a split path is dropped.
+    cases = [
+        ("/tmp/secretABCDEFGHIJKLMN/tmp/secrettail", {"/tmp/secret": "X"}, 20),
+        ("/abc/ab------/abc/abc/abtail", {"/abc/ab": "X"}, 14),
+        ("/tmp/abc-------/tmp/a!tail", {"/tmp/a": "A", "/tmp/abc": "B"}, 13),
+        ("/tmp/abc-------/tmp/abctail", {"/tmp/a": "A", "/tmp/abc": "B"}, 13),
+    ]
+    for text, mapping, limit in cases:
+        out = H.sanitize_private_text(text, mapping, limit=limit)
+        assert out.endswith("...[TRUNCATED]"), out
+        body = out[:-len("...[TRUNCATED]")]
+        assert len(body) <= limit and "/" not in body and "ab" not in body.replace("ABCDEFGHIJ", ""), out
+    assert H.sanitize_private_text("/tmp/abc-------/tmp/a!tail", {"/tmp/a": "A", "/tmp/abc": "B"}, limit=13) == "B------A...[TRUNCATED]"
+    started = time.monotonic()
+    H.sanitize_private_text("z" * 8101, {"/" + "a" * 7999: "X"}, limit=100)
+    assert time.monotonic() - started < 2, "sanitizing must stay linear"
     error = E.eztool_missing_output_error(
         type("Cfg", (), {"work_dir": directory, "static_timeout": 10})(), "RECmd",
         T.static_result(stdout="x" * (16 * 1024 * 1024)),
