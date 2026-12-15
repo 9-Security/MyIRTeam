@@ -94,23 +94,44 @@ def _bounded_lines(handle: Any) -> Iterator[str]:
         yield line
 
 
+def _rewrite_path_value(value: str, pairs: tuple[tuple[str, str], ...]) -> str:
+    """Rewrite a CSV cell when it equals or starts with a private copy path."""
+    # Import locally: hive_text also uses this module's bounded-text helper.
+    from artifact_forensic.hive_text import _replacement_pattern
+
+    ordered = sorted(((key, public) for key, public in pairs if key),
+                     key=lambda item: len(item[0]), reverse=True)
+    if not ordered:
+        return value
+    match = _replacement_pattern(tuple(key for key, _ in ordered)).match(value)
+    if match and (match.end() == len(value) or value[match.end()] in ("\\", "/")):
+        return ordered[(match.lastindex or 1) - 1][1] + value[match.end():]
+    return value
+
+
+
 def read_csv_outputs(
     run_dir: Path,
     max_records: int,
     selection: RowSelection | None = None,
     time_budget_seconds: float | None = None,
     observed_outputs: list[str] | None = None,
+    column_path_rewrites: tuple[frozenset[str], tuple[tuple[str, str], ...]] | None = None,
 ) -> dict[str, Any]:
     """Read bounded rows from one or more EZ Tools CSV outputs.
 
     ``selection`` filters rows (any term in any value), projects fields, and skips
     the first ``offset`` matching rows; counts cover every row read. Lines are length
     bounded and only the first MAX_CSV_COLUMNS columns are kept. When
-    ``time_budget_seconds`` runs out the scan stops and ``scan_complete`` is False, so
-    the counts are lower bounds. ``output_blocked`` lists files another program took away.
+    ``column_path_rewrites`` is provided as ``(casefolded_columns, prefix_pairs)``,
+    matching source-path columns are rewritten before filtering and paging while
+    other columns stay untouched. When ``time_budget_seconds`` runs out the scan
+    stops and ``scan_complete`` is False, so the counts are lower bounds.
+    ``output_blocked`` lists files another program took away.
     """
     selection = selection or RowSelection()
     deadline = None if time_budget_seconds is None else time.monotonic() + time_budget_seconds
+    rewrite_columns, rewrite_pairs = column_path_rewrites or (frozenset(), ())
     output_files = sorted(
         set(run_dir.glob("*.csv")) | {run_dir / name for name in (observed_outputs or [])
                                      if Path(name).name == name and name.lower().endswith(".csv")},
@@ -137,18 +158,26 @@ def read_csv_outputs(
                 header = next(reader, None)
                 fields = [str(field) for field in (header or [])[:MAX_CSV_COLUMNS]]
                 seen_fields.update(field.casefold() for field in fields)
+                rewrite_indexes = (
+                    [idx for idx, field in enumerate(fields) if field.casefold() in rewrite_columns]
+                    if rewrite_columns and rewrite_pairs
+                    else []
+                )
                 for row in reader:
                     if deadline is not None and record_count % 1024 == 0 and time.monotonic() > deadline:
                         scan_complete = False
                         break
                     record_count += 1
-                    values = row[: len(fields)]
+                    values = list(row[: len(fields)])
+                    for idx in rewrite_indexes:
+                        if idx < len(values):
+                            values[idx] = _rewrite_path_value(values[idx], rewrite_pairs)
                     if not selection.matches_values(values):
                         continue
                     matched += 1
                     if matched <= selection.offset or len(records) >= max_records:
                         continue
-                    padded = values + [None] * (len(fields) - len(values))
+                    padded: list[str | None] = [*values, *([None] * (len(fields) - len(values)))]
                     projected = selection.project(
                         {field: _bounded_text(value) for field, value in zip(fields, padded, strict=True)}
                     )

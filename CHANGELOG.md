@@ -12,15 +12,56 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Security
+
+- `parse_windows_artifact_with_eztools` and `parse_archive_member_with_eztools` now parse
+  Registry hives and `Amcache.hve` from private copies (under fixed neutral names
+  `hive.dat` / `Amcache.hve`, with owner-only `0o700`/`0o600` modes on POSIX and verified
+  cleanup retries) instead of pointing RECmd or AmcacheParser at the evidence folder. Opened
+  hive and log handles are verified against configured evidence roots (and the hive directory
+  for logs) via Windows `GetFinalPathNameByHandleW` or POSIX `fstat`/`lstat` identity checks.
+  Same-directory `<hive>.LOG1` and `<hive>.LOG2` files are matched case-insensitively without
+  following links, vetted (regular file, no symlink, junction, or other reparse point, not a
+  hard link, non-empty, within the file-size cap, and unambiguous by case), copied under exact
+  neutral `.LOG1`/`.LOG2` names, and SHA-256 verified before copying, after copying, and after
+  analysis. Parser source-path columns (such as RECmd's `HivePath`) are rewritten back to the
+  original evidence path (or `<zip>::<member>`) before `contains_any` filtering and paging, and
+  private work-directory paths are scrubbed and bounded across errors, warnings, notes, and
+  details. A malformed transaction log beside a hive can no longer hide the hive's rows or trick
+  the parser into following a link: if a run with logs produces no CSV or prints the exact
+  bad-signature line in its anchored preamble (and did not time out, hit the output limit, or encounter blocked output), the server removes the first
+  run's CSV directory, deletes the copied logs, retries once on the hive copy alone with `--nl`,
+  and returns `DEGRADED` with the fallback rows and a warning. Replay confirmation matches exact
+  preamble output with the complete copied-log summary and a positive per-log count and is reported in
+  `registry_transaction_logs_applied` (both top-level and in `provenance`), the parsed private
+  copy hash is recorded in `provenance.analyzed_copy_sha256`, and each vetted log given to the
+  parser is recorded with its original path, size, and SHA-256 in `input.transaction_logs` and
+  `provenance.transaction_logs` (including on ZIP responses with `<zip>::<member>` paths).
+
+- Cleanup reporting: `private_cleanup_complete` appears in returned data for
+  standalone EZ Tools and ZIP-member tools after private directories exist. It
+  covers hive copies, parser output, and ZIP extraction. `false` means a private
+  copy may remain; a warning names it without its path. Validation errors before
+  any private directory exists omit the field. Deletion is conditional on cleanup
+  succeeding; post-analysis hash errors retain nested cleanup failures.
+
+- Windows final-path checks fail closed on volumes without drive letters or providers where
+  `GetFinalPathNameByHandleW` fails. Work directories must not be readable by other users;
+  Windows ACLs are inherited. Copy-time hive hash changes now return an error. Cleanup
+  checks the root after child disappearance and includes nested directories in ZIP notes.
+  CSV source paths support extended drive/UNC spellings. Diagnostics are bounded before
+  redaction, with details limited to 4000 characters.
+
 ### Fixed
 
 - `parse_windows_artifact_with_eztools` and `parse_archive_member_with_eztools` read a dirty
-  Registry hive or `Amcache.hve` without its transaction logs and returned the older rows
-  with status `SUCCESS`. The result is now `DEGRADED` with a warning that names the
-  `hive.LOG1`/`hive.LOG2`, and the new field `registry_hive_dirty` says whether the hive
-  header's two sequence numbers differ. A standalone dirty `Amcache.hve` is flagged even
-  with its logs beside it, because AmcacheParser skips them under `--nl`; a standalone
-  dirty Registry hive is flagged only when no log is beside it, because RECmd replays them.
+  Registry hive or `Amcache.hve` without confirmed transaction-log replay and returned the
+  older rows with status `SUCCESS`. The result is now `DEGRADED` with a warning whenever
+  `registry_hive_dirty` is true and `registry_transaction_logs_applied` is not true, noting
+  whether logs were missing, skipped, or not confirmed applied and that rows may miss the
+  most recent writes.
+- `parse_windows_artifact_with_eztools` now catches `OSError` when hashing the source artifact
+  before parsing and returns a structured error instead of letting the exception escape.
 
 ## 1.11.0 — 2026-12-14
 

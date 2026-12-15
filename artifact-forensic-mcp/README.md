@@ -18,8 +18,8 @@ analysis, and never updates rules or parser maps.
 - `inventory_archive_members`: inventories the members of an allowlisted ZIP without extracting content: size, CRC, compression ratio, candidate artifact type, and the counts of `PRESENT` / `NOT_OBSERVED`, parseable, and blocked members.
 - `verify_sha256_manifest`: verifies a `.sha256` sidecar or a sha256sum manifest; every target must stay inside the evidence roots.
 - `inspect_binary_file`: without executing the file, returns the format, MD5 / SHA-1 / SHA-256, entropy, PE header / sections / overlay, and bounded ASCII / UTF-16 strings.
-- `parse_windows_artifact_with_eztools`: by `artifact_type`, uses EvtxECmd (EVTX), PECmd (Prefetch), AmcacheParser, RECmd (Registry), or MFTECmd (MFT / USN) and returns bounded CSV facts. For Registry and `Amcache.hve`, `registry_hive_dirty` says whether the hive header's two sequence numbers differ. The result is `DEGRADED` with a warning for a dirty `Amcache.hve` (AmcacheParser runs with `--nl` and skips the `.LOG1/.LOG2` beside it) and for a dirty Registry hive with no `.LOG1/.LOG2` beside it, because rows may miss the most recent writes.
-- `parse_archive_member_with_eztools`: streams exactly one named ZIP member to an internal temporary copy and, after Zip-Slip / symlink / encryption / duplicate-name / size / compression-ratio checks, hands it to the same EZ Tools. For Registry and `Amcache.hve`, the hive's `.LOG1/.LOG2` from the same directory, with the same hive name, can be added explicitly; only then do RECmd and AmcacheParser replay transaction logs (without them `--nl` is kept, so a dirty hive is read as it is on disk and the result is `DEGRADED` with a warning). Every copy is deleted before returning, and the source ZIP's SHA-256 is compared before and after.
+- `parse_windows_artifact_with_eztools`: by `artifact_type`, uses EvtxECmd (EVTX), PECmd (Prefetch), AmcacheParser, RECmd (Registry), or MFTECmd (MFT / USN) and returns bounded CSV facts. Registry hives and `Amcache.hve` are parsed from a private copy (under a fixed neutral name) together with any vetted same-directory `.LOG1/.LOG2` files (case-insensitive match; plain regular, non-empty, non-link, non-hard-link files within the file-size cap, verified by SHA-256; empty logs are ignored without warning). When vetted logs are copied, RECmd and AmcacheParser run without `--nl` (`registry_transaction_logs_requested` is true) and fall back to the hive copy alone with `--nl` (`DEGRADED`) only if the first run prints the exact bad-signature line in its anchored preamble or writes no CSV; never after a timeout, output limit, or blocked output. `registry_transaction_logs_applied` confirms replay from the anchored parser preamble, requiring both the complete copied-log name summary and a positive per-log entry count, `registry_hive_dirty` says whether the hive header's two sequence numbers differ, `provenance.analyzed_copy_sha256` hashes the private hive copy, and `input.transaction_logs` / `provenance.transaction_logs` record each log's path, size, and SHA-256. A dirty hive without confirmed replay is `DEGRADED` with a warning, because rows may miss the most recent writes.
+- `parse_archive_member_with_eztools`: streams exactly one named ZIP member to an internal temporary copy and, after Zip-Slip / symlink / encryption / duplicate-name / size / compression-ratio checks, hands it to the same EZ Tools. For Registry and `Amcache.hve`, the hive's `.LOG1/.LOG2` from the same directory, with the same hive name, can be added explicitly via `companion_member_paths`; non-empty vetted companions are passed without `--nl` (empty companions are ignored) and fall back to the hive copy alone with `--nl` (`DEGRADED`) only if the first run prints the bad-signature line in its anchored preamble or writes no CSV; never after timeout, output limit, or blocked output. `registry_transaction_logs_applied` reports whether replay was confirmed from parser output, `input.transaction_logs` / `provenance.transaction_logs` list only the logs passed to the parser, `provenance.analyzed_copy_sha256` hashes the private hive copy, and a dirty hive without confirmed replay is `DEGRADED` with a warning. Cleanup of every copy is attempted before returning (with a warning if cleanup cannot finish), and the source ZIP's SHA-256 is compared before and after.
 - `inspect_archive_member_binary`: runs the bounded binary / PE / strings checks on a temporary copy of one safe ZIP member.
 - `analyze_evtx_archive_member_with_hayabusa`: produces bounded Hayabusa leads from a temporary copy of one safe EVTX member (same Hayabusa `-A` / `--enable-all-rules` behavior as `analyze_evtx_with_hayabusa`).
 - `analyze_archive_member_with_capa`, `scan_archive_member_with_yara`: run capa or allowlisted YARA static corroboration on a temporary copy of one safe file member.
@@ -31,6 +31,8 @@ analysis, and never updates rules or parser maps.
 All tools default to `response_format="evidence_v1"`. `response_format="legacy"`
 is off by default and serves only as temporary compatibility for old clients
 when the operator sets `MYIRTEAM_LEGACY_RESPONSE_FORMAT=on`.
+
+For standalone EZ Tools and ZIP-member tools, `private_cleanup_complete` appears in returned data after private directories exist. It covers the hive-copy, parser-output, and ZIP-extraction directories used by the call. `false` means a private copy may remain; a warning names the copy without exposing its path. The field is absent on validation errors returned before any private directory exists. Copies are deleted only when cleanup succeeds.
 
 ## Required configuration
 
@@ -60,8 +62,19 @@ the operating system's path separator. Without the matching allowlist, analysis
 is always refused. `ARTIFACT_WORK_DIR`, `HAYABUSA_TIMEOUT`,
 `STATIC_ANALYSIS_TIMEOUT`, `ARTIFACT_MAX_FILE_BYTES`, `ARTIFACT_MAX_ARCHIVE_BYTES`,
 and `ARTIFACT_MAX_ARCHIVE_MEMBER_BYTES` control the work directory, timeouts, and
-file limits; each run's member copies and derived output are deleted before
+file limits; cleanup of each run's member copies and derived output is attempted before
 returning.
+
+`ARTIFACT_WORK_DIR` holds temporary per-run copies and derived outputs, so keep
+enough free scratch space for a Registry hive or `Amcache.hve` plus up to two
+transaction logs (and, for ZIP members, the extracted member and selected
+companions before creating the private hive copy) as well as derived CSV output.
+On POSIX, per-run private directories and copied files are created owner-only
+(`0o700` and `0o600`); on Windows, ACLs are inherited from `ARTIFACT_WORK_DIR`,
+so configure `ARTIFACT_WORK_DIR` so that it is not readable by other users.
+Opened Windows handles must resolve within the evidence roots (and logs beside the
+hive). POSIX verifies descriptor device/inode against `lstat`; replacement of
+ancestor directories during a run is not fully prevented.
 
 **Antivirus on the analysis host.** EZ Tools and Hayabusa write what an attacker logged,
 such as PowerShell scripts, to a file in the work directory. The antivirus can take that
@@ -102,6 +115,9 @@ directory only provides a constrained MCP integration layer.
 | `artifact_forensic/integrity.py` | Analyzer integrity, version probing, YARA backend selection |
 | `artifact_forensic/inventory.py` | Evidence folder and ZIP inventory |
 | `artifact_forensic/archive.py` | Bounded ZIP member extraction and isolated-copy analysis |
+| `artifact_forensic/hive_text.py` | Bounded private-path redaction for diagnostic metadata |
+| `artifact_forensic/eztools.py` | EZ Tools descriptors, CLI arguments, CSV source-path rewrites, warnings, response building, and private-path sanitization |
+| `artifact_forensic/hive_copy.py` | Private hive copies, POSIX permissions, final-path checks, transaction-log vetting, verified cleanup, replay confirmation, and dirty-hive warnings |
 | `artifact_forensic/shaping.py` | capa / YARA-X output shaping |
 
 `server.py` re-exports the submodule names for compatibility; when tests or
@@ -121,3 +137,5 @@ with the locally installed, pinned `yr.exe`, and builds an anonymous, minimal
 NTFS FILE record ZIP on the fly to verify that `MFT_Dump.bin` reaches MFTECmd
 through a safe member copy; when the tools are not installed it reports `SKIP`,
 and it never reads user evidence or executes samples.
+
+Windows final-path verification fails closed on volumes without a drive letter or providers where `GetFinalPathNameByHandleW` fails. The work directory must not be readable by other users; Windows ACLs are inherited. A hive whose private-copy hash differs from the pre-copy source hash is rejected. Cleanup status includes nested hive and CSV directories.

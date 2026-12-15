@@ -41,6 +41,7 @@ SOURCE_SCRIPTS = (
     "artifact-forensic-mcp/tests/test_artifact_helpers.py",
     "artifact-forensic-mcp/tests/test_artifact_tools.py",
     "artifact-forensic-mcp/tests/test_artifact_selection.py",
+    "artifact-forensic-mcp/tests/test_hive_private_copy.py",
     "artifact-forensic-mcp/tests/test_output_blocked.py",
     "tests/test_portable_config.py",
     "tests/test_evidence_ledger.py",
