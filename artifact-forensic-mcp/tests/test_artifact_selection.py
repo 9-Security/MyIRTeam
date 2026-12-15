@@ -210,7 +210,7 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
             files["amcache"].write_bytes(hive(256, 255))
             dirty = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
             assert dirty["status"] == "DEGRADED" and dirty["registry_hive_dirty"] is True, dirty
-            assert "read without Amcache.hve.LOG1/.LOG2" in dirty["note"] and "--nl" in seen[-1], dirty
+            assert "no regular Amcache.hve.LOG1/.LOG2 file" in dirty["note"] and "--nl" in seen[-1], dirty
             log1.write_bytes(b"HvLE")
             replayed = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
             assert replayed["status"] == "SUCCESS" and "--nl" not in seen[-1], replayed
@@ -223,6 +223,7 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
             else:
                 linked = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
                 assert linked["status"] == "DEGRADED" and "--nl" in seen[-1], linked
+                assert "no regular Amcache.hve.LOG1/.LOG2 file" in linked["note"], linked["note"]
                 log1.unlink()
             files["amcache"].write_bytes(hive(256, 256))
             clean = m.parse_windows_artifact_with_eztools_impl(cfg, str(files["amcache"]), "amcache")
@@ -250,7 +251,7 @@ def check_eztools(m: types.ModuleType, t: types.ModuleType, cfg: Any, files: dic
             handle.writestr(logs[1], b"HvLE")
         without_logs = m.parse_archive_member_with_eztools_impl(cfg, str(dirty_archive), member, "amcache")
         assert without_logs["status"] == "DEGRADED" and "--nl" in seen[-1], without_logs
-        assert any("read without Amcache.hve.LOG1" in warning for warning in without_logs["warnings"])
+        assert any("no regular Amcache.hve.LOG1" in warning for warning in without_logs["warnings"])
         with_companions = m.parse_archive_member_with_eztools_impl(
             cfg, str(dirty_archive), member, "amcache", companion_member_paths=logs
         )

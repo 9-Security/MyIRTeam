@@ -754,7 +754,7 @@ def parse_windows_artifact_with_eztools_impl(
         if hive_sequences and hive_dirty and not replay_logs:
             warnings.append(
                 f"The hive is dirty (sequence numbers {hive_sequences[0]} and {hive_sequences[1]}) "
-                f"and was read without {source.name}.LOG1/.LOG2; "
+                f"and no regular {source.name}.LOG1/.LOG2 file is beside it; "
                 "rows may miss the most recent writes."
             )
         return {
