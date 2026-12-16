@@ -12,6 +12,8 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+- Update the tested Autoruns pin to 14.31 so fresh installations accept the current binary.
+
 ### Security
 
 - `parse_windows_artifact_with_eztools` and `parse_archive_member_with_eztools` now parse

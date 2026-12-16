@@ -125,13 +125,13 @@ TOOL_NAMES = tuple(SYSINTERNALS_TOOLS.values())
 # build runs only with its own pin in <TOOL>_EXPECTED_SHA256, which
 # portable_setup.py writes after bootstrap_tools.py checked its signature.
 BUNDLED_SYSINTERNALS_SHA256 = {
-    "autorunsc": "093d1c6b91d280c9644635c667753e0aa0e78c656eb4082147bf30364787d96f",
+    "autorunsc": "04d022acdabfed65b79e52b92ffb95055901a708332fc24182180ee814f2fc33",
     "sigcheck": "f3d671b4bab4714746d0034104363d4f6deef591e979e8e37170803e8960487d",
     "tcpvcon": "f9fdc027050d59608062a95c41e3965e3800fd5a91f35de080a432d62bd129c1",
     "handle": "24bafcc570cc9bbb6b6e6652a57a519e0464e3996891aaba6f55299cce20b04f",
 }
 BUNDLED_SYSINTERNALS_VERSIONS = {
-    "autorunsc": "14.30",
+    "autorunsc": "14.31",
     "sigcheck": "2.93",
     "tcpvcon": "4.19",
     "handle": "5.0",
