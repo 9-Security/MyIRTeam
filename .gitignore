@@ -64,12 +64,10 @@ Thumbs.db
 collection_log.txt
 /forensic_report_*.html
 /diagnostic_report*.md
+/forensic-investigation-report*.md
 
-# Local/private project history that is not part of the public product
-/AGY_Lab2_IR_對話紀錄.md
-/IR_EXTENSION_NOTES.md
-/OPTIMIZATION_NOTES.md
-/REPLACE_GUIDE.md
+# Private notes of one clone belong in .git/info/exclude, not here, so that
+# their names do not become public.
 
 # Third-party and locally built tools are installed separately.
 # Keep only the repository policy and integrity manifest under External Tools.
