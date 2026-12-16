@@ -290,9 +290,9 @@
       "id": "autorunsc",
       "stable_relative_path": "Sysinternals Suite/autorunsc64.exe",
       "risk": "LOW",
-      "sha256": "093d1c6b91d280c9644635c667753e0aa0e78c656eb4082147bf30364787d96f",
+      "sha256": "04d022acdabfed65b79e52b92ffb95055901a708332fc24182180ee814f2fc33",
       "purpose": "Live-host autostart (persistence) inventory as XML.",
-      "version": "14.30",
+      "version": "14.31",
       "mcp_env_pin": {
         "server": "local-forensic",
         "env": "AUTORUNSC_EXPECTED_SHA256"

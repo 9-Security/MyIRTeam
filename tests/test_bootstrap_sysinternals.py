@@ -75,7 +75,7 @@ def manifest(**trust_overrides: object) -> dict:
                 "id": "autorunsc",
                 "stable_relative_path": "Sysinternals Suite/autorunsc64.exe",
                 "sha256": sha(TESTED),
-                "version": "14.30",
+                "version": "14.31",
                 "download": {
                     "url": "https://download.sysinternals.com/files/Autoruns.zip",
                     "license": "Sysinternals Software License Terms",
@@ -112,7 +112,7 @@ class Checker:
         self.subject = MS_SUBJECT
         self.timestamp = True
         self.chain: tuple[str, ...] = (LEAF, PCA_2024, ROOT_2011)
-        self.version = "14.30.0.0"
+        self.version = "14.31.0.0"
         self.original_filename = "autoruns.exe"
         self.product_name = "Sysinternals autoruns"
         self.calls = 0
@@ -127,7 +127,7 @@ class Checker:
                 issuer="CN=Microsoft Code Signing PCA 2024",
                 thumbprint=self.chain[0] if self.chain else None,
                 has_timestamp=self.timestamp,
-                file_version="14.3",
+                file_version="14.31",
                 original_filename=self.original_filename,
                 product_name=self.product_name,
                 chain_thumbprints=self.chain,
@@ -171,15 +171,15 @@ def check_tested_install(temp: Path) -> None:
 def check_untested_build(temp: Path) -> None:
     root, archives = make_root(temp / "newer", manifest(), exe=NEWER)
     checker = Checker()
-    checker.version = "14.31.0.0"
+    checker.version = "14.32.0.0"
     SIG.set_signature_checker(checker)
     assert install(root, archives) == 0
     pins = json.loads((root / "External Tools" / "local_pins.json").read_text(encoding="utf-8"))
     entry = pins["tools"]["autorunsc"]
-    assert entry["sha256"] == sha(NEWER) and entry["tested"] is False and entry["version"] == "14.31.0.0"
+    assert entry["sha256"] == sha(NEWER) and entry["tested"] is False and entry["version"] == "14.32.0.0"
     assert TOOLS.verify_installed(root) == 0
 
-    # The display version can disagree with the numeric one (Autoruns 14.30 shows "14.3").
+    # The display version can disagree with the numeric one (14.31 displays "14.31"); always compare numeric fields.
     root, archives = make_root(temp / "older", manifest(), exe=NEWER)
     checker.version = "14.29.0.0"
     assert install(root, archives) == 1
@@ -229,7 +229,7 @@ def check_pin_recovery(temp: Path) -> None:
     # interrupted install, a lost local_pins.json) gets its pin back.
     root, archives = make_root(temp / "recover", manifest(), exe=NEWER)
     checker = Checker()
-    checker.version = "14.31.0.0"
+    checker.version = "14.32.0.0"
     SIG.set_signature_checker(checker)
     (root / "Sysinternals Suite" / "autorunsc64.exe").write_bytes(NEWER)
     assert install(root, archives, "--force") == 0

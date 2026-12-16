@@ -88,7 +88,7 @@ class SignatureInfo:
     # Signer first, root last; used by the Sysinternals CA-chain pins.
     chain_thumbprints: tuple[str, ...] = ()
     # From the version resource's numeric fields, not its display string
-    # (Autoruns 14.30 displays "14.3").
+    # (Autoruns 14.31 displays "14.31"; 14.30 displayed "14.3").
     file_version_numeric: str | None = None
 
 
