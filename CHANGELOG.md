@@ -64,6 +64,9 @@ Changes to the standalone ledger package are listed in
   most recent writes.
 - `parse_windows_artifact_with_eztools` now catches `OSError` when hashing the source artifact
   before parsing and returns a structured error instead of letting the exception escape.
+- `collect_triage_package` returned `SUCCESS` for any run that left a ZIP, even when
+  IR_Collect reported failed steps (exit code 2) or coverage gaps (exit code 4), or timed out.
+  The result is now `DEGRADED` with a note on why the ZIP may be incomplete.
 
 ## 1.11.0 — 2026-12-14
 
