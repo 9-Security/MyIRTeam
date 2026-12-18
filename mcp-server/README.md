@@ -85,9 +85,10 @@ limitations; they must never be read as the activity not having happened.
 
 Run the MCP client as administrator for a complete live investigation. Without
 elevation Windows leaves out rows without an error, for example part of the
-scheduled tasks and the DNS cache; the affected results carry the limitation
-`NOT_ELEVATED`. The `Security` event log cannot be read at all then, and its
-query is reported as failed.
+scheduled tasks, the DNS cache, and the open handles of other accounts'
+processes; the affected results carry the limitation `NOT_ELEVATED`. The
+`Security` event log cannot be read at all then, and its query is reported as
+failed.
 
 All tools default to `response_format="evidence_v1"`, which returns the MyIRTeam
 Evidence Envelope; an unknown format is refused before the tool runs, with

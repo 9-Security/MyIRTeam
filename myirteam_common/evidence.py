@@ -133,7 +133,7 @@ def _top_level_note(data: Any) -> list[dict[str, Any]]:
     return []
 
 
-def _is_error_text(value: Any) -> bool:
+def is_error_text(value: Any) -> bool:
     if not isinstance(value, str):
         return False
     lowered = value.strip().lower()
@@ -141,7 +141,7 @@ def _is_error_text(value: Any) -> bool:
 
 
 def _nested_failure(value: Any) -> str | None:
-    if _is_error_text(value):
+    if is_error_text(value):
         return str(value).strip()
     if not isinstance(value, dict):
         return None
@@ -150,6 +150,15 @@ def _nested_failure(value: Any) -> str | None:
     if str(value.get("status") or "").upper() in {"FAILED", "ERROR"}:
         return str(value.get("error") or value.get("message") or value.get("status"))
     return None
+
+
+def not_elevated_message() -> dict[str, Any]:
+    return _message(
+        "NOT_ELEVATED",
+        "The server does not run as administrator. Windows can leave out rows or values, such as "
+        "scheduled tasks, the DNS cache, and paths and open handles of other accounts' processes, without an error.",
+        "Missing rows are not evidence of absence; run the MCP client as administrator for full coverage.",
+    )
 
 
 def infer_status_and_messages(
@@ -166,7 +175,7 @@ def infer_status_and_messages(
 
     if isinstance(data, str):
         stripped = data.strip()
-        if _is_error_text(stripped):
+        if is_error_text(stripped):
             errors.append(_message("TOOL_ERROR", stripped))
             return "FAILED", errors, limitations
         return "SUCCESS", errors, limitations
@@ -224,12 +233,7 @@ def infer_status_and_messages(
             degraded = True
     if producer == "local-forensic":
         if data.get("not_elevated"):
-            limitations.append(_message(
-                "NOT_ELEVATED",
-                "The server does not run as administrator. Windows can leave out rows or values, such as "
-                "scheduled tasks, the DNS cache, and paths of other accounts, without an error.",
-                "Missing rows are not evidence of absence; run the MCP client as administrator for full coverage.",
-            ))
+            limitations.append(not_elevated_message())
         for result in (data, nested, data.get("host")):
             if not isinstance(result, dict):
                 continue
