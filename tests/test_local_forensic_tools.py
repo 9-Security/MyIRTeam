@@ -734,7 +734,7 @@ def check_paging(m: types.ModuleType) -> None:
 
 
 def check_elevation_note(m: types.ModuleType) -> None:
-    originals = m.run_powershell_json, m.is_elevated
+    originals = m.run_powershell_json, m.is_elevated, m.run_sysinternals_tool
     try:
         m.run_powershell_json = Recorder({"result": 1, "tasks": [], "total_count": 0}).powershell
         for elevated in (False, True):
@@ -743,8 +743,32 @@ def check_elevation_note(m: types.ModuleType) -> None:
                 result = tool()
                 codes = [item["code"] for item in result["limitations"]]
                 assert ("NOT_ELEVATED" in codes) is not elevated and result["status"] == "SUCCESS", result
+            for output in ("handle row", "handle row\n" * m.paging.MAX_RESPONSE_CHARS,
+                           "Error: denied", "File not found: handle.exe"):
+                m.run_sysinternals_tool = Recorder(output).sysinternals
+                result = m.list_open_handles(target="123")
+                codes = [item["code"] for item in result["limitations"]]
+                failed = output.startswith(("Error:", "File not found:"))
+                assert codes.count("NOT_ELEVATED") == int(not elevated and not failed)
+                assert result["status"] == ("FAILED" if failed else "SUCCESS")
+                if len(output) < m.paging.MAX_RESPONSE_CHARS:
+                    assert result["data"] == output
+                else:
+                    data = result["data"]
+                    assert data["lines"] and data["paging"]
+                    page = m.read_live_snapshot(data["paging"]["live_snapshot_id"], "lines", 0)
+                    assert page["data"]["rows"]
+            long_text = "handle row\n" * m.paging.MAX_RESPONSE_CHARS
+            m.run_sysinternals_tool = Recorder(long_text).sysinternals
+            for spelling in ("EVIDENCE_V1", " evidence_v1 ", ""):
+                result = m.list_open_handles("123", response_format=spelling)
+                codes = [item["code"] for item in result["limitations"]]
+                assert codes.count("NOT_ELEVATED") == int(not elevated) and result["data"]["paging"], spelling
+            assert m.local_response("other", "list_open_handles", "handle row")["status"] == "FAILED"
+            m.run_sysinternals_tool = Recorder("network row").sysinternals
+            assert "NOT_ELEVATED" not in [x["code"] for x in m.list_network_connections()["limitations"]]
     finally:
-        m.run_powershell_json, m.is_elevated = originals
+        m.run_powershell_json, m.is_elevated, m.run_sysinternals_tool = originals
 
 
 def main() -> None:

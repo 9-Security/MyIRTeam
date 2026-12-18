@@ -56,6 +56,9 @@ Changes to the standalone ledger package are listed in
 
 ### Fixed
 
+- `list_open_handles` run without administrator rights returned only a few handles with status
+  `SUCCESS` and no hint that the rest was missing. These results now carry the limitation
+  `NOT_ELEVATED`.
 - `parse_windows_artifact_with_eztools` and `parse_archive_member_with_eztools` read a dirty
   Registry hive or `Amcache.hve` without confirmed transaction-log replay and returned the
   older rows with status `SUCCESS`. The result is now `DEGRADED` with a warning whenever

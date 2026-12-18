@@ -24,7 +24,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from myirteam_common.evidence import EVIDENCE_RESPONSE_FORMAT, format_tool_response
+from myirteam_common.evidence import (
+    EVIDENCE_RESPONSE_FORMAT,
+    format_tool_response,
+    is_error_text,
+    normalize_response_format,
+    not_elevated_message,
+)
 from myirteam_common.annotations import LIVE_READ_ONLY_ANNOTATIONS
 from myirteam_common.ledger import EvidenceLedger, audited
 from myirteam_common.mcp_server import create_myirteam_server
@@ -146,12 +152,18 @@ def local_response(
     target_identifier: str = "",
     snapshot_id: str | None = None,
 ) -> Any:
+    # "EVIDENCE_V1" and "" are accepted spellings; an unknown format stays as it is and is refused below.
+    response_format = normalize_response_format(response_format) or response_format
+    text_not_elevated = (
+        tool_name in ELEVATION_TOOLS and isinstance(data, str)
+        and not is_error_text(data) and not is_elevated()
+    )
     if tool_name in ELEVATION_TOOLS and isinstance(data, dict) and "error" not in data and not is_elevated():
         data = {**data, "not_elevated": True}
     if response_format == EVIDENCE_RESPONSE_FORMAT and tool_name not in SELF_PAGED_TOOLS:
         data, live_snapshot_id = paging.fit_response(LIVE_SNAPSHOTS, tool_name, data)
         snapshot_id = snapshot_id or live_snapshot_id
-    return format_tool_response(
+    response = format_tool_response(
         response_format,
         tool=f"local-forensic/{tool_name}",
         target_type=target_type,
@@ -159,6 +171,9 @@ def local_response(
         data=data,
         snapshot_id=snapshot_id,
     )
+    if text_not_elevated and response_format == EVIDENCE_RESPONSE_FORMAT:
+        response["limitations"].append(not_elevated_message())
+    return response
 
 
 def sysinternals_pins(tool: str) -> ToolPins:
