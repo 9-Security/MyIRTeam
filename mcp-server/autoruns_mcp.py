@@ -28,6 +28,7 @@ from myirteam_common.evidence import (
     EVIDENCE_RESPONSE_FORMAT,
     format_tool_response,
     is_error_text,
+    normalize_response_format,
     not_elevated_message,
 )
 from myirteam_common.annotations import LIVE_READ_ONLY_ANNOTATIONS
@@ -151,6 +152,8 @@ def local_response(
     target_identifier: str = "",
     snapshot_id: str | None = None,
 ) -> Any:
+    # "EVIDENCE_V1" and "" are accepted spellings; an unknown format stays as it is and is refused below.
+    response_format = normalize_response_format(response_format) or response_format
     text_not_elevated = (
         tool_name in ELEVATION_TOOLS and isinstance(data, str)
         and not is_error_text(data) and not is_elevated()

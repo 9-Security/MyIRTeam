@@ -758,6 +758,13 @@ def check_elevation_note(m: types.ModuleType) -> None:
                     assert data["lines"] and data["paging"]
                     page = m.read_live_snapshot(data["paging"]["live_snapshot_id"], "lines", 0)
                     assert page["data"]["rows"]
+            long_text = "handle row\n" * m.paging.MAX_RESPONSE_CHARS
+            m.run_sysinternals_tool = Recorder(long_text).sysinternals
+            for spelling in ("EVIDENCE_V1", " evidence_v1 ", ""):
+                result = m.list_open_handles("123", response_format=spelling)
+                codes = [item["code"] for item in result["limitations"]]
+                assert codes.count("NOT_ELEVATED") == int(not elevated) and result["data"]["paging"], spelling
+            assert m.local_response("other", "list_open_handles", "handle row")["status"] == "FAILED"
             m.run_sysinternals_tool = Recorder("network row").sysinternals
             assert "NOT_ELEVATED" not in [x["code"] for x in m.list_network_connections()["limitations"]]
     finally:
