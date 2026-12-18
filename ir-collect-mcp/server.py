@@ -714,6 +714,25 @@ def evaluate_collection_approval(action: str, data: Any) -> dict[str, Any]:
     }
 
 
+# Exit codes of `9SEC_EvidW.exe -c` that still leave a ZIP.
+COLLECTION_EXIT_REASONS = {
+    2: "one or more collection steps failed",
+    4: "some evidence was partial, missing, or skipped by the collection profile",
+}
+
+
+def collection_exit_note(exit_code: int, stderr: str) -> str | None:
+    """Why the collected ZIP may be incomplete, or None after a clean run."""
+    if exit_code == 0:
+        return None
+    reason = (
+        COLLECTION_EXIT_REASONS.get(exit_code)
+        or stderr.strip()[:500].rstrip(".")
+        or f"IR_Collect returned exit code {exit_code}"
+    )
+    return f"The collected ZIP may be incomplete: {reason}. See collection_coverage.json in the ZIP."
+
+
 def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
                                 acknowledge_live_response: bool = False,
                                 operator_approval: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -752,6 +771,8 @@ def collect_triage_package_impl(cfg: Config, evidence_id: str = "",
         "sha256_sidecar_present": sidecar.is_file(),
         "is_administrator": is_admin(),
         "exit_code": rc,
+        "note": collection_exit_note(rc, err_txt),
+        "provenance": {"exit_code": rc},
         "analyzer_sha256": integrity["sha256"],
         "operator_approval": operator_approval or {
             "approved": None,
@@ -950,7 +971,8 @@ def collect_triage_package(
     IRCOLLECT_REQUIRE_ELICITATION=0). Never part of default automated flows — prefer
     analyzing an already-collected folder with analyze_artifact_folder. evidence_id
     becomes the ZIP basename (letters/digits/dot/dash/underscore; blank auto-generates
-    one). Set response_format='evidence_v1' for the common Evidence Envelope."""
+    one). The result is DEGRADED when the engine reports failed steps or coverage gaps,
+    or times out after writing the ZIP. Set response_format='evidence_v1' for the common Evidence Envelope."""
     target = evidence_id or "CURRENT_HOST"
     resolved = (
         operator_elicitation.data

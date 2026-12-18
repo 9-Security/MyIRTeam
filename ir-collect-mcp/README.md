@@ -71,7 +71,9 @@ elevation for full coverage ($MFT / registry hives / SRUM). It is **triple-gated
    `operator_approval` and recorded in the evidence ledger. Headless lab automation can
    opt out only with `IRCOLLECT_REQUIRE_ELICITATION=0`.
 
-All gates must hold or the tool returns a clear error and does nothing. The tool carries
+All gates must hold or the tool returns a clear error and does nothing. The result is
+`DEGRADED` when IR_Collect exits with code 2 (failed steps) or 4 (coverage gaps), or times
+out after writing the ZIP; `collection_coverage.json` in the ZIP lists each step. The tool carries
 MCP annotations `readOnlyHint=false, destructiveHint=true`. To test the real path,
 run it consciously from an elevated shell via `tests/e2e_collect_manual.py` (see its header).
 Prefer analyzing an already-collected folder with `analyze_artifact_folder` instead.

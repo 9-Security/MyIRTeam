@@ -782,14 +782,29 @@ def main() -> None:
 
         # both gates open: mock the subprocess to fake a produced ZIP
         original = m.run_ircollect
+        outcome = (0, "", "")
         def fake_run(c, args, cwd=None, timeout=None):
             eid = args[1]
             Path(cwd).mkdir(parents=True, exist_ok=True)
             (Path(cwd) / (eid + ".zip")).write_bytes(b"PKfake")
-            return (0, "", "")
+            return outcome
         m.run_ircollect = fake_run
         try:
             r = m.collect_triage_package_impl(on, "MyCase-01", acknowledge_live_response=True)
+            # a ZIP left by a run that did not finish cleanly is not a complete collection
+            for rc, stderr, reason in (
+                (2, "", "collection steps failed"),
+                (4, "", "partial, missing, or skipped"),
+                (-1, "IR_Collect timed out after 5s.", "timed out after 5s"),
+                (1, "", "exit code 1"),
+            ):
+                outcome = (rc, "", stderr)
+                partial = m.collect_triage_package_impl(on, f"Partial{rc}", acknowledge_live_response=True)
+                env = m.ir_response("evidence_v1", "collect_triage_package", partial, "live_host", "x")
+                assert env["status"] == "DEGRADED", env
+                assert env["provenance"]["exit_code"] == env["data"]["exit_code"] == rc
+                assert [e["code"] for e in env["errors"]] == ["ENGINE_EXIT_CODE"], env["errors"]
+                assert reason in env["limitations"][0]["message"], env["limitations"]
         finally:
             m.run_ircollect = original
         assert "error" not in r, r
@@ -797,6 +812,8 @@ def main() -> None:
         assert r["zip_path"].endswith("MyCase-01.zip")
         assert r["sha256"] == hashlib.sha256(b"PKfake").hexdigest()
         assert r["operator_approval"]["method"] == "not_requested"
+        clean = m.ir_response("evidence_v1", "collect_triage_package", r, "live_host", "MyCase-01")
+        assert clean["status"] == "SUCCESS" and not clean["errors"] and not clean["limitations"], clean
 
         # gate 3: operator approval through MCP elicitation fails closed
         approval = types.SimpleNamespace
