@@ -74,8 +74,6 @@ are now `DEGRADED`.
 
 ### Fixed
 
-- Event logs with long names, such as TerminalServices and Windows Firewall, gave no events in
-  Velociraptor ZIPs when the engine extracted them.
 - An elevated live collection could not copy the locked `Amcache.hve` on current Windows, and
   ended with exit code 2. The engine now reads it directly from the volume.
 - The engine returned one placeholder row instead of the ShimCache of Windows 7, Vista, and
