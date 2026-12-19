@@ -111,8 +111,8 @@ DFIR Madness 的 [The Stolen Szechuan Sauce](https://dfirmadness.com/the-stolen-
 - 時間戳竄改。
 
 這些執行使用 commit `ec3d83bdd10872147a20c95e975e977c54a32fef`（`claude-opus-5-5`，Claude Code 2.1.337）。
-報告把漏掉的項目歸因於工具層的限制，而不是證據不存在。這些限制已在後續提交中修正，但尚未發布（見
-[`CHANGELOG.md`](CHANGELOG.md) 的 Unreleased 段落）：
+報告把漏掉的項目歸因於工具層的限制，而不是證據不存在。這些限制從 1.8.0 版起已修正（見
+[`CHANGELOG.md`](CHANGELOG.md)）：
 - 解析器可以篩選與分頁；
 - 大型結果會縮到客戶端能直接讀取的大小；
 - Hayabusa 會統計 low 等級規則；
