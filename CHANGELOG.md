@@ -10,7 +10,17 @@ incompatible tool, workflow, or schema field is a major change. See
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
-## Unreleased
+## 1.12.1 — 2026-12-20
+
+A security fix: engine v0.31.1 no longer stalls on a crafted Jump List file. **Upgrade is
+recommended**, above all for live collections. Tools, workflows, and formats are unchanged.
+
+### Security
+
+- The pinned IR_Collect engine is now Evidence-Workbench v0.31.1 (`9SEC_EvidW.exe` SHA-256
+  `b1c17ddd…da0bcf`). A crafted or damaged Jump List file in a user profile could stall a live
+  collection with engine v0.25.2 to v0.31.0: the scan needed time that grew with the square of the
+  file size. The problem delays or blocks a collection; it does not expose data or run code.
 
 ### Changed
 
@@ -20,6 +30,14 @@ Changes to the standalone ledger package are listed in
 ### Fixed
 
 - `VALIDATION.md` said that the fixes for the limits found in phase B were not released yet.
+- The 1.12.0 entry below now credits the outside contributors of two of its fixes.
+
+### Upgrade notes
+
+- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
+  USB kit) with the v0.31.1 release, for example with
+  `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
+  `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
 
 ## 1.12.0 — 2026-12-19
 
@@ -97,12 +115,15 @@ are now `DEGRADED`.
   older rows with status `SUCCESS`. The result is now `DEGRADED` with a warning whenever
   `registry_hive_dirty` is true and `registry_transaction_logs_applied` is not true, noting
   whether logs were missing, skipped, or not confirmed applied and that rows may miss the
-  most recent writes.
+  most recent writes. Found and first fixed by Refrain4, digitalisx, rlo-lo, Ryu-jae-kwong, and
+  ParkJeongKyun ([#80](https://github.com/9-Security/MyIRTeam/pull/80)).
 - `parse_windows_artifact_with_eztools` now catches `OSError` when hashing the source artifact
   before parsing and returns a structured error instead of letting the exception escape.
 - `collect_triage_package` returned `SUCCESS` for any run that left a ZIP, even when
   IR_Collect reported failed steps (exit code 2) or coverage gaps (exit code 4), or timed out.
-  The result is now `DEGRADED` with a note on why the ZIP may be incomplete.
+  The result is now `DEGRADED` with a note on why the ZIP may be incomplete. Contributed by
+  Refrain4, digitalisx, rlo-lo, Ryu-jae-kwong, and ParkJeongKyun
+  ([#85](https://github.com/9-Security/MyIRTeam/pull/85)).
 
 ### Upgrade notes
 

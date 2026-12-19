@@ -41,7 +41,7 @@
       "env": {
         "PYTHONUTF8": "1",
         "PYTHONUNBUFFERED": "1",
-        "IRCOLLECT_EXPECTED_SHA256": "5330ab8b0d36fabfa27a6661e1f4d93ccf53365caf7a06b2a058e305770e7bdd",
+        "IRCOLLECT_EXPECTED_SHA256": "b1c17ddd5463fd1d7b962808b6fbb72eeac792045184204534518190d0da0bcf",
         "IRCOLLECT_EVIDENCE_ROOTS": "evidence"
       }
     },
