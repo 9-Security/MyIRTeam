@@ -125,8 +125,7 @@ None found:
 
 These runs used commit `ec3d83bdd10872147a20c95e975e977c54a32fef` (`claude-opus-5-5`, Claude
 Code 2.1.337). The reports traced the misses to limits of the tool layer, not to missing
-evidence. Those limits are fixed in later commits, not yet released (see the Unreleased section
-of [`CHANGELOG.md`](CHANGELOG.md)):
+evidence. Those limits are fixed since version 1.8.0 (see [`CHANGELOG.md`](CHANGELOG.md)):
 - parsers now filter and page;
 - large results fit the client;
 - Hayabusa counts low-level rules;

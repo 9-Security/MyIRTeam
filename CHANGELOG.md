@@ -10,6 +10,17 @@ incompatible tool, workflow, or schema field is a major change. See
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Changed
+
+- The hash-locked dependencies are updated: uvicorn 0.57.0, sse-starlette 4.0.1, and idna 3.22.
+  The servers use stdio, so the incompatible changes of sse-starlette 4 do not affect them.
+
+### Fixed
+
+- `VALIDATION.md` said that the fixes for the limits found in phase B were not released yet.
+
 ## 1.12.0 — 2026-12-19
 
 Registry analysis no longer touches the evidence folder and says when recent changes are
