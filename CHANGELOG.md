@@ -12,6 +12,14 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Security
+
+- The pinned IR_Collect engine is now Evidence-Workbench v0.31.1 (`9SEC_EvidW.exe` SHA-256
+  `b1c17ddd…da0bcf`). A crafted or damaged Jump List file in a user profile could stall a live
+  collection with engine v0.25.2 to v0.31.0: the scan needed time that grew with the square of the
+  file size. Replace `9SEC_EvidW.exe` in `External Tools/IR_Collect` and in the USB kit, and update
+  `IRCOLLECT_EXPECTED_SHA256` in your own MCP configuration.
+
 ### Changed
 
 - The hash-locked dependencies are updated: uvicorn 0.57.0, sse-starlette 4.0.1, and idna 3.22.
