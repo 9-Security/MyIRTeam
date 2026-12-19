@@ -10,9 +10,13 @@ incompatible tool, workflow, or schema field is a major change. See
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
-## Unreleased
+## 1.12.0 — 2026-12-19
 
-- Update the tested Autoruns pin to 14.31 so fresh installations accept the current binary.
+Registry analysis no longer touches the evidence folder and says when recent changes are
+missing, and engine v0.31.0 finds more on Windows hosts. **Upgrade is recommended:** earlier
+versions could return old Registry rows as complete, or report an incomplete live collection as
+a success. Tools, workflows, and input formats are unchanged; some results that were `SUCCESS`
+are now `DEGRADED`.
 
 ### Security
 
@@ -54,8 +58,28 @@ Changes to the standalone ledger package are listed in
   CSV source paths support extended drive/UNC spellings. Diagnostics are bounded before
   redaction, with details limited to 4000 characters.
 
+### Changed
+
+- The pinned IR_Collect engine is now Evidence-Workbench v0.31.0 (`9SEC_EvidW.exe` SHA-256
+  `5330ab8b…0e7bdd`). It adds four Guided Hunt rules for Windows: an unsigned module that a signed
+  program loaded from a user-writable folder (`GH-MODULE-SIDELOAD-001`), a connection to a private
+  address on an uncommon port (`GH-NET-PRIVPORT-001`), a hidden Run target (`GH-AUTORUN-002`), and
+  a program with the name of a security product but not the signature of its vendor
+  (`GH-SECPRODUCT-001`). Their accuracy has not been measured on unseen data.
+- New IR_Collect collections contain the modules that each process loaded, and their network
+  connections become facts. Important events that a collected CSV lacks are added from the EVTX
+  file.
+- The tested Autoruns pin is now 14.31, the version that Microsoft serves, so a new installation
+  accepts it.
+
 ### Fixed
 
+- Event logs with long names, such as TerminalServices and Windows Firewall, gave no events in
+  Velociraptor ZIPs when the engine extracted them.
+- An elevated live collection could not copy the locked `Amcache.hve` on current Windows, and
+  ended with exit code 2. The engine now reads it directly from the volume.
+- The engine returned one placeholder row instead of the ShimCache of Windows 7, Vista, and
+  Server 2008/2008 R2.
 - `list_open_handles` run without administrator rights returned only a few handles with status
   `SUCCESS` and no hint that the rest was missing. These results now carry the limitation
   `NOT_ELEVATED`.
@@ -70,6 +94,14 @@ Changes to the standalone ledger package are listed in
 - `collect_triage_package` returned `SUCCESS` for any run that left a ZIP, even when
   IR_Collect reported failed steps (exit code 2) or coverage gaps (exit code 4), or timed out.
   The result is now `DEGRADED` with a note on why the ZIP may be incomplete.
+
+### Upgrade notes
+
+- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
+  USB kit) with the v0.31.0 release, for example with
+  `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
+  `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
+- If `AUTORUNSC_EXPECTED_SHA256` was set only to accept Autoruns 14.31, it is no longer needed.
 
 ## 1.11.0 — 2026-12-14
 
