@@ -320,9 +320,14 @@ def check_sysinternals_tools(m: types.ModuleType, temp: Path) -> None:
 
         handles = m.list_open_handles("1234")
         assert_envelope(handles, "list_open_handles", "live_process", "1234")
-        assert rec.calls[-1] == ("handle", ["-nobanner", "-p", "1234"], 180)
+        assert rec.calls[-1] == ("handle", ["-nobanner", "-p", "1234"], 600)
         assert_envelope(m.list_open_handles("notepad"), "list_open_handles", "live_host", "notepad")
         assert rec.calls[-1][1] == ["-nobanner", "notepad"]
+        original_bytes, m.run_sysinternals_bytes = m.run_sysinternals_bytes, rec.sysinternals
+        for path in ("C:/data/sample one.txt", "C:\\", "C:\\data\\-a", "C:/data/-a"):
+            m.list_open_handles(path)
+            assert rec.calls[-1][:2] == ("handle", ["-nobanner", "\\"])
+        m.run_sysinternals_bytes = original_bytes
         calls = len(rec.calls)
         for bad in ("", "  ", "a\nb", "x" * (m.MAX_HANDLE_TARGET_LENGTH + 1)):
             assert m.list_open_handles(bad)["status"] == "FAILED", bad
@@ -733,6 +738,46 @@ def check_paging(m: types.ModuleType) -> None:
         m.run_powershell_json = original
 
 
+def check_handle_paths(m: types.ModuleType) -> None:
+    original = m.run_sysinternals_bytes
+    row = "app.exe            pid: 12     type: File           1A4: "
+    temp, long_name, short_name, other, odd, share = (row + name for name in (
+        r"C:\Users\LONGNA~1\a.txt", r"C:\Data\Secret Document.txt", r"C:\Data\SECRET~1.TXT",
+        r"D:\other\a.txt", "C:\\Data\\report\u2028final.txt", r"\Device\Mup\server\share\b.txt"))
+    try:
+        listing = "\r\n" + "\r\n".join((temp, long_name, short_name, other, odd, share)) + "\r\n"
+        m.run_sysinternals_bytes = lambda *args: listing.encode()
+        for target, rows in (
+            (r"C:\Users\longname01\a.txt", [temp]), (r"c:/users/LONGNA~1/a.txt", [temp]),
+            (r"longname01\a.txt", [temp]), (r"C:\Users\longname01" + "\\", [temp]),
+            (r"C:\Data\SECRET~1.TXT", [long_name, short_name]), (r"C:\Data\SECRET~1", [long_name, short_name]),
+            (r"C:\Data\Secret Doc", [long_name, short_name]), ("//server/share/b.txt", [share]),
+            (r"C:\Data\Secret Document.exe", []),
+            (r"C:\Data\Secret Document.txt", [long_name, short_name]),
+            ("C:/Data/", [long_name, short_name, odd]), ("C:\\Data\\report\u2028final.txt", [odd]),
+            (r"C:\Users\another\a.txt", []), (r"C:\Data\-a", []),
+        ):
+            result = m.list_open_handles(target)
+            assert result["status"] == "SUCCESS", result
+            assert result["data"] == ("\n".join(rows) or m.NO_HANDLES_TEXT), (target, result["data"])
+            assert ("NO_MATCHING_HANDLES" in [item["code"] for item in result["limitations"]]) is (not rows)
+        for text in ("Error: handle64.exe timed out after 600 seconds.",
+                     "Error: handle64.exe exited with code 2.\nNo matching handles found."):
+            m.run_sysinternals_bytes = lambda *args, text=text: text
+            assert m.list_open_handles(r"C:\nowhere\a.txt")["status"] == "FAILED", text
+    finally:
+        m.run_sysinternals_bytes = original
+    assert m.handles.path_matches("C:\\\u039f\u03a3", "C:\\\u039f\u03a3\u0391")
+    short = m.handles.may_be_short_name
+    for pair in (("myfile~1.txt", "my file.name.txt"), ("ab12f0~1.htm", "abcdef long.html"),
+                 ("config~1", ".config"), ("a_b~2", "a+b"), ("longna~10", "longname"), ("a~long~1.txt", "a~long name.txt"), ("x~1", "\u6e2c\u8a66")):
+        assert short(*pair), pair
+    assert short("mydocu~1.txt", "my d", True) and not short("mydocu~1.txt", "my d")
+    assert not short("mydocu~1.txt", "my x", True)
+    for pair in (("myfile~1.txt", "my file.exe"), ("other~1", "longname"), ("plain", "plain text"), ("a~b", "a")):
+        assert not short(*pair), pair
+
+
 def check_elevation_note(m: types.ModuleType) -> None:
     originals = m.run_powershell_json, m.is_elevated, m.run_sysinternals_tool
     try:
@@ -758,6 +803,16 @@ def check_elevation_note(m: types.ModuleType) -> None:
                     assert data["lines"] and data["paging"]
                     page = m.read_live_snapshot(data["paging"]["live_snapshot_id"], "lines", 0)
                     assert page["data"]["rows"]
+            # Exit code 1 is an error unless Handle only says that nothing matched.
+            for text, found_nothing in (("No matching handles found.", True), ("Access is denied.", False),
+                                        ("No matching handles found.\nAccess is denied.", False)):
+                m.run_sysinternals_tool = Recorder(f"Error: handle64.exe exited with code 1.\n{text}").sysinternals
+                result = m.list_open_handles(target="sample.txt")
+                codes = [item["code"] for item in result["limitations"]]
+                assert result["status"] == ("SUCCESS" if found_nothing else "FAILED"), result
+                assert ("NO_MATCHING_HANDLES" in codes) is found_nothing, codes
+                assert ("NOT_ELEVATED" in codes) is (found_nothing and not elevated), codes
+                assert not found_nothing or (result["data"] == text and not result["errors"])
             long_text = "handle row\n" * m.paging.MAX_RESPONSE_CHARS
             m.run_sysinternals_tool = Recorder(long_text).sysinternals
             for spelling in ("EVIDENCE_V1", " evidence_v1 ", ""):
@@ -774,6 +829,7 @@ def check_elevation_note(m: types.ModuleType) -> None:
 def main() -> None:
     m = load_module()
     check_elevation_note(m)
+    check_handle_paths(m)
     check_paging(m)
     original = m.run_powershell_json
     try:

@@ -10,6 +10,24 @@ incompatible tool, workflow, or schema field is a major change. See
 Changes to the standalone ledger package are listed in
 [`packages/mcp-evidence-ledger/CHANGELOG.md`](packages/mcp-evidence-ledger/CHANGELOG.md).
 
+## Unreleased
+
+### Fixed
+
+- `list_open_handles` reported `FAILED` when Handle found nothing. The result is now `SUCCESS`
+  with the limitation `NO_MATCHING_HANDLES`, because Handle gives the same answer for a process
+  that does not exist or that it cannot open.
+- `list_open_handles` with a name stopped after 180 seconds. Without administrator rights, Handle
+  waits about one second for each pipe that a process is reading from, so a host with many shells
+  and MCP servers could reach that limit. The limit is now 600 seconds, and the tool description
+  says that a PID is fast.
+- `list_open_handles` with a path missed a file that a process had opened through a short 8.3
+  name, such as `C:\Users\LONGNA~1\...`. This is the normal form of `%TEMP%` for a user name of
+  more than eight characters. Both forms are now found, by comparing text only: the server does
+  not open the paths.
+- The description of `list_open_handles` said that the target can be a process name. Handle
+  compares the target with the names of open objects, such as file paths.
+
 ## 1.12.1 — 2026-12-20
 
 A security fix: engine v0.31.1 no longer stalls on a crafted Jump List file. **Upgrade is

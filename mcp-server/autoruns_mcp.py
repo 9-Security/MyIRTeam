@@ -29,6 +29,7 @@ from myirteam_common.evidence import (
     format_tool_response,
     is_error_text,
     normalize_response_format,
+    no_matching_handles_message,
     not_elevated_message,
 )
 from myirteam_common.annotations import LIVE_READ_ONLY_ANNOTATIONS
@@ -83,7 +84,7 @@ from local_forensic.powershell_scripts import (
     PS_LIST_SERVICES,
     PS_LIST_WMI_SUBSCRIPTIONS,
 )
-from local_forensic import paging
+from local_forensic import handles, paging
 from local_forensic.validation import (  # noqa: F401
     normalize_event_ids,
     normalize_file_path,
@@ -127,6 +128,10 @@ SYSINTERNALS_TOOLS = {
     "handle": "handle64.exe",
 }
 TOOL_NAMES = tuple(SYSINTERNALS_TOOLS.values())
+NO_HANDLES_TEXT = "No matching handles found."
+# Without elevation, handle waits about a second for every pipe that a process
+# is reading from, and a host with many MCP servers and shells has dozens.
+HANDLE_TIMEOUT_SECONDS = 600
 # The tested builds (External Tools/external_tools_manifest.json). Another
 # build runs only with its own pin in <TOOL>_EXPECTED_SHA256, which
 # portable_setup.py writes after bootstrap_tools.py checked its signature.
@@ -223,7 +228,8 @@ def run_sysinternals_bytes(
     if result["timed_out"]:
         return f"Error: {name} timed out after {timeout_seconds} seconds."
     if result["returncode"] != 0:
-        details = (decode_output(result["stdout"][:4096]) or decode_output(result["stderr"][:4096])).strip()
+        streams = [decode_output(result[name][:4096]).strip() for name in ("stdout", "stderr")]
+        details = "\n".join(filter(None, streams))
         return (
             f"Error: {name} exited with code {result['returncode']}.\n"
             f"{details or 'No tool output was returned.'}"
@@ -270,7 +276,8 @@ def run_sysinternals_tool(
     output = stdout if stdout.strip() else stderr
 
     if result.returncode not in ok_exit_codes:
-        details = output.strip() or "No tool output was returned."
+        streams = [stream.strip() for stream in (stdout, stderr) if stream.strip()]
+        details = "\n".join(streams) or "No tool output was returned."
         return f"Error: {name} exited with code {result.returncode}.\n{details}"
 
     # Preserve the primary tool stream. A non-zero exit code is handled above;
@@ -1351,7 +1358,11 @@ def list_open_handles(
     target: str,
     response_format: str = EVIDENCE_RESPONSE_FORMAT,
 ) -> Any:
-    """Return raw Handle output for one explicit PID, process name, or path substring.
+    """Return raw Handle output for one explicit PID, or for a part of an open object's name.
+
+    A PID lists the files that the process has open. Any other target is matched against the
+    names of open objects, such as a file path, not against process names. Without
+    administrator rights a name search can take minutes; a PID is fast.
     Set response_format='evidence_v1' for the common Evidence Envelope."""
     value = target.strip().strip('"')
     if not value:
@@ -1359,6 +1370,8 @@ def list_open_handles(
     if len(value) > MAX_HANDLE_TARGET_LENGTH or any(char in value for char in "\r\n\x00"):
         result = "Error: target contains unsupported characters or is too long."
         return local_response(response_format, "list_open_handles", result)
+    if value.startswith("//"):
+        value = value.replace("/", "\\")
     if value.startswith(("-", "/")):
         # handle.exe would read "-a" or "/s" as an option, not as a name to find.
         return local_response(
@@ -1368,10 +1381,31 @@ def list_open_handles(
             "live_host",
             value,
         )
-    args = ["-nobanner", "-p", value] if value.isdigit() else ["-nobanner", value]
-    result = run_sysinternals_tool("handle", args, timeout_seconds=180)
+    wanted = ""
+    if value.isdigit():
+        args = ["-nobanner", "-p", value]
+    elif "\\" in value or "/" in value:
+        wanted = value.replace("/", "\\")
+        args = ["-nobanner", handles.ALL_PATHS]
+    else:
+        args = ["-nobanner", value]
+    if wanted:
+        output = run_sysinternals_bytes("handle", args, HANDLE_TIMEOUT_SECONDS, handles.MAX_OUTPUT_BYTES)
+        result = output if isinstance(output, str) else decode_output(output)
+    else:
+        result = run_sysinternals_tool("handle", args, timeout_seconds=HANDLE_TIMEOUT_SECONDS)
+    # Handle also exits with 1 when it finds nothing. Any other text stays an error.
+    no_match = result == f"Error: {SYSINTERNALS_TOOLS['handle']} exited with code 1.\n{NO_HANDLES_TEXT}"
+    if wanted and not is_error_text(result):
+        result = handles.matching_rows(result, wanted)
+        no_match = not result
+    if no_match:
+        result = NO_HANDLES_TEXT
     target_type = "live_process" if value.isdigit() else "live_host"
-    return local_response(response_format, "list_open_handles", result, target_type, value)
+    response = local_response(response_format, "list_open_handles", result, target_type, value)
+    if no_match and isinstance(response, dict):
+        response["limitations"].append(no_matching_handles_message())
+    return response
 
 
 @mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
