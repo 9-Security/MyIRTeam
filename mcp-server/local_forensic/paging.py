@@ -145,7 +145,8 @@ def fit_response(
     if isinstance(data, str):
         if data.lstrip().casefold().startswith(("error:", "file not found:")):
             return _shortened(data, TEXT_PART_CHARS), None  # stays text, so that it is still an error
-        data = {"lines": data.splitlines()}
+        # Only "\n": a file name can contain the other separators of str.splitlines().
+        data = {"lines": [line.rstrip("\r") for line in data.split("\n")]}
     if not isinstance(data, dict):
         return data, None
     sections: dict[str, list[Any]] = {}

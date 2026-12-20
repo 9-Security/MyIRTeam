@@ -161,6 +161,15 @@ def not_elevated_message() -> dict[str, Any]:
     )
 
 
+def no_matching_handles_message() -> dict[str, Any]:
+    return _message(
+        "NO_MATCHING_HANDLES",
+        "Handle found no match. It gives the same answer for a process that does not exist or that it cannot "
+        "open. A name without a folder is not compared with short 8.3 names.",
+        "This does not prove that no process has the object open.",
+    )
+
+
 def infer_status_and_messages(
     data: Any, tool: str | None = None
 ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:

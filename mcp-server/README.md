@@ -90,6 +90,10 @@ processes; the affected results carry the limitation `NOT_ELEVATED`. The
 `Security` event log cannot be read at all then, and its query is reported as
 failed.
 
+`list_open_handles` takes a PID or a part of an open object's name, such as a file path; a
+process name does not select a process. Without elevation a name search can take minutes,
+because Handle waits for every pipe that a process is reading from. A PID is fast.
+
 All tools default to `response_format="evidence_v1"`, which returns the MyIRTeam
 Evidence Envelope; an unknown format is refused before the tool runs, with
 `UNSUPPORTED_RESPONSE_FORMAT` and the allowed values. `response_format="legacy"`
