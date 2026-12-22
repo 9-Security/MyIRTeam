@@ -184,6 +184,34 @@ For a UAC collection, the summary also carries `uac`:
   values, binary lastlog, macOS unified logs, FSEvents, TCC, KnowledgeC, browser history). Findings cannot come from these, so their absence is a
   coverage limitation, not evidence of absence.
 
+For a Windows case, an engine that reads OS information adds `windows_host`. Engines
+newer than v0.31.1 do this, so with the current pin an analysis returns null. The block
+is optional: an ingested report may carry one or not.
+
+- `source`: `tree_registry` (read from the SOFTWARE and SYSTEM hives of an analyzed
+  folder or archive) or `live_registry` (written into `system_info.txt` by the
+  IR_Collect collector at collection time). Any other value drops the block with a
+  shape warning.
+- `claims_basis`: starts with "Unverified claims and notes" and says where they came
+  from. It comes before `claims`, so a response cut to its size budget keeps it. For
+  `ingest_analysis_report` it says the values are the report's own claims, whatever
+  `source` the report names.
+- `claims`:
+  - computer name, product name, display version, edition, installation type;
+  - build and UBR, install time, architecture;
+  - time zone and active time bias in minutes;
+  - last shutdown (trees only).
+  Text is cut to 128 characters. Control, format (bidi, zero-width), line and
+  paragraph separator, private-use, and unassigned characters are replaced with
+  U+FFFD. The build must be 1 to 6 digits and the two times must be `YYYY-MM-DDTHH:MM:SSZ`.
+  Values of another type, shape, or range are dropped with a shape warning.
+- `notes`: up to 16 notes, under the same label: rejected values, and that Windows 11
+  still says "Windows 10" in `product_name` (on a Windows client, build 22000 or later
+  is Windows 11).
+
+An ingested `uac` block is labelled in the same way: its `collection_claims_basis` says
+the claims come from the report, not from a `uac.log` read in this session.
+
 ## Code layout
 
 | Location | Contents |

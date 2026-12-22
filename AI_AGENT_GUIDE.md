@@ -100,7 +100,10 @@ Shell, PowerShell, Python, or a tool's CLI.
   analysis). Archives (ZIP and `.tar`/`.tar.gz`/`.tgz`) are first extracted with
   bounded, safe streaming, recording the source SHA-256 before and after. UAC
   summaries include a `uac` block (`collection_claims` as unverified claims from
-  `uac.log`, `parse_coverage`, and `not_parsed_by_engine`). When the source or
+  `uac.log`, `parse_coverage`, and `not_parsed_by_engine`). Windows summaries
+  may include `windows_host` (OS version, build, computer name, and time zone,
+  read from the registry by engines newer than v0.31.1), labelled as unverified
+  claims; in an ingested report they are the report's own claims. When the source or
   entity count maps are missing, the
   response is explicitly marked `coverage_reporting=UNAVAILABLE`, which does not
   mean the artifact is absent.

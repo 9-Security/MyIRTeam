@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Any
 
@@ -189,12 +190,32 @@ UAC_NOT_PARSED = (
 )
 
 
+# Control, format (bidi, zero-width), line and paragraph separator, private-use and
+# unassigned characters. Combining marks and variation selectors are kept.
+HIDDEN_CATEGORIES = ("Cc", "Cf", "Zl", "Zp", "Co", "Cn")
+
+
 def _visible(value: str) -> str:
-    """``value`` with control and format characters (bidi, zero-width) replaced by U+FFFD."""
-    return "".join("\ufffd" if unicodedata.category(ch) in ("Cc", "Cf") else ch for ch in value)
+    """``value`` with hidden characters (see HIDDEN_CATEGORIES) replaced by U+FFFD."""
+    return "".join("\ufffd" if unicodedata.category(ch) in HIDDEN_CATEGORIES else ch for ch in value)
 
 
-def _uac(checks: _Checks, data: dict[str, Any]) -> dict[str, Any] | None:
+def _claim_text(value: str) -> str:
+    """A text claim cut to MAX_CLAIM_CHARS first, so a huge string is never walked whole."""
+    return _visible(clip_text(value, MAX_CLAIM_CHARS))
+
+
+UAC_BASIS = (
+    "Read by the engine from the collection's uac.log, which was written on the collected "
+    "host: the collection's own claims, not verified facts."
+)
+UAC_INGESTED_BASIS = (
+    "Taken from an ingested report, which anyone could have written; nothing in this session "
+    "read the collection's uac.log: the report's own claims, not verified facts."
+)
+
+
+def _uac(checks: _Checks, data: dict[str, Any], ingested: bool) -> dict[str, Any] | None:
     """The engine's UAC metadata and parse coverage, or None when no UAC was detected."""
     raw = checks.typed(data.get("uac"), dict, "uac")
     detected = raw.get("detected")
@@ -210,7 +231,7 @@ def _uac(checks: _Checks, data: dict[str, Any]) -> dict[str, Any] | None:
         if isinstance(value, str):
             if len(value) > MAX_CLAIM_CHARS:
                 checks.limits[f"uac.{name}"] = len(value) - MAX_CLAIM_CHARS
-            claims[name] = clip_text(_visible(value), MAX_CLAIM_CHARS)
+            claims[name] = _claim_text(value)
         else:
             checks.reject_value(f"uac.{name}", "a string", value)
     counts = {}
@@ -224,10 +245,7 @@ def _uac(checks: _Checks, data: dict[str, Any]) -> dict[str, Any] | None:
     # keeps the label if it keeps any claim.
     return {
         "detected": True,
-        "collection_claims_basis": (
-            "Read by the engine from the collection's uac.log, which was written on the collected "
-            "host: the collection's own claims, not verified facts."
-        ),
+        "collection_claims_basis": UAC_INGESTED_BASIS if ingested else UAC_BASIS,
         "not_parsed_by_engine": list(UAC_NOT_PARSED),
         "collection_claims": claims,
         "parse_coverage": counts,
@@ -241,9 +259,104 @@ def _uac(checks: _Checks, data: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+WINDOWS_HOST_TEXT_FIELDS = (
+    "computer_name",
+    "product_name",
+    "display_version",
+    "edition_id",
+    "installation_type",
+    "current_build",
+    "install_time_utc",
+    "architecture",
+    "time_zone",
+    "last_shutdown_utc",
+)
+# Integer claims and the ranges the engine itself enforces (checked again here).
+WINDOWS_HOST_INT_FIELDS = {
+    "ubr": (0, 1_000_000),
+    "active_time_bias_minutes": (-1440, 1440),
+}
+MAX_WINDOWS_HOST_NOTES = 16
+# Each basis says first that claims and notes are unverified, so a cut label still says it.
+WINDOWS_HOST_BASIS = {
+    "tree_registry": (
+        "Unverified claims and notes of the host, not facts: read by the engine from the SOFTWARE "
+        "and SYSTEM registry hives in the analyzed folder or archive, which whoever controlled "
+        "the host or the evidence could have written."
+    ),
+    "live_registry": (
+        "Unverified claims and notes of the host, not facts: written into system_info.txt by the "
+        "IR_Collect collector from the host's registry at collection time; the file travels with "
+        "the evidence and could have been changed since."
+    ),
+}
+WINDOWS_HOST_INGESTED_BASIS = (
+    "Unverified claims and notes of an ingested report, not facts: anyone could have written "
+    "the report, and nothing in this session read a registry; its source value is the report's "
+    "own claim too."
+)
+# Values the engine writes only in these shapes; anything else is rejected.
+WINDOWS_HOST_FORMATS = {
+    "current_build": re.compile(r"[0-9]{1,6}"),
+    "install_time_utc": re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"),
+    "last_shutdown_utc": re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"),
+}
+
+
+def _windows_host(checks: _Checks, data: dict[str, Any], ingested: bool) -> dict[str, Any] | None:
+    """The engine's Windows OS claims (summary metadata, not facts), or None when absent."""
+    raw = checks.typed(data.get("windows_host"), dict, "windows_host")
+    if not raw:
+        return None
+    source = raw.get("source")
+    if not isinstance(source, str) or source not in WINDOWS_HOST_BASIS:
+        checks.reject_value("windows_host.source", "tree_registry or live_registry", source)
+        return None
+    claims: dict[str, Any] = {}
+    for name in WINDOWS_HOST_TEXT_FIELDS:
+        value = raw.get(name)
+        if value is None or value == "":
+            continue
+        pattern = WINDOWS_HOST_FORMATS.get(name)
+        if not isinstance(value, str):
+            checks.reject_value(f"windows_host.{name}", "a string", value)
+        elif pattern is not None and not pattern.fullmatch(value):
+            checks.reject_value(f"windows_host.{name}", "the engine's format", value)
+        else:
+            if len(value) > MAX_CLAIM_CHARS:
+                checks.limits[f"windows_host.{name}"] = len(value) - MAX_CLAIM_CHARS
+            claims[name] = _claim_text(value)
+    for name, (low, high) in WINDOWS_HOST_INT_FIELDS.items():
+        value = raw.get(name)
+        if value is None:
+            continue
+        if isinstance(value, int) and not isinstance(value, bool) and low <= value <= high:
+            claims[name] = value
+        else:
+            checks.reject_value(f"windows_host.{name}", f"an integer in {low}..{high}", value)
+    notes = []
+    for note in checks.first(
+        checks.typed(raw.get("notes"), list, "windows_host.notes"), MAX_WINDOWS_HOST_NOTES, "windows_host.notes"
+    ):
+        if isinstance(note, str):
+            notes.append(_claim_text(note))
+        else:
+            checks.reject_value("windows_host.notes[]", "a string", note)
+    # The label comes first: a response cut to its size budget keeps the label
+    # if it keeps the source, any claim, or any note.
+    return {
+        "claims_basis": WINDOWS_HOST_INGESTED_BASIS if ingested else WINDOWS_HOST_BASIS[source],
+        "source": source,
+        "claims": claims,
+        "notes": notes,
+    }
+
+
 def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
     """Trim a raw summary_v3 payload to a capped, caller-friendly structure."""
     checks = _Checks()
+    # An ingested report is not engine output: its labels must not say the engine read it.
+    ingested = bool(provenance.get("ingested"))
     gh = checks.typed(data.get("guided_hunt"), dict, "guided_hunt")
     rule_matches = []
     for m in checks.objects(
@@ -301,7 +414,8 @@ def shape_summary(data: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
             ),
         },
         "guided_hunt": {"rule_matches": rule_matches, "hypothesis_templates": hypotheses},
-        "uac": _uac(checks, data),
+        "uac": _uac(checks, data, ingested),
+        "windows_host": _windows_host(checks, data, ingested),
         "parser_notes": checks.first(
             checks.typed(data.get("parser_notes"), list, "parser_notes"), MAX_NOTES, "parser_notes"
         ),
