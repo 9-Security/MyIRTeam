@@ -12,6 +12,26 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Added
+
+- `analyze_artifact_folder`, `analyze_triage_zip`, and `ingest_analysis_report` summaries
+  carry the engine's `windows_host` block when the engine provides it (engines newer than
+  v0.31.1):
+  - Windows OS version, build, computer name, time zone, install and last shutdown time,
+    read from the registry of an analyzed tree or recorded by the collector.
+  - The values are labelled as unverified claims, with types, formats, and ranges
+    checked and text bounded.
+  - With the current engine pin an analysis returns null. For `ingest_analysis_report`
+    the label says the values are the report's own claims.
+
+### Changed
+
+- An ingested report's `uac` block is no longer labelled as read by the engine from
+  `uac.log`; its `collection_claims_basis` now says the claims come from the report.
+- Summary claims (`uac`, `windows_host`) are cut to their length before hidden
+  characters are replaced. Line and paragraph separators, private-use, and unassigned
+  characters are now replaced too.
+
 ### Fixed
 
 - `list_open_handles` reported `FAILED` when Handle found nothing. The result is now `SUCCESS`

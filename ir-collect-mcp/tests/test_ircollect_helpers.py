@@ -603,6 +603,7 @@ def main() -> None:
         assert odd_shaped["coverage_reporting"]["fact_source_counts"] == "UNAVAILABLE", odd
 
     from ir_collect.shaping import UAC_TEXT_FIELDS
+    from ir_collect.bounded import OMITTED
 
     # UAC metadata and parse coverage pass through, typed and bounded; a
     # collection without UAC gets no uac block.
@@ -646,6 +647,93 @@ def main() -> None:
     )
     if "collection_claims" in bounded_uac.get("uac", {}):
         assert "collection_claims_basis" in bounded_uac["uac"], bounded_uac["uac"]
+
+    # windows_host: the engine's OS claims pass through typed and bounded, with
+    # the unverified label first; a summary without it gets None.
+    assert shaped["windows_host"] is None
+    host_raw = {**raw, "windows_host": {
+        "source": "tree_registry", "computer_name": "WS01", "product_name": "Windows 10 Pro",
+        "display_version": "23H2", "edition_id": "Professional", "installation_type": "Client",
+        "current_build": "22631", "ubr": 6199, "install_time_utc": "2024-01-02T03:04:05Z",
+        "architecture": "AMD64", "time_zone": "Pacific Standard Time" + "Z" * 300,
+        "active_time_bias_minutes": -480, "last_shutdown_utc": "2026-12-14T15:44:00Z",
+        "notes": ["Build 22000 or later is Windows 11; ProductName still says Windows 10 on Windows 11."],
+    }}
+    host_shaped = m.shape_summary(host_raw, {"analyzed_copy": True})
+    host = host_shaped["windows_host"]
+    assert host["source"] == "tree_registry"
+    assert host["claims_basis"].startswith("Unverified claims") and "registry hives" in host["claims_basis"]
+    assert host["claims"]["computer_name"] == "WS01"
+    assert host["claims"]["ubr"] == 6199 and host["claims"]["active_time_bias_minutes"] == -480
+    assert len(host["claims"]["time_zone"]) < 200
+    assert host_shaped["shaping_limits"]["windows_host.time_zone"] == 21 + 300 - 128
+    assert host["notes"] and "Windows 11" in host["notes"][0]
+    keys = list(host)
+    assert keys.index("claims_basis") < keys.index("claims")
+    live = m.shape_summary(
+        {**raw, "windows_host": {"source": "live_registry", "product_name": "Windows 11 Pro"}},
+        {"analyzed_copy": True},
+    )["windows_host"]
+    assert "system_info.txt" in live["claims_basis"] and live["claims"] == {"product_name": "Windows 11 Pro"}
+    # Wrong types, out-of-range numbers, booleans and hidden characters are reported or replaced.
+    bad_host = m.shape_summary({**raw, "windows_host": {
+        "source": "tree_registry", "computer_name": ["x"], "ubr": -1, "active_time_bias_minutes": True,
+        "product_name": "Win\u202edows\n", "notes": ["ok", 5] + ["n"] * 40,
+    }}, {"analyzed_copy": True})
+    assert bad_host["windows_host"]["claims"] == {"product_name": "Win\ufffddows\ufffd"}
+    for path in ("windows_host.computer_name", "windows_host.ubr", "windows_host.active_time_bias_minutes",
+                 "windows_host.notes[]"):
+        assert any(path in w for w in bad_host["shape_warnings"]), path
+    assert len(bad_host["windows_host"]["notes"]) <= 16
+    assert bad_host["shaping_limits"]["windows_host.notes"] == 42 - 16
+    for odd in ({"source": "registry"}, {"computer_name": "x"}, {"source": None}):
+        odd_host = m.shape_summary({**raw, "windows_host": odd}, {"analyzed_copy": True})
+        assert odd_host["windows_host"] is None
+        assert any("windows_host.source" in w for w in odd_host["shape_warnings"]), odd
+    assert m.shape_summary({**raw, "windows_host": "x"}, {"analyzed_copy": True})["windows_host"] is None
+    # A non-string source is reported, not raised: the rest of the summary survives.
+    for odd_source in ([], {}, 5):
+        kept = m.shape_summary({**raw, "windows_host": {"source": odd_source}}, {"analyzed_copy": True})
+        assert kept["windows_host"] is None and kept["fact_count"] == shaped["fact_count"], odd_source
+    # Values the engine writes in a fixed shape are rejected in any other shape.
+    shapes = m.shape_summary({**raw, "windows_host": {
+        "source": "tree_registry", "current_build": "22631 (Windows 11, verified)",
+        "install_time_utc": "yesterday", "last_shutdown_utc": "2026-12-14T15:44:00Z",
+    }}, {"analyzed_copy": True})
+    assert shapes["windows_host"]["claims"] == {"last_shutdown_utc": "2026-12-14T15:44:00Z"}
+    assert any("windows_host.current_build" in w for w in shapes["shape_warnings"])
+    assert not any("verified" in w for w in shapes["shape_warnings"])
+    # Line and paragraph separators and private-use characters are replaced too;
+    # a huge value is cut before it is walked.
+    seps = m.shape_summary({**raw, "windows_host": {
+        "source": "tree_registry", "product_name": "Win\u2028dows\u2029\ue000", "time_zone": "Z" * 2_000_000,
+    }}, {"analyzed_copy": True})["windows_host"]["claims"]
+    assert seps["product_name"] == "Win\ufffddows\ufffd\ufffd" and len(seps["time_zone"]) <= 128
+    # An ingested report is labelled as the report's claim, whatever source it names,
+    # and so is an ingested uac block.
+    for claimed in ("tree_registry", "live_registry"):
+        ing = m.shape_summary(
+            {**raw, "windows_host": {"source": claimed, "computer_name": "DC01"}}, {"ingested": True}
+        )["windows_host"]
+        assert "ingested report" in ing["claims_basis"] and "engine" not in ing["claims_basis"]
+        assert "collector" not in ing["claims_basis"]
+    ing_uac = m.shape_summary({**raw, "uac": {"detected": True, "hostname": "web01"}}, {"ingested": True})["uac"]
+    assert "ingested report" in ing_uac["collection_claims_basis"]
+    assert "Read by the engine" not in ing_uac["collection_claims_basis"]
+    # Under any response budget, a kept source, claim, or note keeps the label
+    # that starts with "Unverified", for engine output and for an ingested report.
+    big = {**host_raw, "windows_host": {**host_raw["windows_host"], "notes": ["n" * 120] * 16}}
+    assert list(m.shape_summary(big, {"ingested": True})["windows_host"])[0] == "claims_basis"
+    for origin in ({"analyzed_copy": True}, {"ingested": True}):
+        full = m.shape_summary(big, origin)
+        for budget in range(200, 12_000, 31):
+            cut = m.bound_response(full, budget).get("windows_host")
+            if not isinstance(cut, dict):
+                continue
+            kept = [cut.get("source") not in (None, OMITTED)]
+            kept += [isinstance(cut.get(k), (dict, list)) and bool(cut[k]) for k in ("claims", "notes")]
+            if any(kept):
+                assert str(cut.get("claims_basis", "")).startswith("Unverified claims"), (origin, budget)
 
     # shape_correlation: maps + caps + counts
     corr_raw = {

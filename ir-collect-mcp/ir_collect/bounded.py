@@ -44,6 +44,7 @@ PRIMARY_KEYS = ("guided_hunt", "shared_entities", "temporal_correlations", "node
 SERVER_KEYS = (
     "coverage_reporting",
     "uac",
+    "windows_host",
     "shape_warnings",
     "shaping_limits",
     "load_warnings",
