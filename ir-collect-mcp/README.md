@@ -231,6 +231,7 @@ the claims come from the report, not from a `uac.log` read in this session.
 
 ```powershell
 python ir-collect-mcp/tests/test_ircollect_helpers.py     # helper unit tests (no exe)
+python ir-collect-mcp/tests/test_ircollect_shaping.py     # report shaping and ingest tests (no exe)
 python ir-collect-mcp/tests/e2e_sample_case.py            # installed tool E2E; SKIP when absent
 ```
 

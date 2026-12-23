@@ -35,6 +35,7 @@ SOURCE_SCRIPTS = (
     "tests/test_mcp_helpers.py",
     "tests/test_local_forensic_tools.py",
     "ir-collect-mcp/tests/test_ircollect_helpers.py",
+    "ir-collect-mcp/tests/test_ircollect_shaping.py",
     "ir-collect-mcp/tests/test_ircollect_tools.py",
     "ir-collect-mcp/tests/test_input_layout.py",
     "ir-collect-mcp/tests/test_real_triage_fixture.py",
