@@ -112,8 +112,8 @@ def get_ircollect_info() -> dict[str, Any]:
   "schema_version": "1.0",
   "collected_at_utc": "2026-07-20T...Z",
   "exe": { "path": "...\\9SEC_EvidW.exe", "exists": true, "size_bytes": 891904,
-           "sha256": "5c00...", "file_version": "0.31.1.0" },
-  "reported": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.31.1" },  // from -version when readable, otherwise file_version
+           "sha256": "5c00...", "file_version": "0.32.0.0" },
+  "reported": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.32.0" },  // from -version when readable, otherwise file_version
   "supported_schemas": ["summary_v3", "correlation_v1", "graph_v1"],
   "integrity": { "expected_sha256": "5c00...", "match": true },        // compared with the manifest
   "evidence_roots": ["<project-root>\\evidence"],                       // relative settings resolve from the project root
@@ -140,7 +140,7 @@ def analyze_artifact_folder(folder_path: str, work_on_copy: bool = True) -> dict
 {
   "schema_version": "1.0",
   "collected_at_utc": "...",
-  "provenance": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.31.1",
+  "provenance": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.32.0",
                   "export_schema": "summary_v3", "evidence_digest": "...",
                   "analyzed_copy": true, "source_folder": "...", "exit_code": 0 },
   "host": "WKSTN-07",
@@ -228,8 +228,10 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
 ### 5.3 權限
 
 - 對**已含 CSV 的資料夾**（含本專案 `docs/sample-case/`）分析:**免 admin**。
-- 對 **raw hive**（Amcache.hve / SYSTEM / SRUDB.dat）衍生:需 elevation（`reg load`）；未提權時 IR_Collect 會
-  優雅降級並在 `load_warnings` 標示 —— server 原樣傳遞，不視為錯誤（工具失敗 ≠ 沒有證據）。
+- 對 **raw hive**（SOFTWARE / SYSTEM / NTUSER.DAT / UsrClass.dat / SAM / Amcache.hve）衍生:引擎 v0.32.0 起以內建唯讀讀取器處理，
+  **免 elevation**，並在記憶體中重播 `.LOG1`／`.LOG2`；只有該讀取器失敗時才以複本 `reg load`（需 elevation）作為備援。未正常關閉的
+  SRUDB.dat 會在私有複本上以 `esentutl` 復原。無法讀取時 IR_Collect 會優雅降級並在 `load_warnings` 標示 —— server 原樣傳遞，
+  不視為錯誤（工具失敗 ≠ 沒有證據）。
 
 ---
 
@@ -258,7 +260,7 @@ stdout 只用來判斷 exit code / 抓錯誤訊息。
 {
   "name": "IR_Collect",
   "stable_relative_path": "External Tools/IR_Collect/9SEC_EvidW.exe",
-  "version": "0.31.1",
+  "version": "0.32.0",
   "sha256": "<actual value>",
   "source": "9-Security/IR_Collect GitHub Releases (self-signed)"
 }

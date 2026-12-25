@@ -48,7 +48,7 @@ usb-collect\
    ```powershell
    Get-FileHash .\9SEC_EvidW.exe -Algorithm SHA256
    ```
-   Take the drive out only if they match. Expected value: `b1c17ddd5463fd1d7b962808b6fbb72eeac792045184204534518190d0da0bcf`.
+   Take the drive out only if they match. Expected value: `196b0f7055fe3b646cda567f4cdc302a1efac02460b27759f57cf935b02a2b80`.
 3. Confirm the drive is **writable** and has **enough space** (a collection ZIP is often several hundred MB; a large $MFT can make it bigger).
 4. Confirm the drive is clean and dedicated to this task (so no unrelated data gets mixed in).
 

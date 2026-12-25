@@ -184,8 +184,8 @@ For a UAC collection, the summary also carries `uac`:
   values, binary lastlog, macOS unified logs, FSEvents, TCC, KnowledgeC, browser history). Findings cannot come from these, so their absence is a
   coverage limitation, not evidence of absence.
 
-For a Windows case, an engine that reads OS information adds `windows_host`. Engines
-newer than v0.31.1 do this, so with the current pin an analysis returns null. The block
+For a Windows case, an engine that reads OS information adds `windows_host`. Engine
+v0.32.0 and later, including the current pin, do this; with an older engine it is null. The block
 is optional: an ingested report may carry one or not.
 
 - `source`: `tree_registry` (read from the SOFTWARE and SYSTEM hives of an analyzed
