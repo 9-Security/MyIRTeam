@@ -158,7 +158,7 @@ mcp = create_myirteam_server(
     instructions=SERVER_INSTRUCTIONS,
 )
 
-BUNDLED_IRCOLLECT_SHA256 = "b1c17ddd5463fd1d7b962808b6fbb72eeac792045184204534518190d0da0bcf"
+BUNDLED_IRCOLLECT_SHA256 = "196b0f7055fe3b646cda567f4cdc302a1efac02460b27759f57cf935b02a2b80"
 
 
 def ir_response(

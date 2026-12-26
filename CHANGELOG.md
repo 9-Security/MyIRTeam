@@ -12,20 +12,42 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+## 1.13.0 — 2026-12-26
+
+The pinned engine is now Evidence-Workbench v0.32.0. Folders and ZIPs from KAPE, Velociraptor,
+CyLR, or a manual copy give much more Windows evidence, without administrator rights, and two new
+Guided Hunt leads cover removable media and anti-forensic tools. Summaries can carry a
+`windows_host` block. Tools and workflows are unchanged; the new summary field is optional.
+
 ### Added
 
 - `analyze_artifact_folder`, `analyze_triage_zip`, and `ingest_analysis_report` summaries
-  carry the engine's `windows_host` block when the engine provides it (engines newer than
-  v0.31.1):
+  carry the engine's `windows_host` block when the engine provides it (engine v0.32.0 and
+  later):
   - Windows OS version, build, computer name, time zone, install and last shutdown time,
     read from the registry of an analyzed tree or recorded by the collector.
   - The values are labelled as unverified claims, with types, formats, and ranges
     checked and text bounded.
-  - With the current engine pin an analysis returns null. For `ingest_analysis_report`
-    the label says the values are the report's own claims.
+  - With an older engine the field is null. For `ingest_analysis_report` the label says
+    the values are the report's own claims.
 
 ### Changed
 
+- The pinned IR_Collect engine is now Evidence-Workbench v0.32.0 (`9SEC_EvidW.exe` SHA-256
+  `196b0f70…5a2b80`). For an analyzed Windows folder or archive it adds:
+  - a built-in read-only registry reader: Run keys, Winlogon, services, UserAssist, ShellBags,
+    SAM local accounts (never password data), Amcache, and ShimCache, without elevation and
+    with transaction logs replayed in memory;
+  - shortcut (`.lnk`), Jump List, scheduled task, and USN journal facts, and recovery of a dirty
+    SRUM database on a private copy;
+  - the Guided Hunt leads `GH-USB-001` (files opened from removable, optical, or non-system
+    volumes) and `GH-ANTIFOR-001` (wiping, cleaning, or timestamp tools and destructive
+    commands);
+  - temporary folders deleted relative to pinned handles.
+
+  On the NIST CFReDS Data Leakage case, a non-elevated analysis went from 82,462 to 201,611
+  facts. Existing engine caches rebuild their facts once. See the engine's release notes for its
+  known limits.
 - An ingested report's `uac` block is no longer labelled as read by the engine from
   `uac.log`; its `collection_claims_basis` now says the claims come from the report.
 - Summary claims (`uac`, `windows_host`) are cut to their length before hidden
@@ -47,6 +69,13 @@ Changes to the standalone ledger package are listed in
   not open the paths.
 - The description of `list_open_handles` said that the target can be a process name. Handle
   compares the target with the names of open objects, such as file paths.
+
+### Upgrade notes
+
+- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
+  USB kit) with the v0.32.0 release, for example with
+  `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
+  `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
 
 ## 1.12.1 — 2026-12-20
 

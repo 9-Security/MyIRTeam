@@ -112,8 +112,8 @@ def get_ircollect_info() -> dict[str, Any]:
   "schema_version": "1.0",
   "collected_at_utc": "2026-07-20T...Z",
   "exe": { "path": "...\\9SEC_EvidW.exe", "exists": true, "size_bytes": 891904,
-           "sha256": "5c00...", "file_version": "0.31.1.0" },
-  "reported": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.31.1" },  // from -version when readable, otherwise file_version
+           "sha256": "5c00...", "file_version": "0.32.0.0" },
+  "reported": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.32.0" },  // from -version when readable, otherwise file_version
   "supported_schemas": ["summary_v3", "correlation_v1", "graph_v1"],
   "integrity": { "expected_sha256": "5c00...", "match": true },        // compared with the manifest
   "evidence_roots": ["<project-root>\\evidence"],                       // relative settings resolve from the project root
@@ -140,7 +140,7 @@ def analyze_artifact_folder(folder_path: str, work_on_copy: bool = True) -> dict
 {
   "schema_version": "1.0",
   "collected_at_utc": "...",
-  "provenance": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.31.1",
+  "provenance": { "tool_name": "9SEC Evidence Workbench", "tool_version": "0.32.0",
                   "export_schema": "summary_v3", "evidence_digest": "...",
                   "analyzed_copy": true, "source_folder": "...", "exit_code": 0 },
   "host": "WKSTN-07",
@@ -228,8 +228,11 @@ Escape hatch: `work_on_copy=False` (when copying a large `$MFT` is costly), but 
 ### 5.3 Privileges
 
 - Analyzing **a folder that already contains CSVs** (including this project's `docs/sample-case/`): **no admin needed**.
-- Deriving from **raw hives** (Amcache.hve / SYSTEM / SRUDB.dat): needs elevation (`reg load`); unelevated, IR_Collect
-  degrades gracefully and flags it in `load_warnings` — the server passes it through as is and does not treat it as an error (tool failure ≠ no evidence).
+- Deriving from **raw hives** (SOFTWARE / SYSTEM / NTUSER.DAT / UsrClass.dat / SAM / Amcache.hve): since engine v0.32.0 a built-in
+  read-only hive reader does this **without elevation**, replaying `.LOG1`/`.LOG2` in memory. `reg load` on a copy (elevation) is only a
+  fallback when that reader fails. A dirty SRUDB.dat is recovered with `esentutl` on a private copy. When a source cannot be read,
+  IR_Collect degrades gracefully and flags it in `load_warnings` — the server passes it through as is and does not treat it as an error
+  (tool failure ≠ no evidence).
 
 ---
 
@@ -258,7 +261,7 @@ Put it at a fixed path as a build artifact and record its SHA-256 (in neither re
 {
   "name": "IR_Collect",
   "stable_relative_path": "External Tools/IR_Collect/9SEC_EvidW.exe",
-  "version": "0.31.1",
+  "version": "0.32.0",
   "sha256": "<actual value>",
   "source": "9-Security/IR_Collect GitHub Releases (self-signed)"
 }
