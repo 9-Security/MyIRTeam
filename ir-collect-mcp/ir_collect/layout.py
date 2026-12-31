@@ -20,6 +20,7 @@ import zipfile
 
 from ir_collect.config import is_link_or_junction
 from ir_collect.zipguard import open_bounded_zip
+from ir_collect.zipnames import zip_member_name
 
 # Layout hints compared case-insensitively, not proof of engine intake. The engine
 # recognizes collection_coverage.json or EventLogs/*.evtx, not system_info alone.
@@ -240,11 +241,12 @@ def classify_zip_layout(zip_path: Path, max_files: int = MAX_LAYOUT_SCAN_FILES) 
             infos = archive.infolist()
     except (zipfile.BadZipFile, OSError, ValueError) as exc:
         return _classify_names([], False, [f"{type(exc).__name__}: {exc}"])
-    names = [
-        "/".join(part for part in info.filename.replace("\\", "/").split("/") if part)
-        for info in infos
-        if not info.is_dir()
-    ]
+    names: list[str] = []
+    for info in infos:
+        # The same name and folder decision on every OS (zipnames.py).
+        member, is_directory = zip_member_name(info)
+        if not is_directory:
+            names.append("/".join(part for part in member.replace("\\", "/").split("/") if part))
     names = [name for name in names if name]
     truncated = len(names) > max_files
     return _classify_names(names[:max_files], truncated, [])

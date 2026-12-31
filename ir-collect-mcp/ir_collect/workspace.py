@@ -14,6 +14,7 @@ from ir_collect.members import MAX_TARGET_PATH_CHARS, MemberNamer, long_path_pla
 from ir_collect.members import shown_name as _shown
 from ir_collect.unwrap import add_to_entry_index, unwrap_collection
 from ir_collect.zipguard import open_bounded_zip
+from ir_collect.zipnames import zip_member_name
 from ir_collect.limits import (
     DEFAULT_MAX_ZIP_BYTES,
     DEFAULT_MAX_ZIP_MEMBER_BYTES,
@@ -78,6 +79,30 @@ def _normalize_zip_member(name: str, *, directory: bool = False) -> str:
 
 def _zip_info_is_symlink(info: zipfile.ZipInfo) -> bool:
     return ((info.external_attr >> 16) & 0o170000) == 0o120000
+
+
+def _check_zip_member(info: zipfile.ZipInfo, normalized: str, max_member_bytes: int) -> None:
+    """Refuse a link, a non-regular or encrypted member, or one over a size or ratio limit."""
+    if _zip_info_is_symlink(info):
+        raise ValueError(f"symbolic-link ZIP members are not accepted: {_shown(normalized)}")
+    unix_type = (info.external_attr >> 16) & 0o170000
+    if unix_type not in {0, 0o040000, 0o100000}:
+        raise ValueError(f"non-regular ZIP member is not accepted: {_shown(normalized)}")
+    if info.flag_bits & 0x1:
+        raise ValueError(f"encrypted ZIP members are not accepted: {_shown(normalized)}")
+    if info.file_size > max_member_bytes:
+        raise ValueError(
+            f"ZIP member is {info.file_size} bytes, above "
+            f"IRCOLLECT_MAX_ZIP_MEMBER_BYTES={max_member_bytes}: {_shown(normalized)}"
+        )
+    if info.file_size and info.compress_size <= 0:
+        raise ValueError(f"ZIP member has an invalid compressed size: {_shown(normalized)}")
+    ratio = info.file_size / max(info.compress_size, 1)
+    if info.file_size > ZIP_RATIO_CHECK_MIN_BYTES and ratio > MAX_ZIP_COMPRESSION_RATIO:
+        raise ValueError(
+            f"ZIP member compression ratio {ratio:.1f} exceeds "
+            f"the safety limit {MAX_ZIP_COMPRESSION_RATIO:.1f}: {_shown(normalized)}"
+        )
 
 
 def _path_is_link_or_junction(path: Path) -> bool:
@@ -167,50 +192,32 @@ def _safe_extract_zip(
         infos = archive.infolist()
         if len(infos) > max_members:
             raise ValueError(f"ZIP contains {len(infos)} members; maximum is {max_members}.")
-        prepared: list[tuple[zipfile.ZipInfo, str | None]] = []
+        prepared: list[tuple[zipfile.ZipInfo, str, bool, str | None]] = []
         namer = MemberNamer(utf16_units(str(dest)))
         declared_total = 0
         for info in infos:
-            normalized = info.filename
-            if _zip_info_is_symlink(info):
-                raise ValueError(f"symbolic-link ZIP members are not accepted: {_shown(normalized)}")
-            unix_type = (info.external_attr >> 16) & 0o170000
-            if unix_type not in {0, 0o040000, 0o100000}:
-                raise ValueError(f"non-regular ZIP member is not accepted: {_shown(normalized)}")
-            if info.flag_bits & 0x1:
-                raise ValueError(f"encrypted ZIP members are not accepted: {_shown(normalized)}")
-            if info.file_size > max_member_bytes:
-                raise ValueError(
-                    f"ZIP member is {info.file_size} bytes, above "
-                    f"IRCOLLECT_MAX_ZIP_MEMBER_BYTES={max_member_bytes}: {_shown(normalized)}"
-                )
-            if info.file_size and info.compress_size <= 0:
-                raise ValueError(f"ZIP member has an invalid compressed size: {_shown(normalized)}")
-            ratio = info.file_size / max(info.compress_size, 1)
-            if info.file_size > ZIP_RATIO_CHECK_MIN_BYTES and ratio > MAX_ZIP_COMPRESSION_RATIO:
-                raise ValueError(
-                    f"ZIP member compression ratio {ratio:.1f} exceeds "
-                    f"the safety limit {MAX_ZIP_COMPRESSION_RATIO:.1f}: {_shown(normalized)}"
-                )
+            # The same name and folder decision on every OS (zipnames.py).
+            normalized, is_directory = zip_member_name(info)
+            _check_zip_member(info, normalized, max_member_bytes)
             declared_total += info.file_size
             if declared_total > max_total_bytes:
                 raise ValueError(
                     f"ZIP declared extraction size exceeds IRCOLLECT_MAX_ZIP_TOTAL_BYTES="
                     f"{max_total_bytes}."
                 )
-            prepared.append((info, namer.directory(info.filename) if info.is_dir() else namer.file(info.filename)))
+            relative = namer.directory(normalized) if is_directory else namer.file(normalized)
+            prepared.append((info, normalized, is_directory, relative))
 
         dest.mkdir(parents=True, exist_ok=True)
         actual_total = 0
         extracted_files = 0
-        for info, relative in prepared:
-            normalized = info.filename
+        for info, normalized, is_directory, relative in prepared:
             if relative is None:
                 continue
             target = dest.joinpath(*PurePosixPath(relative).parts)
             if not target.resolve().is_relative_to(dest):
                 raise ValueError(f"ZIP member resolved outside the work folder: {_shown(normalized)}")
-            if info.is_dir():
+            if is_directory:
                 target.mkdir(parents=True, exist_ok=True)
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -19,6 +19,7 @@ from artifact_forensic.limits import (
     MAX_TEXT_FIELD,
     MIN_LEVELS,
 )
+from artifact_forensic.zipnames import zip_member_name
 
 
 WINDOWS_RESERVED_NAMES = frozenset(
@@ -238,8 +239,10 @@ def archive_member_candidate_types(member_path: str) -> list[str]:
 
 
 def validate_zip_member_info(info: zipfile.ZipInfo, cfg: Config) -> None:
-    normalized = normalize_archive_member(info.filename)
-    if info.is_dir():
+    # The same name and folder decision on every OS (zipnames.py).
+    member_name, is_directory = zip_member_name(info)
+    normalized = normalize_archive_member(member_name)
+    if is_directory:
         raise ValueError(f"archive member is a directory: {normalized}")
     if zip_info_is_symlink(info):
         raise ValueError(f"archive member is a symbolic link: {normalized}")
@@ -273,7 +276,7 @@ def select_zip_member(
     matches = [
         info
         for info in archive.infolist()
-        if info.filename.replace("\\", "/") == normalized
+        if zip_member_name(info)[0] == normalized
     ]
     if not matches:
         raise ValueError(f"archive member was not found: {normalized}")
