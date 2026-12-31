@@ -12,6 +12,47 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+## 1.14.0 — 2026-12-31
+
+The pinned engine is now Evidence-Workbench v0.33.0. Shortcuts and Jump Lists from a live
+collection now become facts like those from a folder or ZIP, offline registries add USB storage,
+ReadyBoost, and SetupAPI install records, and an elevated collection's output can be opened only
+by administrators. Tools, workflows, and schemas are unchanged.
+
+### Security
+
+- An elevated live collection's output folder, ZIP, and `.sha256` are now readable only by
+  SYSTEM and Administrators from the moment they are created, and the collector no longer
+  follows links when it copies browser databases, Jump Lists, Prefetch, SRUM fallbacks, or
+  hashes recently changed files (GHSA-c276-mp3g-c3hp; MyIRTeam 1.13.0 and earlier bundle the
+  affected engine). After an elevated collection, copy the ZIP out from an elevated prompt.
+
+### Changed
+
+- The pinned IR_Collect engine is now Evidence-Workbench v0.33.0 (`9SEC_EvidW.exe` SHA-256
+  `eb8e55cc…9b4180`). It adds:
+  - `RecentFiles` facts from live-collected shortcuts and tree-parsed Jump List facts from
+    live-collected Jump Lists, so `GH-USB-001` also applies to `collect_triage_package` output;
+  - `UsbDevice`, `EMDMgmt` (ReadyBoost), and SetupAPI `DeviceInstallStarted` facts from offline
+    `SYSTEM`/`SOFTWARE` hives and `setupapi.dev.log`, and `GH-USB-001` summaries that add the
+    ReadyBoost time, the matching device, and its first install time;
+  - old-format Amcache (Windows 8 / Server 2012 / Windows 10 before 1709) and shortcut shell
+    item paths (`IdListPath`);
+  - a fix for Windows 10/11 Jump Lists, which lost every entry after the first one with a
+    property store (on one test host 160 entries gave 40);
+  - private permissions on its temporary folders, with a warning when TEMP itself can be
+    replaced by another account.
+
+  Existing engine caches rebuild their facts once. See the engine's release notes for its known
+  limits.
+
+### Upgrade notes
+
+- Replace `External Tools/IR_Collect/9SEC_EvidW.exe` (and `usb-collect/9SEC_EvidW.exe` on a
+  USB kit) with the v0.33.0 release, for example with
+  `python bootstrap_tools.py --install ir_collect --accept-licenses --force`, then rerun
+  `python portable_setup.py` to regenerate the MCP configs and reload the MCP client.
+
 ## 1.13.0 — 2026-12-26
 
 The pinned engine is now Evidence-Workbench v0.32.0. Folders and ZIPs from KAPE, Velociraptor,
