@@ -46,6 +46,13 @@ operator's answer in `input_responses`.
 - An `evidence_id` that already has a ZIP or `.sha256` sidecar in the collection
   directory is refused before the operator is asked, so a collection never overwrites
   earlier evidence.
+- The pinned engine (Evidence-Workbench v0.33.0 and later) gives the collection output a
+  protected DACL from the moment it is created (SYSTEM and Administrators when elevated),
+  refuses an output path that goes through a link, junction, mount point or `subst` drive,
+  and copies source files without following links
+  ([GHSA-c276-mp3g-c3hp](https://github.com/9-Security/Evidence-Workbench/security/advisories/GHSA-c276-mp3g-c3hp)).
+  Point `IRCOLLECT_COLLECT_DIR` at a folder on a local NTFS drive: output on FAT/exFAT or a
+  network share cannot be protected, and `collection_coverage.json` in the ZIP says so.
 - Ledger coverage: every call that reaches the tool body is sealed, including refusals.
   A call that ends before the body is not: the first round that only asks the question,
   and an answer the SDK rejects as not matching the approval form.
