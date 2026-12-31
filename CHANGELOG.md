@@ -12,6 +12,13 @@ Changes to the standalone ledger package are listed in
 
 ## Unreleased
 
+### Changed
+
+- The hash-locked dependencies are updated: the MCP SDK (`mcp` and `mcp-types`) 2.4.1,
+  sse-starlette 5.0.1, starlette 1.11.2, uvicorn 0.58.0, opentelemetry-api 1.46.2, and the
+  development tools mypy 2.5.0 and ruff 0.17.8. Dependabot now updates `mcp` and `mcp-types`
+  together.
+
 ## 1.14.0 — 2026-12-31
 
 The pinned engine is now Evidence-Workbench v0.33.0. Shortcuts and Jump Lists from a live
