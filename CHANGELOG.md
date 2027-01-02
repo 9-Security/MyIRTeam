@@ -19,6 +19,17 @@ Changes to the standalone ledger package are listed in
   development tools mypy 2.5.0 and ruff 0.17.8. Dependabot now updates `mcp` and `mcp-types`
   together.
 
+### Fixed
+
+- On Linux, the folder entries of ZIPs named with backslashes, as in IR_Collect collection ZIPs
+  up to v0.33.0 (`JumpLists\`), were read as empty files, so `analyze_triage_zip` put the files
+  of such a folder under a `~dup-` copy of it. ZIP extraction and layout detection in ir-collect,
+  and the member inventory and member selection in artifact-forensic, now read member names and
+  folder entries the same way on every OS, with the engine's rule, and still refuse traversal,
+  absolute, drive, and UNC names. A name taken from a Unicode Path extra field keeps its
+  backslashes. A member whose name ends with a backslash and has content is a file (before, on
+  Windows, its content was skipped); artifact-forensic lists it as unsafe and cannot select it.
+
 ## 1.14.0 — 2026-12-31
 
 The pinned engine is now Evidence-Workbench v0.33.0. Shortcuts and Jump Lists from a live

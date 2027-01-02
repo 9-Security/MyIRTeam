@@ -22,6 +22,7 @@ from artifact_forensic.limits import (
 )
 from artifact_forensic.selection import next_offset, validate_row_selection
 from artifact_forensic.zipguard import open_bounded_zip
+from artifact_forensic.zipnames import zip_member_name
 from artifact_forensic.paths import (
     archive_member_candidate_types,
     is_under_roots,
@@ -342,10 +343,12 @@ def inventory_archive_members_impl(
                     )
                 }
 
+            # The same name and folder decision on every OS (zipnames.py).
+            member_names = [zip_member_name(info) for info in infos]
             normalized_name_counts: dict[str, int] = {}
-            for info in infos:
+            for member_name, _ in member_names:
                 try:
-                    normalized_name = normalize_archive_member(info.filename)
+                    normalized_name = normalize_archive_member(member_name)
                 except ValueError:
                     continue
                 normalized_name_counts[normalized_name] = (
@@ -363,14 +366,14 @@ def inventory_archive_members_impl(
             high_ratio_member_count = 0
             total_uncompressed_bytes = 0
             total_compressed_bytes = 0
-            for info in infos:
+            for info, (member_name, is_directory) in zip(infos, member_names, strict=True):
                 total_uncompressed_bytes += info.file_size
                 total_compressed_bytes += info.compress_size
                 try:
-                    normalized = normalize_archive_member(info.filename)
+                    normalized = normalize_archive_member(member_name)
                     safe_path = True
                 except ValueError:
-                    normalized = info.filename.replace("\\", "/")[:MAX_TEXT_FIELD]
+                    normalized = member_name.replace("\\", "/")[:MAX_TEXT_FIELD]
                     safe_path = False
                     unsafe_member_count += 1
                 encrypted = bool(info.flag_bits & 0x1)
@@ -390,7 +393,7 @@ def inventory_archive_members_impl(
                 candidate_types = archive_member_candidate_types(normalized) if safe_path else []
                 parse_eligible = (
                     safe_path
-                    and not info.is_dir()
+                    and not is_directory
                     and not is_symlink
                     and not encrypted
                     and not duplicate_name
@@ -416,7 +419,7 @@ def inventory_archive_members_impl(
                             "compressed_size_bytes": info.compress_size,
                             "compression_ratio": round(ratio, 2),
                             "crc32": f"{info.CRC:08x}",
-                            "is_directory": info.is_dir(),
+                            "is_directory": is_directory,
                             "is_symlink": is_symlink,
                             "encrypted": encrypted,
                             "safe_path": safe_path,
