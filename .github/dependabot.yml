@@ -15,8 +15,10 @@ updates:
     # so raising the lower bound would only break the pin check.
     versioning-strategy: increase-if-necessary
     groups:
+      # mcp pins mcp-types to its own version: bumping one without the other
+      # cannot install (PRs #99 and #101 failed that way).
       mcp-sdk:
-        patterns: ["mcp"]
+        patterns: ["mcp", "mcp-types"]
       dev-tools:
         patterns: ["pytest", "ruff", "mypy", "jsonschema"]
     ignore:
